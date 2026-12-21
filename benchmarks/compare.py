@@ -13,7 +13,11 @@ import time
 import tomllib
 from pathlib import Path
 
-CASES = ("map", "map_into", "filter", "reduce", "sort", "pipeline")
+SEARCHES = ("first_early", "first_middle", "first_late", "first_miss",
+            "last_early", "last_miss", "any_early", "any_miss")
+CASES = ("map", "map_into", "filter", "filter_into", "reduce", "sort", "pipeline") + SEARCHES
+SEARCH = ".work/bench/search"
+BEFORE = ".work/bench/before"
 RUST = ".work/rayon/rayon-bench"
 RATTLE = ".work/bench/query"
 
@@ -22,7 +26,38 @@ def digest(rows):
     return len(rows), sum(i * x for i, x in enumerate(rows, 1)) % (1 << 64)
 
 
+def search_answer(case, size):
+    if case.startswith("any_"):
+        return int(case == "any_early")
+    if case.endswith("_miss"):
+        return size
+    if case == "first_early":
+        return 0
+    if case == "first_middle":
+        return size // 2
+    return size - 1
+
+
+def checked_visits(stdout, rounds, case, size):
+    lines = stdout.splitlines()
+    if len(lines) != rounds:
+        raise ValueError("wrong number of counted searches")
+    answer = search_answer(case, size)
+    minimum = size if case.endswith("_miss") else 1
+    if case.startswith("first_") and answer < size:
+        minimum = answer + 1
+    calls = []
+    for line in lines:
+        count, value, visits = map(int, line.split())
+        if (count, value) != (1, answer) or not minimum <= visits <= size:
+            raise ValueError(f"invalid counted search for {case}: {line}")
+        calls.append(visits)
+    return calls
+
+
 def expected(case, data):
+    if case in SEARCHES:
+        return 1, search_answer(case, len(data))
     if case == "reduce":
         # Repeating multiplication mod p is multiplication by the 32nd power mod p.
         p = 2_147_483_647
@@ -54,13 +89,21 @@ def checked(stdout, rounds, reference):
     return times
 
 
-def invoke(engine, workers, case, args, reference, rounds=1):
-    program = RATTLE if engine == "rattle" else RUST
+def invoke(engine, workers, case, args, reference, rounds=1, *, counted=False):
+    program = RUST
+    if engine == "rattle":
+        program = SEARCH if case in SEARCHES else RATTLE
+    elif engine == "before":
+        program = BEFORE
     command = [program, str(workers), str(args.size), str(rounds), case, str(args.seed), args.input]
+    if counted:
+        command.append("visits")
     out = subprocess.run(command, text=True, capture_output=True, timeout=180)
     if out.returncode:
         raise RuntimeError(f"{command} failed ({out.returncode}): {out.stderr}")
     try:
+        if counted:
+            return checked_visits(out.stdout, rounds, case, args.size)
         return checked(out.stdout, rounds, reference)
     except ValueError as exc:
         raise RuntimeError(f"{command}: {exc}") from exc
@@ -83,10 +126,14 @@ def compare(case, args, data):
     runs = [("serial", 0)]
     for workers in args.threads:
         runs.extend([("rayon", workers), ("rattle", workers)])
+        if args.baseline and case in SEARCHES:
+            runs.append(("before", workers))
+    batch = 64 if case.endswith("_early") else 1
     raw = {run: [] for run in runs}
     for i in range(args.rounds):
         for run in runs if i % 2 == 0 else reversed(runs):
-            raw[run].extend(invoke(*run, case, args, ref))
+            elapsed, = invoke(*run, case, args, ref)
+            raw[run].append(elapsed / batch if batch > 1 else elapsed)
 
     summary = []
     for (engine, workers), times in raw.items():
@@ -105,11 +152,15 @@ def compare(case, args, data):
             invoke(engine, workers, case, args, ref, rounds=5)
             elapsed = time.monotonic() - start
             item["profile_cpu_per_wall"] = round((cpu_seconds() - cpu) / elapsed, 3)
+        if case in SEARCHES:
+            item["predicate_calls"] = invoke(engine, workers, case, args, ref,
+                                              rounds=1 if args.smoke else 5, counted=True)
         summary.append(item)
         if not args.smoke:
             print(f"{case:8} {engine:7} {workers or 1}  "
                   f"{timing_range(times)}", file=sys.stderr)
-    return {"case": case, "count": ref[0], "digest": str(ref[1]), "runs": summary}
+    return {"case": case, "count": ref[0], "digest": str(ref[1]),
+            "batch_size": batch, "runs": summary}
 
 
 def main():
@@ -121,8 +172,12 @@ def main():
     parser.add_argument("--rounds", type=int, default=10)
     parser.add_argument("--threads", type=int, nargs="+", default=[1, 2, 4])
     parser.add_argument("--cases", choices=CASES, nargs="+", default=CASES)
+    parser.add_argument("--baseline", action="store_true",
+                        help="include Rattle before cooperative search, using full Git history")
     parser.add_argument("--smoke", action="store_true", help="parity check on 8,193 rows")
     args = parser.parse_args()
+    if args.baseline and not os.environ.get("BASELINE"):
+        parser.error("--baseline needs the benchmark runner")
     if args.smoke:
         args.size, args.rounds = [8193], 1
     if not all(1 <= n <= 10_000_000 for n in args.size) or not 0 <= args.seed <= 1_000_000:
@@ -143,7 +198,9 @@ def main():
             print(f"Input size {size}", file=sys.stderr)
         reports.append(measure(options))
     if args.smoke:
-        print(f"{reports[0]['validated']} outputs matched the Python reference")
+        report = reports[0]
+        print(f"{report['validated']} outputs matched the Python reference, "
+              f"{report['counted']} predicate counts checked")
     else:
         print(json.dumps(reports[0] if len(reports) == 1 else reports, indent=2))
 
@@ -151,7 +208,11 @@ def main():
 def measure(args):
     lock = tomllib.loads(Path("benchmarks/rayon/Cargo.lock").read_text())
     quota = Path("/sys/fs/cgroup/cpu.max")
+    programs = [("rattle", RATTLE), ("rust", RUST), ("search", SEARCH)]
+    if args.baseline:
+        programs.append(("before", BEFORE))
     report = {
+        "baseline_revision": os.environ.get("BASELINE") if args.baseline else None,
         "revision": os.environ["REVISION"],
         "host": os.environ["HOST_CPU"],
         "guest": f"{platform.machine()} Linux {platform.release()}",
@@ -163,7 +224,7 @@ def measure(args):
         "python_image": os.environ["PYTHON_IMAGE"],
         "rayon": next(p["version"] for p in lock["package"] if p["name"] == "rayon"),
         "sha256": {name: hashlib.sha256(Path(path).read_bytes()).hexdigest()
-                   for name, path in [("rattle", RATTLE), ("rust", RUST)]},
+                   for name, path in programs},
         **vars(args),
     }
     if args.input == "regular":
@@ -176,9 +237,9 @@ def measure(args):
             data.append(state % 1_000_003)
     report["results"] = [compare(case, args, data) for case in args.cases]
     report["load_after"] = os.getloadavg()
-    report["validated"] = len(args.cases) * (1 + 2 * len(args.threads)) * (
-        2 * args.rounds + (0 if args.smoke else 6)
-    )
+    runs = [run for result in report["results"] for run in result["runs"]]
+    report["validated"] = len(runs) * (2 * args.rounds + (0 if args.smoke else 6))
+    report["counted"] = sum(len(run.get("predicate_calls", [])) for run in runs)
     return report
 
 
