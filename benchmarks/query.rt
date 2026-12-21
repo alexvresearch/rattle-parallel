@@ -17,10 +17,16 @@ fn digest(values: &[u64]) -> u64 {
     sum
 }
 
-fn sample(pool: &Pool, data: &[u64], case: &str, warmup: bool) {
+fn sample(pool: &Pool, data: &[u64], case: &str, warmup: bool, output: &mut [u64]) {
     // Prepare a fresh mutable input outside the timer, as in the Rayon worker.
     let mut copy = if case == "sort" { data.to_vec() } else { Vec::new() };
     let start = Instant::now();
+    if case == "map_into" {
+        pool.map_into(data, output, |x| 3 * x + 7).unwrap();
+        let ns = start.elapsed().as_nanos();
+        println!("{} {} {}", if warmup { 0 } else { ns }, output.len(), digest(output));
+        return;
+    }
     if case == "reduce" {
         let total = pool.map_reduce(data, || 0u64, |x| compute(*x), |a, b| a + b);
         let ns = start.elapsed().as_nanos();
@@ -68,7 +74,8 @@ fn main() {
             data.push((i as u64 + seed) * 2_654_435_761 % 1_000_003);
         }
     }
+    let mut output = if args[4] == "map_into" { vec![0u64; size] } else { Vec::new() };
     for i in 0..=rounds {
-        sample(&pool, &data, &args[4], i == 0);
+        sample(&pool, &data, &args[4], i == 0, &mut output);
     }
 }

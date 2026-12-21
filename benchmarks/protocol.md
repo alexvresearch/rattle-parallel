@@ -14,7 +14,7 @@ images are pinned by digest and Cargo uses the checked-in lockfile.
   minimum is 5.
 - `--seed N` offsets the input sequence. The default is 42, with a range
   from 0 to 1,000,000.
-- `--cases map filter reduce sort pipeline` selects workloads.
+- `--cases map map_into filter reduce sort pipeline` selects workloads.
 
 ## Inputs and outputs
 
@@ -27,6 +27,7 @@ The second distribution tests an irregular sequence with repeated keys.
 | Workload | Timed operation |
 | --- | --- |
 | `map` | Materialize `3 * x + 7` in input order. |
+| `map_into` | Write the same projection to a preallocated slice. Reuse it from warmup through the timed call. |
 | `filter` | Keep `x < 500000`, project `3 * x + 7` and materialize in input order. |
 | `reduce` | Apply `x = (x * 48271) % 2147483647` 32 times to each input and sum the results. |
 | `sort` | Stably sort by `x % 4096`. The fresh input copy precedes the timer. |
@@ -45,7 +46,9 @@ A round visits serial Rust and each Rayon and Rattle worker count. The
 order reverses each round. Each visit launches a fresh process, initializes
 its worker pool and input, runs one warmup, then times one complete operation.
 The timer includes dispatch and collection. It excludes startup, warmup,
-input generation, output validation and printing.
+input generation, output validation and printing. The `map_into` destination
+is initialized once before warmup. The ordinary `map` includes creating
+its result vector. Both cases include worker dispatch and all writes.
 
 The worker protocol is `PROGRAM THREADS LENGTH ROUNDS CASE SEED INPUT`. Rust
 accepts zero threads to select sequential iterators. Each worker prints

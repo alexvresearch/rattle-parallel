@@ -13,7 +13,7 @@ import time
 import tomllib
 from pathlib import Path
 
-CASES = ("map", "filter", "reduce", "sort", "pipeline")
+CASES = ("map", "map_into", "filter", "reduce", "sort", "pipeline")
 RUST = ".work/rayon/rayon-bench"
 RATTLE = ".work/bench/query"
 
@@ -30,7 +30,7 @@ def expected(case, data):
         return 1, sum(x * factor % p for x in data)
     if case == "sort":
         return digest(sorted(data, key=lambda x: x % 4096))
-    if case == "map":
+    if case in ("map", "map_into"):
         return digest([3 * x + 7 for x in data])
     rows = [3 * x + 7 for x in data if x < 500_000]
     if case == "pipeline":
