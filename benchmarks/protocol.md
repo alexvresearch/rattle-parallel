@@ -19,7 +19,10 @@ images are pinned by digest and Cargo uses the checked-in lockfile.
 ## Inputs and outputs
 
 Both binaries generate the same unsigned 64-bit values. At zero-based
-position `i`, the value is `((i + seed) * 2654435761) % 1000003`.
+position `i`, the default `--input regular` value is `((i + seed) * 2654435761) % 1000003`.
+For `--input random`, start with `s = seed + 1`. For each value, set
+`s = (s * 48271) % 2147483647` and emit `s % 1000003`.
+The second distribution tests an irregular sequence with repeated keys.
 
 | Workload | Timed operation |
 | --- | --- |
@@ -44,7 +47,7 @@ its worker pool and input, runs one warmup, then times one complete operation.
 The timer includes dispatch and collection. It excludes startup, warmup,
 input generation, output validation and printing.
 
-The worker protocol is `PROGRAM THREADS LENGTH ROUNDS CASE SEED`. Rust
+The worker protocol is `PROGRAM THREADS LENGTH ROUNDS CASE SEED INPUT`. Rust
 accepts zero threads to select sequential iterators. Each worker prints
 `elapsed_ns count digest`, first with zero elapsed time for warmup, then
 one line per measured operation. A missing line, nonpositive sample time,

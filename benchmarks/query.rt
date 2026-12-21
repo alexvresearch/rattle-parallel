@@ -50,16 +50,24 @@ fn sample(pool: &Pool, data: &[u64], case: &str, warmup: bool) {
 
 fn main() {
     let args: Vec<_> = std::env::args().collect();
-    assert_eq!(args.len(), 6);
+    assert_eq!(args.len(), 7);
     let requested = args[1].parse::<usize>().unwrap();
     let pool = Pool::new(requested);
     assert_eq!(pool.threads(), requested);
     let size = args[2].parse::<usize>().unwrap();
     let rounds = args[3].parse::<usize>().unwrap();
     let seed = args[5].parse::<u64>().unwrap();
-    let data: Vec<u64> = (0..size)
-        .map(|i| (i as u64 + seed) * 2_654_435_761 % 1_000_003)
-        .collect();
+    let mut state = seed + 1;
+    let mut data = Vec::with_capacity(size);
+    assert!(args[6] == "regular" || args[6] == "random");
+    for i in 0..size {
+        if args[6] == "random" {
+            state = state * 48_271 % 2_147_483_647;
+            data.push(state % 1_000_003);
+        } else {
+            data.push((i as u64 + seed) * 2_654_435_761 % 1_000_003);
+        }
+    }
     for i in 0..=rounds {
         sample(&pool, &data, &args[4], i == 0);
     }

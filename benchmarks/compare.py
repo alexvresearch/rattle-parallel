@@ -56,7 +56,7 @@ def checked(stdout, rounds, reference):
 
 def invoke(engine, workers, case, args, reference, rounds=1):
     program = RATTLE if engine == "rattle" else RUST
-    command = [program, str(workers), str(args.size), str(rounds), case, str(args.seed)]
+    command = [program, str(workers), str(args.size), str(rounds), case, str(args.seed), args.input]
     out = subprocess.run(command, text=True, capture_output=True, timeout=180)
     if out.returncode:
         raise RuntimeError(f"{command} failed ({out.returncode}): {out.stderr}")
@@ -109,6 +109,7 @@ def compare(case, args, data):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--size", type=int, default=1_000_000)
+    parser.add_argument("--input", choices=["regular", "random"], default="regular")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--rounds", type=int, default=10)
     parser.add_argument("--threads", type=int, nargs="+", default=[1, 2, 4])
@@ -144,7 +145,14 @@ def main():
                    for name, path in [("rattle", RATTLE), ("rust", RUST)]},
         **vars(args),
     }
-    data = [(i + args.seed) * 2_654_435_761 % 1_000_003 for i in range(args.size)]
+    if args.input == "regular":
+        data = [(i + args.seed) * 2_654_435_761 % 1_000_003 for i in range(args.size)]
+    else:
+        state = args.seed + 1
+        data = []
+        for _ in range(args.size):
+            state = state * 48_271 % 2_147_483_647
+            data.append(state % 1_000_003)
     report["results"] = [compare(case, args, data) for case in args.cases]
     report["load_after"] = os.getloadavg()
     report["validated"] = len(args.cases) * (1 + 2 * len(args.threads)) * (

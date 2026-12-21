@@ -96,7 +96,7 @@ fn sample(pool: Option<&ThreadPool>, case: &str, input: &[u64], warmup: bool) {
 
 fn main() {
     let args: Vec<_> = std::env::args().collect();
-    assert_eq!(args.len(), 6, "expected THREADS LENGTH ROUNDS CASE SEED");
+    assert_eq!(args.len(), 7, "expected THREADS LENGTH ROUNDS CASE SEED INPUT");
     let threads: usize = args[1].parse().unwrap();
     let n: usize = args[2].parse().unwrap();
     let rounds: usize = args[3].parse().unwrap();
@@ -108,9 +108,17 @@ fn main() {
             .build()
             .unwrap()
     });
-    let data: Vec<_> = (0..n)
-        .map(|i| (i as u64 + seed) * 2_654_435_761 % 1_000_003)
-        .collect();
+    let mut state = seed + 1;
+    let mut data = Vec::with_capacity(n);
+    assert!(args[6] == "regular" || args[6] == "random");
+    for i in 0..n {
+        if args[6] == "random" {
+            state = state * 48_271 % 2_147_483_647;
+            data.push(state % 1_000_003);
+        } else {
+            data.push((i as u64 + seed) * 2_654_435_761 % 1_000_003);
+        }
+    }
     for i in 0..=rounds {
         sample(pool.as_ref(), case, black_box(&data), i == 0);
     }
