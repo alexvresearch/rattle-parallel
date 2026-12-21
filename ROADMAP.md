@@ -15,7 +15,7 @@ and exposes its own API. There is no drop-in compatibility guarantee.
 | Scheduling | Reusable pools, grain control, partitions and nested `join` | The pool controls scheduling. Closures must tolerate serial execution. |
 | Ordering | Indexed transforms, exact zip, stable partition, sort, prefix scans and earliest error | Search can skip blocks once a better result is known. Fallible transforms stop only within a failing partition. |
 | Verification | Proofs for partition bounds and ordered concatenation | The public pool and sort rely on runtime tests. |
-| Performance | [Five workloads](benchmarks/README.md) against serial Rust and Rayon | Current results use Linux x86-64 translation on Apple silicon. |
+| Performance | [Five workloads](benchmarks/README.md) and a [six-size comparison](benchmarks/sizes.md) against serial Rust and Rayon | Current results use Linux x86-64 translation on Apple silicon. |
 
 ## Next
 

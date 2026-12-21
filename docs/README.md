@@ -83,9 +83,11 @@ than 2,048 elements, ordinary map and balanced partition operations run
 serially. Use `Pool::with_min_len(4, 32)` to try smaller partitions for
 expensive callbacks. Explicit chunk widths determine batch boundaries.
 
-Measure with representative data. In the [regular filter benchmark](../benchmarks/README.md#regular-input),
-two workers had a lower median than four. Cheap operations can spend a large
-fraction of their time dispatching jobs and moving data.
+Measure with representative data. In a [six-size comparison](../benchmarks/sizes.md)
+with 65,536 items, increasing the budget from one to four workers reduced
+the compute-and-sum median from 2.87 ms to 0.84 ms. Ordinary map had a
+lower median with one worker at the same size. When you repeat a transform
+over batches of equal length, try `map_into` to reuse the destination.
 
 Within `join`, either closure can itself call into the pool. Keep the tasks
 independent. One task waiting for a signal from the other can deadlock if
