@@ -17,7 +17,15 @@ images are pinned by digest and Cargo uses the checked-in lockfile.
   minimum is 5.
 - `--seed N` offsets the input sequence. The default is 42, with a range
   from 0 to 1,000,000.
-- `--cases map map_into filter reduce sort pipeline` selects workloads.
+- `--cases` selects one or more names from the workload tables. The
+  default runs every case. For example, `--cases first_middle first_miss`
+  compares a mid-slice match and a full scan.
+- `--baseline` builds the same [search worker](search.rt) with
+  [the library before cooperative cutoffs](https://github.com/alexvresearch/rattle-parallel/tree/de9da4d6e3e18b424c800f2371b1c375282ea634).
+  This option requires Git history containing that commit. It adds an
+  engine named `before` to each search at every requested worker count.
+  The runner reads the historical library sources with `git archive`
+  into a temporary directory. It keeps the current checkout in place.
 
 ## Inputs and outputs
 
@@ -32,6 +40,7 @@ The second distribution tests an irregular sequence with repeated keys.
 | `map` | Materialize `3 * x + 7` in input order. |
 | `map_into` | Write the same projection to a preallocated slice. Reuse it from warmup through the timed call. |
 | `filter` | Keep `x < 500000`, project `3 * x + 7` and materialize in input order. |
+| `filter_into` | Repeat the filter and projection into a vector reused from warmup. The reset, collection and writes are timed. |
 | `reduce` | Apply `x = (x * 48271) % 2147483647` 32 times to each input and sum the results. |
 | `sort` | Stably sort by `x % 4096`. The fresh input copy precedes the timer. |
 | `pipeline` | Filter and project as above, then stably sort the projected values in ascending order. |
@@ -43,6 +52,37 @@ Python uses modular exponentiation to compute the reference reduction.
 These checks can catch order changes, including many stability errors.
 They do not establish element-by-element equality.
 
+## Search cases
+
+Every generated value is smaller than 1,000,003. The workers place that
+marker at exactly one position before the timer for successful searches.
+For misses they leave the input untouched.
+
+| Case | Query | Marker position | Expected answer |
+| --- | --- | --- | --- |
+| `first_early` | First matching index | 0 | 0 |
+| `first_middle` | First matching index | `n / 2` rounded down | `n / 2` rounded down |
+| `first_late` | First matching index | `n - 1` | `n - 1` |
+| `first_miss` | First matching index | Absent | `n` |
+| `last_early` | Last matching index, searching from the right | `n - 1` | `n - 1` |
+| `last_miss` | Last matching index | Absent | `n` |
+| `any_early` | Any match | 0 | 1 |
+| `any_miss` | Any match | Absent | 0 |
+
+Each search returns one scalar, so the driver can compare the answer
+exactly. The workers time 64 calls per `_early` sample to reduce clock
+quantization. They report total nanoseconds and the average of the integer
+answers. The driver divides elapsed time by the batch size. The JSON
+`ns` arrays contain per-call times. All other samples time one call.
+
+Predicate counts come from a separate worker process with the optional
+`visits` argument. It runs five searches per configuration, or one during
+a smoke check. Each prints `1 answer predicate_calls`. A relaxed atomic
+counter records calls in this mode only. Each count must be positive and
+at most the input length. Misses visit every item. Ordered forward hits
+must visit the prefix through the answer. Instrumentation can change
+scheduling, so these counts describe the instrumented searches.
+
 ## Timing boundaries
 
 A round visits serial Rust and each Rayon and Rattle worker count. The
@@ -53,8 +93,8 @@ input generation, output validation and printing. The `map_into` destination
 is initialized once before warmup. The ordinary `map` includes creating
 its result vector. Both cases include worker dispatch and all writes.
 
-The worker protocol is `PROGRAM THREADS LENGTH ROUNDS CASE SEED INPUT`. Rust
-accepts zero threads to select sequential iterators. Each worker prints
+The worker protocol is `PROGRAM THREADS LENGTH ROUNDS CASE SEED INPUT [visits]`. Rust
+accepts zero threads to select sequential iterators. In timing mode each worker prints
 `elapsed_ns count digest`, first with zero elapsed time for warmup, then
 one line per measured operation. A missing line, nonpositive sample time,
 failure status or reference mismatch aborts the run.
