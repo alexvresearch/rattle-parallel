@@ -6,6 +6,8 @@ pub struct Pool {
     min_len: usize,
 }
 
+mod sort;
+
 impl Pool {
     /// The thread budget includes the caller. Zero selects one thread.
     pub fn new(threads: usize) -> Self {

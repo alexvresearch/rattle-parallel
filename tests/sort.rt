@@ -1,0 +1,46 @@
+#![dialect(Rust)]
+use parallel::Pool;
+
+struct Record {
+    key: usize,
+    position: usize,
+}
+
+fn main() {
+    let pool = Pool::with_min_len(3, 1);
+    let mut items = vec![(2, 0), (1, 1), (2, 2), (1, 3), (2, 4), (1, 5), (2, 6)];
+    pool.sort_by_key(&mut items, |item| item.0);
+    assert_eq!(items, vec![(1, 1), (1, 3), (1, 5), (2, 0), (2, 2), (2, 4), (2, 6)]);
+
+    // Preserve identity and tie order for records without Clone or Copy.
+    let mut records: Vec<_> = (0..513).map(|i| Record { key: i % 4, position: i }).collect();
+    pool.sort_by(&mut records, |a, b| b.key.cmp(&a.key));
+    let mut index = 0;
+    for key in (0..4).rev() {
+        for position in 0..513 {
+            if position % 4 == key {
+                assert_eq!(records[index].position, position);
+                index += 1;
+            }
+        }
+    }
+    assert_eq!(index, records.len());
+
+    for threads in [1usize, 2, 3, 5] {
+        let workers = Pool::with_min_len(threads, 1);
+        for n in [0usize, 1, 2, 3, 5, 6, 9, 31, 32, 33, 127, 1023, 4097] {
+            let mut data: Vec<usize> = (0..n).rev().collect();
+            workers.sort(&mut data);
+            assert_eq!(data, (0..n).collect::<Vec<usize>>());
+
+            // Compare the full record sequence, including equal-key pairs.
+            let mut expected = data.clone();
+            expected.sort_by_key(|i| i * 167 % 37);
+            workers.sort_by_key(&mut data, |i| i * 167 % 37);
+            assert_eq!(data, expected);
+            workers.sort_by_key(&mut data, |_| 0);
+            assert_eq!(data, expected);
+        }
+    }
+    println!("stable sort ok");
+}
