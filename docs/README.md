@@ -18,7 +18,7 @@ where to split the work.
 | Process fixed batches or sliding windows | `map_chunks` or `map_windows` | [Window boundaries](../tests/chunks.rt) |
 | Change records and compute running totals | `for_each_chunk_mut` and `scan_inclusive` | [Batches](../examples/batches.rt) |
 | Keep ties in their original order | `sort_by_key`, `sort_by` or `sort` | [Equal keys](../tests/sort.rt) |
-| Find the first or last match after filtering | `find_first` or `find_last` | [Search tests](../tests/search.rt) |
+| Find the first or last match after filtering | `find_first` or `find_last` | [Sensor alerts](../examples/search.rt) |
 | Return the first bad field with its position | `try_map` | [Parsing](../examples/parse.rt) |
 | Divide a task recursively or compute two results | `join` | [Fork and join](../examples/fork_join.rt) |
 
@@ -49,8 +49,16 @@ then groups identical words while retaining ascending line numbers.
 
 Write to a file or emit events **after** collecting if their order matters.
 In the [parser](../examples/parse.rt), failures at indices 2 and 4 produce an
-error at index 2. An action at index 4 might already have happened. For a search, workers can skip blocks of input once a better
-match is known. Use `find_first` or `find_last` for a particular item.
+error at index 2. An action at index 4 might already have happened.
+
+In the [sensor example](../examples/search.rt), the hottest readings come
+from offline sensors. The pipeline filters those out before checking the
+temperature. Two searches find the earliest and latest valid alerts.
+The second search scans from the end, so neither search needs to collect
+a vector of all the alerts.
+
+Workers can skip blocks of input once a better match is known. Use
+`find_first` or `find_last` for a particular item.
 Use `any` or `all` when you only need a yes or no. A predicate can still run
 in another worker after a decisive result.
 

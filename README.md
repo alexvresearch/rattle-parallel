@@ -70,7 +70,8 @@ Start with the [user guide](docs/README.md) or go straight to
 [integer ranges](API.md#integer-ranges), [parallel iterators](API.md#iterators),
 [reductions and scans](API.md#reductions-scans-and-search) or
 [stable sorting](API.md#mutable-slices-windows-and-sorting).
-The examples include a [word index](examples/index.rt), [fallible parsing](examples/parse.rt)
+The examples include a [word index](examples/index.rt),
+[searching sensor readings](examples/search.rt), [reusable output buffers](examples/buffers.rt)
 and [nested joins](examples/fork_join.rt).
 
 See [proof coverage](CONTRIBUTING.md#proof-coverage) for the AnTT guarantees

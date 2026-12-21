@@ -1,0 +1,24 @@
+#![dialect(Rust)]
+use parallel::Pool;
+
+fn main() {
+    let pool = Pool::with_min_len(3, 1);
+    // Each sample records a minute, a temperature and a sensor status.
+    let samples = [
+        (0, 92, false), (1, 65, true), (2, 81, true),
+        (3, 74, true),  (4, 85, true), (5, 95, false),
+    ];
+
+    let readings = || pool.par_iter(&samples)
+        .filter(|row| row.2)
+        .map(|row| (row.0, row.1));
+
+    // Find each end of the alert window without collecting the readings.
+    let first = readings().find_first(|row| row.1 >= 80);
+    let last = readings().find_last(|row| row.1 >= 80);
+    assert_eq!(first, Some((2, 81)));
+    assert_eq!(last, Some((4, 85)));
+    assert!(!readings().any(|(_, degrees)| degrees >= 90));
+    assert!(readings().all(|(_, degrees)| degrees > 0));
+    println!("first {first:?}, last {last:?}");
+}
