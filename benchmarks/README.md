@@ -80,13 +80,15 @@ precede the change that unified partitioning for ranges and slices.
 
 ## Reproduce
 
-With Docker available, run these commands at the repository root. The Rust
+Use the [tested revision](https://github.com/alexvresearch/rattle-parallel/tree/bdc8acc4648831130b90acfa141ba81290cf8b4e)
+for the original binaries. With Docker available, run these commands at
+the repository root to select the same five workloads. The Rust
 build downloads the locked dependencies. The timing container has no network.
 
 ```sh
 ./run benchmark --smoke
-./run benchmark > regular.json
-./run benchmark --input random > random.json
+./run benchmark --cases map filter reduce sort pipeline > regular.json
+./run benchmark --input random --cases map filter reduce sort pipeline > random.json
 ```
 
 See the [workload definitions and flags](protocol.md), [Rattle worker](query.rt),
