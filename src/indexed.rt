@@ -1,0 +1,61 @@
+use crate::Pool;
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct LengthMismatch {
+    pub left: usize,
+    pub right: usize,
+}
+
+impl Pool {
+    /// Supply the global zero-based input index to each callback.
+    pub fn map_indexed<'a, T, U, F>(&self, input: &'a [T], f: F) -> Vec<U>
+    where
+        T: Sync,
+        U: Send,
+        F: Fn(usize, &'a T) -> U + Sync,
+    {
+        gather::flatten(self.map_partitions(input, |base, items| {
+            items.iter().enumerate().map(|(i, x)| f(base + i, x)).collect()
+        }))
+    }
+
+    /// Reject different lengths before invoking the callback.
+    pub fn zip_map<'a, 'b, A, B, U, F>(
+        &self, left: &'a [A], right: &'b [B], f: F,
+    ) -> Result<Vec<U>, LengthMismatch>
+    where
+        A: Sync,
+        B: Sync,
+        U: Send,
+        F: Fn(&'a A, &'b B) -> U + Sync,
+    {
+        if left.len() != right.len() {
+            return Err(LengthMismatch { left: left.len(), right: right.len() });
+        }
+        Ok(self.map_indexed(left, |i, x| f(x, &right[i])))
+    }
+
+    pub fn position_first<T: Sync, F: Fn(&T) -> bool + Sync>(
+        &self, input: &[T], matches: F,
+    ) -> Option<usize> {
+        self.map_partitions(input, |base, items| {
+            items.iter().position(&matches).map(|i| base + i)
+        }).into_iter().flatten().next()
+    }
+
+    pub fn position_last<T: Sync, F: Fn(&T) -> bool + Sync>(
+        &self, input: &[T], matches: F,
+    ) -> Option<usize> {
+        self.map_partitions(input, |base, items| {
+            items.iter().rposition(&matches).map(|i| base + i)
+        }).into_iter().rev().flatten().next()
+    }
+
+    pub fn any<T: Sync, F: Fn(&T) -> bool + Sync>(&self, input: &[T], f: F) -> bool {
+        self.position_first(input, f).is_some()
+    }
+
+    pub fn all<T: Sync, F: Fn(&T) -> bool + Sync>(&self, input: &[T], f: F) -> bool {
+        !self.any(input, |x| !f(x))
+    }
+}

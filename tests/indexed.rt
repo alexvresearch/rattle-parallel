@@ -1,0 +1,27 @@
+#![dialect(Rust)]
+use parallel::Pool;
+
+fn main() {
+    for workers in [1usize, 2, 4] {
+        let pool = Pool::with_min_len(workers, 2);
+        let items: Vec<usize> = (0..513).map(|x| x % 13).collect();
+        for n in [0usize, 1, 9, 53, 513] {
+            let input = &items[..n];
+            for needle in [0usize, 4, 10, 99] {
+                let found = input.iter().position(|x| *x == needle);
+                assert_eq!(pool.position_first(input, |x| *x == needle), found);
+                assert_eq!(pool.position_last(input, |x| *x == needle),
+                           input.iter().rposition(|x| *x == needle));
+                assert_eq!(pool.any(input, |x| *x == needle), found.is_some());
+                assert_eq!(pool.all(input, |x| *x != needle), found.is_none());
+            }
+            let right: Vec<usize> = (0..n).collect();
+            let expected: Vec<_> = input.iter().enumerate().map(|(i,x)| i + x).collect();
+            assert_eq!(pool.map_indexed(input, |i, x| i+x), expected);
+            assert_eq!(pool.zip_map(input, &right, |a, b| a+b).unwrap(), expected);
+        }
+        let err = pool.zip_map(&items, &[1usize], |_, _| -> usize { panic!("mismatched") }).unwrap_err();
+        assert_eq!((err.left, err.right), (513, 1));
+    }
+    println!("indexed maps, search and exact zip ok");
+}
