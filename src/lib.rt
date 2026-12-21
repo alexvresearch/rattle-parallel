@@ -8,6 +8,8 @@ pub struct Pool {
 
 mod sort;
 
+pub use layout::bounds;
+
 impl Pool {
     /// The thread budget includes the caller. Zero selects one thread.
     pub fn new(threads: usize) -> Self {
@@ -25,6 +27,38 @@ impl Pool {
 
     fn serial(&self, len: usize) -> bool {
         self.threads() == 1 || len / self.min_len < 2
+    }
+
+    /// Number of balanced partitions used for fused operations on this input.
+    pub fn partitions(&self, len: usize) -> usize {
+        if len == 0 {
+            return 0;
+        }
+        if self.serial(len) {
+            return 1;
+        }
+        self.threads().saturating_mul(8).min(len / self.min_len)
+    }
+
+    /// Process a contiguous slice in each job. Results are in partition order.
+    pub fn map_partitions<'a, T, U, F>(&self, input: &'a [T], f: F) -> Vec<U>
+    where
+        T: Sync,
+        U: Send,
+        F: Fn(usize, &'a [T]) -> U + Sync,
+    {
+        let parts = self.partitions(input.len());
+        if parts == 0 {
+            return Vec::new();
+        }
+        if parts == 1 {
+            return vec![f(0, input)];
+        }
+        let ids: Vec<usize> = (0..parts).collect();
+        self.inner.map(&ids, |i| {
+            let (start, end) = bounds(input.len(), parts, *i);
+            f(start, &input[start..end])
+        })
     }
 
     /// Return one result for each input, preserving the order of the slice.

@@ -1,0 +1,26 @@
+#![total]
+
+/// Split [0, len) into parts, giving the first len % parts one extra item.
+/// Return the half-open range for part i or (len, len) for an invalid index.
+///
+/// The end of part i and the start of part i + 1 use the same boundary
+/// expression. The first and last boundaries are 0 and len.
+pub fn bounds(len: usize, parts: usize, i: usize) -> (usize, usize)
+    ensures valid { (result.0 ≤ result.1) × (result.1 ≤ len) }
+    ensures outside { parts ≤ i → (result.0 ≡ len) × (result.1 ≡ len) }
+    ensures first { 0 < parts → i ≡ 0 → result.0 ≡ 0 }
+    ensures last { i + 1 ≡ parts → result.1 ≡ len }
+    ensures start { i < parts → result.0 ≡ i * (len / parts) + min i (len % parts) }
+    ensures stop { i < parts → result.1 ≡ (i + 1) * (len / parts) + min (i + 1) (len % parts) }
+    ensures longer { i < parts → i < len % parts → result.1 ≡ result.0 + len / parts + 1 }
+    ensures shorter { i < parts → len % parts ≤ i → result.1 ≡ result.0 + len / parts }
+{
+    if i >= parts {
+        return (len, len);
+    }
+    let q = len / parts;
+    let r = len % parts;
+    let start = i * q + i.min(r);
+    let stop = start + q + if i < r { 1 } else { 0 };
+    (start, stop)
+}

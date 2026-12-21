@@ -1,0 +1,3 @@
+module(name = "rattle_parallel")
+
+bazel_dep(name = "rattle")

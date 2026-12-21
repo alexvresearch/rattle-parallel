@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "parallel",
+    visibility = ["//visibility:public"],
+    proved = False,
+    deps = [
+        "//layout:layout",
+        "@rattle//compiler/pool",
+        "@rattle//library/std",
+    ],
+)
