@@ -11,6 +11,7 @@ where to split the work.
 | --- | --- | --- |
 | Produce one output per item | `map`, `map_indexed` or `map_owned` | [Ordered map](../tests/map.rt) |
 | Filter, transform and aggregate without intermediate vectors | `par_iter` and `sum` or `reduce_with` | [Response sizes](../examples/quickstart.rt) · [Sum of squares](../examples/pipeline.rt) |
+| Reuse one destination across batches | `map_into` or `zip_map_into` | [Reusable buffers](../examples/buffers.rt) |
 | Combine inputs of equal length | `zip_map` | [Length checks](../tests/indexed.rt) |
 | Visit a range or expand a row into many records | `map_range` and `flat_map` | [Word index](../examples/index.rt) |
 | Split data by a predicate | `filter`, `filter_map` or `partition` | [Selection](../tests/select.rt) |
@@ -29,6 +30,10 @@ Pass any linked program to the runner, for example `./run examples/index.rt`.
   long enough.
 - Pass a vector to `map_owned` if a callback takes ownership of each record.
   This lets it move out fields such as strings without copying them.
+- Reuse an initialized output slice for repeated transforms of equal size.
+  `pool.map_into(&input, &mut output, f)` overwrites the destination in place.
+  `zip_map_into` does the same for paired inputs. Each method checks lengths
+  before any writes, so an error leaves the last batch intact.
 - Use `map_range(100..200, f)` to generate results from indices. For a
   summary, `fold_range` keeps an accumulator for each partition.
 - Use `for_each_mut` or `for_each_chunk_mut` for exclusive access. Neighboring

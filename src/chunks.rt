@@ -1,5 +1,5 @@
 use core::sync::TakeOnce;
-use crate::Pool;
+use crate::{LengthMismatch, Pool};
 
 impl Pool {
     /// Evaluate f for each nonempty fixed-width piece. Width must be positive.
@@ -57,14 +57,59 @@ impl Pool {
     }
 
     pub fn for_each_mut<T: Send, F: Fn(&mut T) + Sync>(&self, input: &mut [T], f: F) {
+        self.visit_mut(input, |_, item| f(item));
+    }
+
+    /// Write directly to an equal-length output. A mismatch reports the
+    /// input and output lengths before calling f or changing any value.
+    pub fn map_into<'a, T, U, F>(
+        &self, input: &'a [T], output: &mut [U], f: F,
+    ) -> Result<(), LengthMismatch>
+    where
+        T: Sync,
+        U: Send,
+        F: Fn(&'a T) -> U + Sync,
+    {
+        self.fill_output(input.len(), output, |i| f(&input[i]))
+    }
+
+    /// Write paired results directly to output. Check left against right
+    /// first, then left against output. Both checks precede any writes.
+    pub fn zip_map_into<'a, 'b, A, B, U, F>(
+        &self, left: &'a [A], right: &'b [B], output: &mut [U], f: F,
+    ) -> Result<(), LengthMismatch>
+    where
+        A: Sync,
+        B: Sync,
+        U: Send,
+        F: Fn(&'a A, &'b B) -> U + Sync,
+    {
+        if left.len() != right.len() {
+            return Err(LengthMismatch { left: left.len(), right: right.len() });
+        }
+        self.fill_output(left.len(), output, |i| f(&left[i], &right[i]))
+    }
+
+    fn fill_output<U: Send, F: Fn(usize) -> U + Sync>(
+        &self, len: usize, output: &mut [U], value: F,
+    ) -> Result<(), LengthMismatch> {
+        if len != output.len() {
+            return Err(LengthMismatch { left: len, right: output.len() });
+        }
+        self.visit_mut(output, |i, slot| *slot = value(i));
+        Ok(())
+    }
+
+    fn visit_mut<T: Send, F: Fn(usize, &mut T) + Sync>(&self, input: &mut [T], f: F) {
         let parts = self.partitions(input.len());
         if parts == 0 {
             return;
         }
         let width = input.len().div_ceil(parts);
-        self.for_each_chunk_mut(input, width, |_, chunk| {
-            for item in chunk {
-                f(item);
+        self.for_each_chunk_mut(input, width, |index, chunk| {
+            let start = index * width;
+            for (i, item) in chunk.iter_mut().enumerate() {
+                f(start + i, item);
             }
         });
     }

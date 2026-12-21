@@ -1,0 +1,18 @@
+#![dialect(Rust)]
+use parallel::Pool;
+
+fn main() {
+    let pool = Pool::with_min_len(2, 1);
+    let baseline = [11, 9, 17, 5];
+    let batches = [[12, 9, 15, 6], [9, 21, 17, 8]];
+    let mut changes = vec![0; baseline.len()];
+
+    for batch in &batches {
+        pool.zip_map_into(batch, &baseline, &mut changes, |now, base| now - base).unwrap();
+        println!("changes {changes:?}");
+    }
+    assert_eq!(changes, vec![-2, 12, 0, 3]);
+
+    pool.map_into(&baseline, &mut changes, |base| base * 2).unwrap();
+    assert_eq!(changes, vec![22, 18, 34, 10]);
+}

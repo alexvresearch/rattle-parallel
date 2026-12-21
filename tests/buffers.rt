@@ -1,0 +1,55 @@
+#![dialect(Rust)]
+use parallel::{LengthMismatch, Pool};
+
+struct Input(usize);
+struct Output(usize);
+
+fn main() {
+    let inputs: Vec<_> = (0..257).map(Input).collect();
+    let weights: Vec<_> = (1usize..=257).rev().collect();
+    for threads in [1usize, 2, 3, 4] {
+        let pool = Pool::with_min_len(threads, 1);
+        for n in [0usize, 1, 11, 257] {
+            let mut result: Vec<_> = (0..n).map(|_| Output(0)).collect();
+            pool.map_into(&inputs[..n], &mut result, |x| Output(2 * x.0 + 1)).unwrap();
+            for (i, value) in result.iter().enumerate() {
+                assert_eq!(value.0, 2 * i + 1);
+            }
+            pool.zip_map_into(&inputs[..n], &weights[..n], &mut result, |x, w| Output(x.0 * w)).unwrap();
+            for (i, value) in result.iter().enumerate() {
+                assert_eq!(value.0, i * (257 - i));
+            }
+            pool.map_into(&inputs[..n], &mut result, |x| Output(x.0)).unwrap();
+            for (i, value) in result.iter().enumerate() {
+                assert_eq!(value.0, i);
+            }
+        }
+
+        let mut refs = vec![&inputs[0].0; inputs.len()];
+        pool.map_into(&inputs, &mut refs, |item| &item.0).unwrap();
+        assert_eq!(*refs[256], 256);
+        pool.zip_map_into(&inputs, &weights, &mut refs, |a, b| {
+            if a.0 < *b { &a.0 } else { b }
+        }).unwrap();
+        for (i, value) in refs.iter().enumerate() {
+            assert_eq!(**value, i.min(weights[i]));
+        }
+
+        let mut out = [5usize, 6, 7];
+        for n in [0usize, 2, 4] {
+            let err = pool.map_into(&inputs[..n], &mut out, |_| panic!("invalid length"));
+            assert_eq!(err, Err(LengthMismatch { left: n, right: 3 }));
+            assert_eq!(out, [5, 6, 7]);
+            let err = pool.zip_map_into(&inputs[..n], &weights[..n], &mut out,
+                                        |_, _| panic!("invalid output length"));
+            assert_eq!(err, Err(LengthMismatch { left: n, right: 3 }));
+            assert_eq!(out, [5, 6, 7]);
+        }
+        // Both pairs disagree. The input mismatch takes precedence.
+        let err = pool.zip_map_into(&inputs[..1], &weights[..2], &mut out,
+                                    |_, _| panic!("invalid input lengths"));
+        assert_eq!(err, Err(LengthMismatch { left: 1, right: 2 }));
+        assert_eq!(out, [5, 6, 7]);
+    }
+    println!("reusable output buffers ok");
+}
