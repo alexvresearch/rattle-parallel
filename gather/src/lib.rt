@@ -1,5 +1,7 @@
 #![dialect(Rust)]
 
+ghost { from Rattle.alloc.specs.Vec use All };
+
 /// Move every element into one vector in shard order, without cloning.
 /// A single shard keeps its buffer. Otherwise reserve the combined length once.
 pub fn flatten<T>(mut parts: Vec<Vec<T>>) -> Vec<T>
@@ -9,14 +11,24 @@ pub fn flatten<T>(mut parts: Vec<Vec<T>>) -> Vec<T>
         return parts.pop().unwrap();
     }
 
+    let mut output = Vec::new();
+    flatten_into(parts, &mut output);
+    output
+}
+
+/// Replace all items in output, keeping its allocation when the shards fit.
+pub fn flatten_into<T>(parts: Vec<Vec<T>>, output: &mut Vec<T>)
+    ensures values { output.new ≡ specs.joined parts }
+    ensures replaced { All output.old T-Drop.dropped }
+{
     let mut capacity = 0usize;
     for part in &parts {
         capacity = capacity.saturating_add(part.len());
     }
 
-    let mut output = Vec::with_capacity(capacity);
+    output.clear();
+    output.reserve_exact(capacity);
     for mut shard in parts {
         output.append(&mut shard);
     }
-    output
 }

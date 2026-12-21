@@ -1,11 +1,58 @@
 #![dialect(Rust)]
 
-use gather::flatten;
+use gather::{flatten, flatten_into};
+use std::cell::Cell;
 
 // Intentionally not Clone.
 struct Item(u32);
 
+struct Tracked<'a>(&'a Cell<u32>);
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+    }
+}
+
+fn replace_items() {
+    let old = Cell::new(0);
+    let new = Cell::new(0);
+    let mut output = vec![Tracked(&old)];
+    let parts = vec![vec![Tracked(&new), Tracked(&new)], vec![Tracked(&new)]];
+    flatten_into(parts, &mut output);
+    assert_eq!(old.get(), 1);
+    assert_eq!(new.get(), 0);
+    assert_eq!(output.len(), 3);
+    flatten_into(vec![vec![], vec![]], &mut output);
+    assert!(output.is_empty());
+    assert_eq!(old.get(), 1);
+    assert_eq!(new.get(), 3);
+}
+
+fn reuse_output() {
+    let mut output = Vec::with_capacity(16);
+    output.push(Item(99));
+    let capacity = output.capacity();
+    for i in 0..16 {
+        flatten_into(vec![vec![Item(i)], vec![], vec![Item(7), Item(i)]], &mut output);
+        assert_eq!(output.len(), 3);
+        assert_eq!(output[0].0, i);
+        assert_eq!(output[1].0, 7);
+        assert_eq!(output[2].0, i);
+        assert_eq!(output.capacity(), capacity);
+    }
+    flatten_into(vec![vec![Item(42)]], &mut output);
+    assert_eq!(output.len(), 1);
+    assert_eq!(output[0].0, 42);
+    assert_eq!(output.capacity(), capacity);
+    flatten_into(vec![], &mut output);
+    assert!(output.is_empty());
+    assert_eq!(output.capacity(), capacity);
+}
+
 fn main() {
+    reuse_output();
+    replace_items();
     let rows = flatten(vec![
         vec![],
         vec![Item(3), Item(1)],
