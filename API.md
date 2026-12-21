@@ -49,15 +49,25 @@ input. A reversed or empty range runs no callbacks.
 | `map_indexed(xs, f)` | Pass `(index, &item)` to the callback. Indexes start at zero. |
 | `zip_map(left, right, f)` | Transform matching positions. Returns `Err(LengthMismatch { left, right })` with both lengths before any callback if lengths differ. |
 | `filter(xs, keep)` | Clone matching elements into a new vector. |
+| `filter_into(xs, output, keep)` | Replace a vector with clones of the matching inputs, in order. |
+| `filter_map_into(xs, output, f)` | Replace a vector with the `Some` results of one callback per input. Results may borrow from the input and need only be `Send`. |
 | `filter_map(xs, f)` | Keep `Some` outputs and drop `None`. Can return references into the input. |
 | `partition(xs, keep)` | Return `(accepted, rejected)`. Both vectors preserve order and contain clones. |
 | `try_map(xs, f)` | Collect successful results or return `IndexedError { index, error }` for the lowest failing index. |
 | `try_for_each(xs, f)` | Like `try_map` for callbacks returning `Result<(), E>`. |
 
-Both `_into` methods check every length before the first callback or write.
+The fixed-size methods `map_into` and `zip_map_into` check all lengths before
+the first callback or write.
 On a mismatch they return `Err(LengthMismatch { left, right })` and leave
 the destination unchanged. Workers overwrite disjoint chunks directly.
 The pool may allocate bookkeeping space for those chunks.
+
+The filtering methods take `&mut Vec<U>` and return `()`. They replace
+the entire destination, including when no item survives. A sufficiently
+large destination keeps its capacity. Otherwise the vector can grow.
+The serial path writes directly. Parallel workers allocate temporary
+vectors and move their results into the destination in partition order.
+[Repeated batches](examples/filtered_batches.rt) show all three APIs.
 
 Both error types live under `parallel`. Each fallible partition stops at
 its first error. Other partitions can still run. A failure does not roll back
@@ -78,6 +88,7 @@ chain once. [Example](examples/pipeline.rt)
 | Terminal | Result |
 | --- | --- |
 | `collect()` | A vector in original relative order. The pipeline may borrow from the input. |
+| `collect_into_vec(output)` | Replace a mutable vector with surviving items in input order. The vector follows the same reuse rules as `filter_map_into`. |
 | `count()` | Number of retained items. |
 | `sum()` | Sum of partition sums using the item type's `Sum` implementation. |
 | `min()`, `max()` | First minimum or last maximum under `Ord`. Empty pipelines yield `None`. |

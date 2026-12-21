@@ -13,6 +13,7 @@ where to split the work.
 | Filter, transform and aggregate without intermediate vectors | `par_iter` and `sum` or `reduce_with` | [Response sizes](../examples/quickstart.rt) · [Sum of squares](../examples/pipeline.rt) |
 | Reuse one destination across batches | `map_into` or `zip_map_into` | [Reusable buffers](../examples/buffers.rt) |
 | Combine inputs of equal length | `zip_map` | [Length checks](../tests/indexed.rt) |
+| Collect a changing number of results | `filter_into`, `filter_map_into` or `collect_into_vec` | [Filtered batches](../examples/filtered_batches.rt) |
 | Visit a range or expand a row into many records | `map_range` and `flat_map` | [Word index](../examples/index.rt) |
 | Split data by a predicate | `filter`, `filter_map` or `partition` | [Selection](../tests/select.rt) |
 | Process fixed batches or sliding windows | `map_chunks` or `map_windows` | [Window boundaries](../tests/chunks.rt) |
@@ -39,6 +40,21 @@ Pass any linked program to the runner, for example `./run examples/index.rt`.
   summary, `fold_range` keeps an accumulator for each partition.
 - Use `for_each_mut` or `for_each_chunk_mut` for exclusive access. Neighboring
   windows can share elements, so `map_windows` supplies immutable slices.
+
+## Reuse a vector when the result length changes
+
+In the [response batches](../examples/filtered_batches.rt), the first
+batch has two errors, the next has one and the last has none. The same
+vector holds `[404, 503]`, then `[404]`, then `[]`. No stale result remains.
+
+Use `filter_into` to keep matching rows. Use `filter_map_into` to produce
+a different type or borrow part of each row. If you already have a chain of
+adapters, end it with `collect_into_vec(&mut output)`. Each call replaces
+the old contents. Reserve the expected output size once if you know it.
+
+The destination can keep its allocation while the workers still need
+temporary space. On the parallel path, workers accumulate matches in
+private vectors and the caller gathers them in order.
 
 ## Keep results in order
 
