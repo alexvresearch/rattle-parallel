@@ -16,6 +16,7 @@ mod reduce;
 mod scan;
 mod select;
 mod sort;
+mod transform;
 
 pub use fallible::IndexedError;
 pub use indexed::LengthMismatch;

@@ -1,0 +1,43 @@
+use crate::{bounds, Pool};
+use core::sync::TakeOnce;
+
+impl Pool {
+    /// Consume the vector and move each element into its callback exactly once.
+    pub fn map_owned<T, U, F>(&self, mut input: Vec<T>, f: F) -> Vec<U>
+    where
+        T: Send,
+        U: Send,
+        F: Fn(T) -> U + Sync,
+    {
+        let len = input.len();
+        let parts = self.partitions(len);
+        if parts <= 1 {
+            return input.into_iter().map(f).collect();
+        }
+
+        // Split from the end so that only the new partition moves each time.
+        let mut jobs = Vec::with_capacity(parts);
+        for i in (1..parts).rev() {
+            let (start, _) = bounds(len, parts, i);
+            jobs.push(TakeOnce::new(input.split_off(start)));
+        }
+        jobs.push(TakeOnce::new(input));
+        jobs.reverse();
+        gather::flatten(self.inner.map(&jobs, |job| {
+            job.take().unwrap().into_iter().map(&f).collect()
+        }))
+    }
+
+    /// Expand each item into a local iterator. Preserve both levels of order.
+    pub fn flat_map<'a, T, I, F>(&self, input: &'a [T], f: F) -> Vec<I::Item>
+    where
+        T: Sync,
+        I: IntoIterator,
+        I::Item: Send,
+        F: Fn(&'a T) -> I + Sync,
+    {
+        gather::flatten(self.map_partitions(input, |_, items| {
+            items.iter().flat_map(&f).collect()
+        }))
+    }
+}

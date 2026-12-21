@@ -42,6 +42,8 @@ input. A reversed or empty range runs no callbacks.
 | Method | Result |
 | --- | --- |
 | `map(xs, f)` | One output per item, in input order. |
+| `map_owned(values, f)` | Consume a vector and move each item into its callback. Requires `Send` for inputs. No cloning or shared access to input items. |
+| `flat_map(xs, f)` | Expand each item with an `IntoIterator`. Process inputs in parallel and iterate each expansion locally. Collect in outer and then inner order. |
 | `map_indexed(xs, f)` | Pass `(index, &item)` to the callback. Indexes start at zero. |
 | `zip_map(left, right, f)` | Transform matching positions. Returns `Err(LengthMismatch { left, right })` with both lengths before any callback if lengths differ. |
 | `filter(xs, keep)` | Clone matching elements into a new vector. |

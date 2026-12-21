@@ -1,0 +1,28 @@
+#![dialect(Rust)]
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Record { value: String }
+
+fn main() {
+    for workers in [1usize, 2, 3, 7] {
+        let pool = Pool::with_min_len(workers, 2);
+        for len in [0usize, 1, 3, 4, 5, 31, 257] {
+            let inputs: Vec<_> = (0..len).map(|i| Record { value: i.to_string() }).collect();
+            let calls = AtomicUsize::new(0);
+            let labels = pool.map_owned(inputs, |record| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                record.value
+            });
+            assert_eq!(calls.load(Ordering::Relaxed), len);
+            assert_eq!(labels, (0..len).map(|i| i.to_string()).collect::<Vec<_>>());
+
+            let groups: Vec<_> = (0..len).map(|i| (i..i + i % 5).collect::<Vec<_>>()).collect();
+            let items = pool.flat_map(&groups, |group| group.iter());
+            assert_eq!(items, groups.iter().flatten().collect::<Vec<_>>());
+            let expanded = pool.flat_map(&labels, |label| 0..label.len());
+            assert_eq!(expanded, labels.iter().flat_map(|s| 0..s.len()).collect::<Vec<_>>());
+        }
+    }
+    println!("owned maps and expansion ok");
+}
