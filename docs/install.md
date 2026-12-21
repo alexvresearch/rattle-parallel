@@ -1,0 +1,87 @@
+# Use Rattle Parallel in a project
+
+## Try a program with Docker
+
+Start Docker with support for Linux x86-64 and AVX2. From a shell with Git
+and tar, run the following commands.
+
+```sh
+git clone https://github.com/alexvresearch/rattle-parallel.git
+cd rattle-parallel
+./run examples/pipeline.rt
+```
+
+The [pipeline](../examples/pipeline.rt) prints `166661666700000`. The
+[runner](../run) streams sources to a pinned container and compiles the
+program with `--unproved`. You can put another program under `examples/`
+and pass its path to `./run`.
+
+## Import the Bazel library
+
+Use an environment that can [build Rattle from source](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source).
+The following example assumes three sibling directories.
+
+```text
+work/
+  upstream/           # anthropics/rattle checkout
+    antt/
+    rattle/
+    x86-model/
+  rattle-parallel/    # this repository
+  sample/             # your application
+    MODULE.bazel
+    BUILD.bazel
+    src/main.rt
+```
+
+Use [upstream revision 3237c14](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
+for the tested toolchain. Keep the full checkout. Rattle Parallel uses the
+[compiler worker pool](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/compiler/pool/BUILD.bazel).
+Its Bazel target loads `//tests:defs.bzl`. The image used by `./run` omits
+the upstream tests package. Point the module override at
+`upstream/rattle` when importing the library.
+
+In `sample/MODULE.bazel`, declare the local library.
+
+```starlark
+module(name = "sample")
+
+bazel_dep(name = "rattle")
+bazel_dep(name = "rattle_parallel")
+local_path_override(
+    module_name = "rattle_parallel",
+    path = "../rattle-parallel",
+)
+```
+
+In `sample/BUILD.bazel`, add the public target to your binary.
+
+```starlark
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "sample",
+    proved = False,
+    deps = [
+        "@rattle_parallel//:parallel",
+        "@rattle//library/std",
+    ],
+)
+```
+
+From `sample/`, build the same pipeline as a separate application.
+
+```sh
+mkdir -p src
+cp ../rattle-parallel/examples/pipeline.rt src/main.rt
+bazel build --override_module=rattle="$PWD/../upstream/rattle" //:sample
+./bazel-bin/sample
+```
+
+Check that the output is `166661666700000`. The module name is
+`rattle_parallel`, the target is `@rattle_parallel//:parallel`, and the
+import in a Rattle file is `use parallel::Pool;`.
+
+The application and the pool use `proved = False`. The partition and
+concatenation components have separate proof targets. Run `./run prove`
+in the library checkout to check both.
