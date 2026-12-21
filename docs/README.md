@@ -1,0 +1,76 @@
+# Guide to parallel operations
+
+[Installation](install.md) · [API reference](../API.md) ·
+[Examples](../examples) · [Benchmarks](../benchmarks/README.md)
+
+Create a `Pool` once and pass it by reference to the functions that need it.
+Each operation returns after its work finishes. Use the table to choose
+where to split the work.
+
+| If you need to… | Start with | Run an example |
+| --- | --- | --- |
+| Produce one output per item | `map`, `map_indexed` or `map_owned` | [Squares](../examples/quickstart.rt) |
+| Filter, transform and aggregate without intermediate vectors | `par_iter` and `sum` or `reduce_with` | [Sum of squares](../examples/pipeline.rt) |
+| Combine inputs of equal length | `zip_map` | [Length checks](../tests/indexed.rt) |
+| Visit a range or expand a row into many records | `map_range` and `flat_map` | [Word index](../examples/index.rt) |
+| Split data by a predicate | `filter`, `filter_map` or `partition` | [Selection](../tests/select.rt) |
+| Process fixed batches or sliding windows | `map_chunks` or `map_windows` | [Window boundaries](../tests/chunks.rt) |
+| Change records and compute running totals | `for_each_chunk_mut` and `scan_inclusive` | [Batches](../examples/batches.rt) |
+| Keep ties in their original order | `sort_by_key`, `sort_by` or `sort` | [Equal keys](../tests/sort.rt) |
+| Return the first bad field with its position | `try_map` | [Parsing](../examples/parse.rt) |
+| Divide a task recursively or compute two results | `join` | [Fork and join](../examples/fork_join.rt) |
+
+Pass any linked program to the runner, for example `./run examples/index.rt`.
+
+## Choose how to pass data
+
+- Borrow a slice to reuse the input. A pipeline can even collect references
+  into it. The references can outlive the pool if the original slice lives
+  long enough.
+- Pass a vector to `map_owned` if a callback takes ownership of each record.
+  This lets it move out fields such as strings without copying them.
+- Use `map_range(100..200, f)` to generate results from indices. For a
+  summary, `fold_range` keeps an accumulator for each partition.
+- Use `for_each_mut` or `for_each_chunk_mut` for exclusive access. Neighboring
+  windows can share elements, so `map_windows` supplies immutable slices.
+
+## Keep results in order
+
+The pool can finish partitions in any order. Collection puts them back in
+input order. In the [word index](../examples/index.rt), `flat_map` reads
+lines independently and expands each line into words. The stable key sort
+then groups identical words while retaining ascending line numbers.
+
+Write to a file or emit events **after** collecting if their order matters.
+In the [parser](../examples/parse.rt), failures at indices 2 and 4 produce an
+error at index 2. An action at index 4 might already have happened. The same
+constraint applies to ordered search.
+
+## Choose the grouping for a reduction
+
+Call `par_iter` to fuse a chain of filters and maps. Only the final operation
+schedules the work. A filter borrows the current item. On a fresh slice
+iterator, the item is already a reference, so the predicate takes `&&T`.
+The next map receives the retained `&T`.
+
+For a custom accumulator, `fold` returns one partial value per partition.
+Combine these partials in a final pass. Supply a two-sided identity to
+`map_reduce` or the scans, such as zero for addition. A sum can regroup
+terms at partition boundaries. If a calculation needs a specific
+floating-point order, collect mapped values and add them sequentially.
+
+## Set a thread budget
+
+`Pool::new(4)` includes the calling thread. Read `pool.threads()` to see the
+available budget. The default grain is 1,024 items. If a slice has fewer
+than 2,048 elements, ordinary map and balanced partition operations run
+serially. Use `Pool::with_min_len(4, 32)` to try smaller partitions for
+expensive callbacks. Explicit chunk widths determine batch boundaries.
+
+Measure with representative data. In the [regular filter benchmark](../benchmarks/README.md#regular-input),
+two workers had a lower median than four. Cheap operations can spend a large
+fraction of their time dispatching jobs and moving data.
+
+Within `join`, either closure can itself call into the pool. Keep the tasks
+independent. One task waiting for a signal from the other can deadlock if
+the pool runs them sequentially.
