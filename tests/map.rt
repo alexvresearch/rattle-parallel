@@ -1,0 +1,17 @@
+#![dialect(Rust)]
+use parallel::Pool;
+
+fn main() {
+    for threads in [0usize, 1, 2, 4] {
+        let pool = Pool::with_min_len(threads, 1);
+        assert_eq!(pool.threads(), threads.max(1));
+        let values: Vec<usize> = (0..4099).rev().collect();
+        let bias = 17;
+        for n in [0usize, 1, 2, 3, 8, 11, 4099] {
+            let actual = pool.map(&values[..n], |x| *x + bias);
+            let expected: Vec<usize> = values[..n].iter().map(|x| *x + bias).collect();
+            assert_eq!(actual, expected);
+        }
+    }
+    println!("ordered map ok");
+}

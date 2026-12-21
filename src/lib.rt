@@ -1,0 +1,40 @@
+#![dialect(Rust)]
+
+//! Ordered parallel operations on slices with a reusable set of workers.
+pub struct Pool {
+    inner: pool::Pool,
+    min_len: usize,
+}
+
+impl Pool {
+    /// The thread budget includes the caller. Zero selects one thread.
+    pub fn new(threads: usize) -> Self {
+        Self::with_min_len(threads, 1024)
+    }
+
+    /// Minimum number of input elements per partition. Zero selects one.
+    pub fn with_min_len(threads: usize, min_len: usize) -> Self {
+        Self { inner: pool::Pool::new(threads.max(1)), min_len: min_len.max(1) }
+    }
+
+    pub fn threads(&self) -> usize {
+        self.inner.threads()
+    }
+
+    fn serial(&self, len: usize) -> bool {
+        self.threads() == 1 || len / self.min_len < 2
+    }
+
+    /// Return one result for each input, preserving the order of the slice.
+    pub fn map<T, U, F>(&self, input: &[T], f: F) -> Vec<U>
+    where
+        T: Send + Sync,
+        U: Send,
+        F: Fn(&T) -> U + Send + Sync,
+    {
+        if self.serial(input.len()) {
+            return input.iter().map(f).collect();
+        }
+        self.inner.map(input, f)
+    }
+}

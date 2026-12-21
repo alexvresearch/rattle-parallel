@@ -1,0 +1,10 @@
+#![dialect(Rust)]
+
+use parallel::Pool;
+
+fn main() {
+    let pool = Pool::new(4);
+    let values: Vec<i64> = (0..100_000).collect();
+    let squares = pool.map(&values, |x| x * x);
+    println!("{:?}", &squares[..5]);
+}
