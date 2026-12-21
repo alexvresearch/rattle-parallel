@@ -9,6 +9,10 @@ For a first match at the final index, both Rattle versions had to check
 every item. The median rose from **192.04 µs** to **225.83 µs**,
 with overlapping ranges.
 
+The [traversal comparison](#comparing-last-match-traversal) shows how
+reversing the Rayon iterator reduced the number of predicate calls for a
+last match at the final index.
+
 ## Search latency
 
 Times are medians in **microseconds per call** over ten rounds on one
@@ -107,8 +111,43 @@ shared atomic that can change scheduling. The timed runs omit that counter.
 The last-index hit is sensitive to traversal order. Rattle starts at
 the right. Rayon's [`position_last`](https://docs.rs/rayon/1.12.0/src/rayon/iter/mod.rs.html#3075-3086)
 maps the predicate and uses `find_last` on the indexed results. The
-median for that method was 994,087 calls. This comparison covers those
-two methods on this input.
+median for that method was 994,087 calls.
+
+## Comparing last-match traversal
+
+In a [second run](reverse.json), the [Rust worker](rayon/src/main.rs)
+compared Rayon's `position_last` with `rev().position_first(predicate)`.
+The second method converts a successful rank to `n - 1 - rank`. Both return
+the same original index, including when the input contains multiple matches.
+The worker tests check that conversion on duplicate values.
+
+For a hit at the final index, reversing the Rayon iterator reduced the
+median from **149.81 µs to 8.08 µs**. The median predicate count fell
+from 973,152 to one. That closes most of the gap with Rattle (5.86 µs).
+Rattle and reversed Rayon had overlapping ranges. On a miss all three
+searched the entire input and their timing ranges overlapped.
+
+These four-worker times are medians and ranges in microseconds per call.
+The engines ran in the same rounds.
+
+| Search | Rattle | Rayon last | Rayon reversed |
+| --- | ---: | ---: | ---: |
+| Last at final index | 5.856 (4.278–7.591) | 149.811 (142.889–152.612) | 8.080 (6.408–13.012) |
+| Last, absent | 311.543 (200.084–398.334) | 265.542 (224.251–437.500) | 252.772 (220.667–516.168) |
+
+These are the median counts and ranges from five instrumented searches.
+
+| Search | Rattle | Rayon last | Rayon reversed |
+| --- | ---: | ---: | ---: |
+| Last at final index | 1 (1–101,093) | 973,152 (931,639–999,617) | 1 |
+| Last, absent | 1,000,000 | 1,000,000 | 1,000,000 |
+
+This follow-up used [1898e44](https://github.com/alexvresearch/rattle-parallel/tree/1898e44cd40c867d0e7e36f3a8d1506b988e8103)
+with the same Rattle executables, CPU mask, input and sampling protocol.
+The driver checked 676 sample outputs and 130 additional searches with
+counters. One attempt overlapped another container and was discarded.
+The raw results include one and two workers, serial Rust and the earlier
+Rattle version.
 
 ## Reusing a filtered vector
 
@@ -151,14 +190,15 @@ build temporary vectors.
 - The three immediate-hit cases used 64 calls per sample. The driver
   checked one answer per batch and divided elapsed time by 64. All other
   cases used one call per sample.
-- The [driver](compare.py) checked 940 timed samples, 940 warmups and 564
-  profiling outputs. It also checked 400 searches with counters enabled.
+- In the original ten cases, the [driver](compare.py) checked 940 timed
+  samples, 940 warmups and 564 profiling outputs. It also checked 400
+  searches with counters enabled.
   Searches used an exact index, absence sentinel or Boolean result. Filters
   used length and a position-weighted checksum. [Separate tests](../tests/reuse.rt)
   compare every element and check retained capacity.
 - Each case used the first complete run with no competing Docker container
-  starts after an idle check. This excluded 35 overlapping attempts.
-  All ten reports have identical executable hashes.
+  starts after an idle check. This excluded 35 overlapping attempts across
+  the original ten cases. All ten reports have identical executable hashes.
 
 ## Reproduce
 
@@ -175,3 +215,12 @@ and full Git history, run the following with Docker.
 This command groups all cases in one report. The [saved data](search.json)
 contains an array of ten reports, one per case. The measurements reused
 the same binaries across those containers.
+
+To reproduce the [traversal comparison](reverse.json), use
+[1898e44](https://github.com/alexvresearch/rattle-parallel/tree/1898e44cd40c867d0e7e36f3a8d1506b988e8103).
+The driver includes both Rayon implementations for these two cases.
+
+```sh
+./run benchmark --baseline --input random --size 1000000 --seed 42 \
+  --threads 1 2 4 --rounds 10 --cases last_early last_miss > reverse.json
+```
