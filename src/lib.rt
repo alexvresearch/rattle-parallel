@@ -12,6 +12,7 @@ mod indexed;
 mod iter;
 mod join;
 mod reduce;
+mod scan;
 mod select;
 mod sort;
 

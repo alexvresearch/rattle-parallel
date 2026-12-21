@@ -1,0 +1,65 @@
+use crate::Pool;
+
+impl Pool {
+    /// Prefixes through each item, for an associative operation with an identity.
+    pub fn scan_inclusive<T, F>(&self, input: &[T], identity: T, combine: F) -> Vec<T>
+    where
+        T: Send + Sync + Clone,
+        F: Fn(T, T) -> T + Sync,
+    {
+        let mut output = input.to_vec();
+        self.prefixes(&mut output, identity, combine);
+        output
+    }
+
+    /// Prefixes before each item. An empty input produces an empty vector.
+    pub fn scan_exclusive<T, F>(&self, input: &[T], identity: T, combine: F) -> Vec<T>
+    where
+        T: Send + Sync + Clone,
+        F: Fn(T, T) -> T + Sync,
+    {
+        let mut output = Vec::with_capacity(input.len());
+        if !input.is_empty() {
+            output.push(identity.clone());
+            output.extend_from_slice(&input[..input.len() - 1]);
+            self.prefixes(&mut output, identity, combine);
+        }
+        output
+    }
+
+    fn prefixes<T, F>(&self, output: &mut [T], identity: T, combine: F)
+    where
+        T: Send + Sync + Clone,
+        F: Fn(T, T) -> T + Sync,
+    {
+        if output.is_empty() {
+            return;
+        }
+        let width = output.len().div_ceil(self.partitions(output.len()));
+        self.for_each_chunk_mut(output, width, |_, chunk| {
+            for i in 1..chunk.len() {
+                chunk[i] = combine(chunk[i - 1].clone(), chunk[i].clone());
+            }
+        });
+        if width == output.len() {
+            return;
+        }
+
+        // Carry only the last value of each completed block into the next.
+        let mut carries = vec![identity];
+        for chunk in output.chunks(width) {
+            if carries.len() >= output.len().div_ceil(width) {
+                break;
+            }
+            let prefix = combine(carries.last().unwrap().clone(), chunk.last().unwrap().clone());
+            carries.push(prefix);
+        }
+        self.for_each_chunk_mut(output, width, |i, chunk| {
+            if i != 0 {
+                for x in chunk {
+                    *x = combine(carries[i].clone(), x.clone());
+                }
+            }
+        });
+    }
+}

@@ -1,0 +1,30 @@
+#![dialect(Rust)]
+use parallel::Pool;
+
+fn main() {
+    for workers in [1usize, 2, 3, 5] {
+        let pool = Pool::with_min_len(workers, 3);
+        for n in [0usize, 1, 2, 6, 7, 63, 64, 65, 127, 1025] {
+            let items: Vec<_> = (0..n).map(|i| i % 19).collect();
+            let totals = pool.scan_inclusive(&items, 0, |a, b| a + b);
+            let starts = pool.scan_exclusive(&items, 0, |a, b| a + b);
+            assert_eq!(totals.len(), n);
+            assert_eq!(starts.len(), n);
+            let mut running = 0;
+            for i in 0..n {
+                assert_eq!(starts[i], running);
+                running += items[i];
+                assert_eq!(totals[i], running);
+            }
+        }
+        // Concatenation is associative but not commutative.
+        let parts: Vec<_> = (0..49).map(|i| i.to_string()).collect();
+        let mut joined = String::new();
+        let result = pool.scan_inclusive(&parts, String::new(), |x, y| x + &y);
+        for i in 0..parts.len() {
+            joined.push_str(&parts[i]);
+            assert_eq!(result[i], joined);
+        }
+    }
+    println!("inclusive and exclusive scans ok");
+}
