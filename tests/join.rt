@@ -1,0 +1,31 @@
+#![dialect(Rust)]
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn tree(pool: &Pool, items: &[u64]) -> u64 {
+    if items.len() <= 8 {
+        return items.iter().sum();
+    }
+    let (left, right) = items.split_at(items.len() / 2);
+    let (a, b) = pool.join(|| tree(pool, left), || tree(pool, right));
+    a + b
+}
+
+fn main() {
+    for threads in [1usize, 2, 4] {
+        let pool = Pool::with_min_len(threads, 1);
+        let xs: Vec<u64> = (0..271).collect();
+        let (mut left, mut right) = (1, 0);
+        let pair = pool.join(|| { left += 1; "ok" }, || { right += 2; true });
+        assert_eq!(pair, ("ok", true));
+        assert_eq!((left, right), (2, 2));
+        let hits = AtomicUsize::new(0);
+        let results = pool.map(&[0usize, 4, 33, 128, 271], |n| {
+            hits.fetch_add(1, Ordering::Relaxed);
+            tree(&pool, &xs[..*n])
+        });
+        assert_eq!(hits.load(Ordering::Relaxed), 5);
+        assert_eq!(results, vec![0, 6, 528, 8128, 36585]);
+    }
+    println!("nested joins ok");
+}

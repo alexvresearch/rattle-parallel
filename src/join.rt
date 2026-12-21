@@ -1,0 +1,39 @@
+use core::sync::TakeOnce;
+use crate::Pool;
+
+enum Output<A, B> {
+    Left(A),
+    Right(B),
+}
+
+impl Pool {
+    /// Run two independent closures on this pool and return both results.
+    /// Neither closure may wait for the other to start.
+    pub fn join<A, B, Left, Right>(&self, left: Left, right: Right) -> (A, B)
+    where
+        A: Send,
+        B: Send,
+        Left: FnOnce() -> A + Send,
+        Right: FnOnce() -> B + Send,
+    {
+        if self.threads() == 1 {
+            return (left(), right());
+        }
+        let first = TakeOnce::new(left);
+        let second = TakeOnce::new(right);
+        let mut pair = self.inner.map(&[true, false], |run_left| {
+            if *run_left {
+                Output::Left(first.take().unwrap()())
+            } else {
+                Output::Right(second.take().unwrap()())
+            }
+        });
+        // The worker pool returns results in task order.
+        let b = pair.pop().unwrap();
+        let a = pair.pop().unwrap();
+        match (a, b) {
+            (Output::Left(x), Output::Right(y)) => (x, y),
+            _ => unreachable!(),
+        }
+    }
+}

@@ -8,6 +8,7 @@ pub struct Pool {
 
 mod chunks;
 mod iter;
+mod join;
 mod reduce;
 mod select;
 mod sort;
