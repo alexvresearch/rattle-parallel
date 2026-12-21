@@ -60,6 +60,14 @@ where
         self.pool.filter_map(self.input, self.step)
     }
 
+    /// Replace the output in input order, reusing its capacity across pipelines.
+    pub fn collect_into_vec(self, output: &mut Vec<U>)
+    where
+        U: Send,
+    {
+        self.pool.filter_map_into(self.input, output, self.step);
+    }
+
     /// Count outputs with one counter per partition.
     pub fn count(self) -> usize {
         let step = self.step;

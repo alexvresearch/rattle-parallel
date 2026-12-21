@@ -1,0 +1,113 @@
+#![dialect(Rust)]
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn replace_and_reuse(pool: &Pool) {
+    let input: Vec<usize> = (0..4099).collect();
+    let mut out = vec![99usize];
+    pool.filter_map_into(&input, &mut out, |x| Some(*x));
+    assert_eq!(out, input);
+    let capacity = out.capacity();
+    assert!(capacity >= input.len());
+
+    for threshold in [0usize, 1, 50, 99, 100] {
+        let select = |x: &usize| if *x % 100 < threshold { Some(*x * 3) } else { None };
+        let expected: Vec<_> = input.iter().filter_map(select).collect();
+        pool.filter_map_into(&input, &mut out, select);
+        assert_eq!(out, expected);
+        assert_eq!(out.capacity(), capacity);
+    }
+    pool.filter_map_into(&input[..0], &mut out, |_| panic!("empty input"));
+    assert!(out.is_empty());
+    assert_eq!(out.capacity(), capacity);
+}
+
+fn fused_reuse(pool: &Pool) {
+    let input: Vec<usize> = (0..257).collect();
+    let visits: Vec<_> = input.iter().map(|_| AtomicUsize::new(0)).collect();
+    let mut out = Vec::with_capacity(input.len() * 2);
+    let capacity = out.capacity();
+    out.push(1000usize);
+
+    pool.filter_into(&input, &mut out, |i| {
+        visits[*i].fetch_add(1, Ordering::Relaxed);
+        i % 5 == 0
+    });
+    assert_eq!(out, (0usize..257).step_by(5).collect::<Vec<_>>());
+    assert_eq!(out.capacity(), capacity);
+    for seen in &visits {
+        assert_eq!(seen.load(Ordering::Relaxed), 1);
+    }
+
+    pool.par_iter(&input)
+        .map(|i| {
+            visits[*i].fetch_add(1, Ordering::Relaxed);
+            i * 3
+        })
+        .filter(|x| x % 2 == 0)
+        .filter_map(|x| if x % 7 == 0 { Some(x + 1) } else { None })
+        .collect_into_vec(&mut out);
+    let expected: Vec<_> = (0usize..257).step_by(14).map(|i| 3 * i + 1).collect();
+    assert_eq!(out, expected);
+    assert_eq!(out.capacity(), capacity);
+    for seen in &visits {
+        assert_eq!(seen.load(Ordering::Relaxed), 2);
+    }
+
+    pool.filter_into(&input, &mut out, |_| false);
+    assert!(out.is_empty());
+    out.push(99);
+    pool.par_iter(&input[..0]).map(|i| *i).collect_into_vec(&mut out);
+    assert!(out.is_empty());
+    assert_eq!(out.capacity(), capacity);
+}
+
+fn borrowed_non_clone(pool: &Pool) {
+    struct Row(usize);
+    struct View<'a> { row: &'a Row }
+
+    let rows: Vec<_> = (0..131).map(Row).collect();
+    let mut views = vec![View { row: &rows[1] }];
+    let visits: Vec<_> = rows.iter().map(|_| AtomicUsize::new(0)).collect();
+    pool.filter_map_into(&rows, &mut views, |row| {
+        visits[row.0].fetch_add(1, Ordering::Relaxed);
+        if row.0 % 2 == 0 { Some(View { row }) } else { None }
+    });
+    for seen in &visits {
+        assert_eq!(seen.load(Ordering::Relaxed), 1);
+    }
+    assert_eq!(views.len(), 66);
+    for (i, view) in views.iter().enumerate() {
+        assert_eq!(view.row.0, 2 * i);
+    }
+    let capacity = views.capacity();
+    pool.par_iter(&rows).filter(|row| row.0 > 128).map(|row| View { row })
+        .collect_into_vec(&mut views);
+    assert_eq!(views.len(), 2);
+    assert_eq!(views[0].row.0, 129);
+    assert_eq!(views[1].row.0, 130);
+    assert_eq!(views.capacity(), capacity);
+}
+
+fn nested(pool: &Pool) {
+    let values: Vec<usize> = (0..257).collect();
+    let outputs = pool.map(&[0usize, 1, 2, 3, 4], |residue| {
+        let mut kept = vec![500usize];
+        pool.filter_into(&values, &mut kept, |x| x % 5 == *residue);
+        kept
+    });
+    for (i, output) in outputs.into_iter().enumerate() {
+        assert_eq!(output, (i..257).step_by(5).collect::<Vec<_>>());
+    }
+}
+
+fn main() {
+    for workers in [1usize, 2, 3, 7] {
+        let pool = Pool::with_min_len(workers, 1);
+        replace_and_reuse(&pool);
+        fused_reuse(&pool);
+        borrowed_non_clone(&pool);
+        nested(&pool);
+    }
+    println!("reusable filtered collection ok");
+}

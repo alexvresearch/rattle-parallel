@@ -11,7 +11,32 @@ impl Pool {
         if self.serial(input.len()) {
             return input.iter().filter_map(f).collect();
         }
-        let pieces = self.map_partitions(input, |_, items| {
+        gather::flatten(self.filtered_parts(input, f))
+    }
+
+    /// Replace the output in input order. Reuse its capacity when the results fit.
+    /// Parallel workers each build a temporary vector of surviving items.
+    pub fn filter_map_into<'a, T, U, F>(&self, input: &'a [T], output: &mut Vec<U>, f: F)
+    where
+        T: Sync,
+        U: Send,
+        F: Fn(&'a T) -> Option<U> + Sync,
+    {
+        if self.serial(input.len()) {
+            output.clear();
+            output.extend(input.iter().filter_map(f));
+            return;
+        }
+        gather::flatten_into(self.filtered_parts(input, f), output);
+    }
+
+    fn filtered_parts<'a, T, U, F>(&self, input: &'a [T], f: F) -> Vec<Vec<U>>
+    where
+        T: Sync,
+        U: Send,
+        F: Fn(&'a T) -> Option<U> + Sync,
+    {
+        self.map_partitions(input, |_, items| {
             let mut kept = Vec::with_capacity(items.len());
             for item in items {
                 if let Some(value) = f(item) {
@@ -19,8 +44,7 @@ impl Pool {
                 }
             }
             kept
-        });
-        gather::flatten(pieces)
+        })
     }
 
     pub fn filter<T, F>(&self, input: &[T], keep: F) -> Vec<T>
@@ -29,6 +53,15 @@ impl Pool {
         F: Fn(&T) -> bool + Sync,
     {
         self.filter_map(input, |x| if keep(x) { Some(x.clone()) } else { None })
+    }
+
+    /// Replace the output with clones of retained items, preserving input order.
+    pub fn filter_into<T, F>(&self, input: &[T], output: &mut Vec<T>, keep: F)
+    where
+        T: Clone + Send + Sync,
+        F: Fn(&T) -> bool + Sync,
+    {
+        self.filter_map_into(input, output, |x| if keep(x) { Some(x.clone()) } else { None });
     }
 
     /// Split the input into passing and failing values. Both outputs are stable.
