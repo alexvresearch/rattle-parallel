@@ -1,0 +1,106 @@
+# API reference
+
+Import `parallel::Pool`. The [library source](src/lib.rt) gives the exact
+generic bounds. Unless a method says otherwise, the pool borrows the input
+and returns results in slice order. A callback can run on any participating
+thread. Do not depend on the order of its side effects.
+
+## Pools and scheduling
+
+| Call | Behavior |
+| --- | --- |
+| `Pool::new(n)` | Request a budget of `n` including the caller. Zero selects one. The default grain is 1,024 items. |
+| `Pool::with_min_len(n, grain)` | Set the minimum logical partition size. Zero grain selects one. |
+| `pool.threads()` | Read the available budget. Check this value if a workload needs a specific number of workers. |
+| `pool.partitions(len)` | Number of pieces for `map_partitions`. Zero for an empty input. At most eight per available thread. |
+| `parallel::bounds(len, parts, i)` | Half-open range `(start, end)` for part `i`. Earlier parts get any remainder. Returns `(len, len)` if `i >= parts`, including zero parts. |
+| `pool.map_partitions(xs, f)` | Call `f(start, slice)` once for each nonempty balanced partition. The first argument is an absolute element offset. |
+| `pool.join(left, right)` | Invoke two independent `FnOnce` closures, then return their results as a pair in argument order. With one worker, run left first. Nested calls can reuse the same pool. |
+
+The budget describes active work. The upstream scheduler may keep spare
+threads for nested calls. The caller participates. Avoid blocking waits
+between callbacks, including in `join`. The pool can execute jobs sequentially.
+
+With one worker or less than two grains of input, `map` and the balanced
+partition operations take a serial path. Larger plain maps use the upstream
+scheduler's own chunk size. Explicit chunk widths take precedence over grain.
+
+## Transforming slices
+
+| Method | Result |
+| --- | --- |
+| `map(xs, f)` | One output per item, in input order. |
+| `map_indexed(xs, f)` | Pass `(index, &item)` to the callback. Indexes start at zero. |
+| `zip_map(left, right, f)` | Transform matching positions. Returns `Err(LengthMismatch { left, right })` with both lengths before any callback if lengths differ. |
+| `filter(xs, keep)` | Clone matching elements into a new vector. |
+| `filter_map(xs, f)` | Keep `Some` outputs and drop `None`. Can return references into the input. |
+| `partition(xs, keep)` | Return `(accepted, rejected)`. Both vectors preserve order and contain clones. |
+| `try_map(xs, f)` | Collect successful results or return `IndexedError { index, error }` for the lowest failing index. |
+| `try_for_each(xs, f)` | Like `try_map` for callbacks returning `Result<(), E>`. |
+
+Both error types live under `parallel`. Each fallible partition stops at
+its first error. Other partitions can still run. A failure does not roll back
+effects. See [the parsing example](examples/parse.rt).
+
+## Iterators
+
+`pool.par_iter(&xs)` creates a lazy [`ParIter`](src/iter.rt) over references.
+Each adapter consumes its input pipeline. A terminal operation runs the
+chain once. [Example](examples/pipeline.rt)
+
+| Adapter | Callback |
+| --- | --- |
+| `map(f)` | Transform an item by value. The initial item type is `&T`. |
+| `filter(keep)` | Borrow an item to decide whether to keep it. For a fresh slice iterator this is `&&T`. |
+| `filter_map(f)` | Transform and optionally discard an item. Later callbacks see only retained items. |
+
+| Terminal | Result |
+| --- | --- |
+| `collect()` | A vector in original relative order. The pipeline may borrow from the input. |
+| `count()` | Number of retained items. |
+| `sum()` | Sum of partition sums using the item type's `Sum` implementation. |
+| `min()`, `max()` | First minimum or last maximum under `Ord`. Empty pipelines yield `None`. |
+| `reduce_with(combine)` | Combine items in partition order. Empty pipelines yield `None`. |
+| `reduce(identity, combine)` | Same as `reduce_with`, calling `identity()` only when empty. |
+| `find_first(matches)` | Earliest surviving item that passes the test, or `None`. |
+| `for_each(f)` | Run an action for each surviving item. Effects are unordered. |
+
+## Reductions, scans and search
+
+Use associative operators whenever grouping can change. Integer overflow
+can invalidate that assumption. Floating-point addition can round differently
+when the worker count or grain changes. Partition order preserves left-to-right
+operand order, including for associative operations such as concatenation.
+
+| Pool method | Result |
+| --- | --- |
+| `fold(xs, init, step)` | One accumulator per nonempty partition, with `init()` called independently. |
+| `reduce(xs, combine)` | Clone and combine the items. Empty slices yield `None`. |
+| `map_reduce(xs, identity, map, combine)` | Map and reduce within each partition, then combine partials. Supply a fresh two-sided identity for each fold and the final reduction. |
+| `scan_inclusive(xs, identity, combine)` | Prefix totals through each input item. |
+| `scan_exclusive(xs, identity, combine)` | Prefix totals before each input item. The first output is the identity when nonempty. |
+| `count(xs, matches)` | Number of matches. |
+| `position_first(xs, matches)`, `position_last(xs, matches)` | Earliest or latest matching index, or `None`. |
+| `any(xs, matches)`, `all(xs, matches)` | Existence or universal test. Empty inputs return false and true respectively. |
+
+Search can stop early within each partition. Other partitions still run.
+Scans take an identity value, return a vector of the input length, and
+combine local prefixes with offsets from preceding blocks.
+
+## Mutable slices, windows and sorting
+
+| Pool method | Behavior |
+| --- | --- |
+| `for_each_mut(xs, f)` | Visit each item once with exclusive access. |
+| `for_each_chunk_mut(xs, width, f)` | Visit disjoint mutable chunks with `f(chunk_number, chunk)`. |
+| `map_chunks(xs, width, f)` | Return one result per disjoint chunk. The last chunk may be shorter. |
+| `map_windows(xs, width, f)` | Visit overlapping full windows with `f(start, window)`. A width larger than the slice gives no results. |
+| `sort(xs)` | Stable in-place sort by `Ord`. |
+| `sort_by_key(xs, key)` | Stable in-place sort by a derived key. Keys can be evaluated multiple times. |
+| `sort_by(xs, compare)` | Stable in-place sort with a comparator returning `Ordering`. |
+
+Supply a positive width. A zero width fails an assertion. Chunk numbers and
+window starts begin at zero. Sorting moves the original items and can
+allocate temporary storage. Use a consistent total order. Equal keys keep
+their original relative order. [Batch example](examples/batches.rt) ·
+[Sort tests](tests/sort.rt)
