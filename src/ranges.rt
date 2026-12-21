@@ -1,0 +1,37 @@
+use crate::Pool;
+use std::ops::Range;
+
+impl Pool {
+    /// Map an ascending half-open range without first collecting its indices.
+    pub fn map_range<U, F>(&self, range: Range<usize>, f: F) -> Vec<U>
+    where
+        U: Send,
+        F: Fn(usize) -> U + Sync,
+    {
+        let len = range.end.saturating_sub(range.start);
+        gather::flatten(self.map_blocks(len, |lo, hi| {
+            (range.start + lo..range.start + hi).map(&f).collect()
+        }))
+    }
+
+    /// Return one independent accumulator per nonempty range partition.
+    pub fn fold_range<A, Init, Step>(&self, range: Range<usize>, init: Init, step: Step) -> Vec<A>
+    where
+        A: Send,
+        Init: Fn() -> A + Sync,
+        Step: Fn(A, usize) -> A + Sync,
+    {
+        let len = range.end.saturating_sub(range.start);
+        self.map_blocks(len, |lo, hi| {
+            (range.start + lo..range.start + hi).fold(init(), &step)
+        })
+    }
+
+    /// Visit each index once. The actions can run in any order.
+    pub fn for_each_range<F>(&self, range: Range<usize>, f: F)
+    where
+        F: Fn(usize) + Sync,
+    {
+        self.fold_range(range, || (), |(), index| f(index));
+    }
+}

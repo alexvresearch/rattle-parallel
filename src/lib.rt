@@ -11,6 +11,7 @@ mod fallible;
 mod indexed;
 mod iter;
 mod join;
+mod ranges;
 mod reduce;
 mod scan;
 mod select;
@@ -58,17 +59,25 @@ impl Pool {
         U: Send,
         F: Fn(usize, &'a [T]) -> U + Sync,
     {
-        let parts = self.partitions(input.len());
+        self.map_blocks(input.len(), |start, end| f(start, &input[start..end]))
+    }
+
+    fn map_blocks<U, F>(&self, len: usize, f: F) -> Vec<U>
+    where
+        U: Send,
+        F: Fn(usize, usize) -> U + Sync,
+    {
+        let parts = self.partitions(len);
         if parts == 0 {
             return Vec::new();
         }
         if parts == 1 {
-            return vec![f(0, input)];
+            return vec![f(0, len)];
         }
         let ids: Vec<usize> = (0..parts).collect();
         self.inner.map(&ids, |i| {
-            let (start, end) = bounds(input.len(), parts, *i);
-            f(start, &input[start..end])
+            let (start, end) = bounds(len, parts, *i);
+            f(start, end)
         })
     }
 

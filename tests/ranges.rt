@@ -1,0 +1,24 @@
+#![dialect(Rust)]
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn main() {
+    for threads in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(threads, 3);
+        for (start, end) in [(9usize, 3usize), (0, 0), (7, 8), (8, 14), (57, 521),
+                            (usize::MAX - 31, usize::MAX)] {
+            let actual = pool.map_range(start..end, |i| (i, i - start));
+            let expected: Vec<_> = (start..end).map(|i| (i, i - start)).collect();
+            assert_eq!(actual, expected);
+            let totals = pool.fold_range(start..end, || 0, |a, i| a + (i - start));
+            assert_eq!(totals.len(), pool.partitions(expected.len()));
+            assert_eq!(totals.iter().sum::<usize>(), expected.iter().map(|pair| pair.1).sum::<usize>());
+        }
+        let visits: Vec<_> = (0..200).map(|_| AtomicUsize::new(0)).collect();
+        pool.for_each_range(9..199, |i| { visits[i].fetch_add(1, Ordering::Relaxed); });
+        for i in 0..200 {
+            assert_eq!(visits[i].load(Ordering::Relaxed), if i >= 9 && i < 199 { 1 } else { 0 });
+        }
+    }
+    println!("parallel ranges ok");
+}

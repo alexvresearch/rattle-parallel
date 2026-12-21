@@ -25,6 +25,18 @@ With one worker or less than two grains of input, `map` and the balanced
 partition operations take a serial path. Larger plain maps use the upstream
 scheduler's own chunk size. Explicit chunk widths take precedence over grain.
 
+## Integer ranges
+
+Use a half-open `Range<usize>` such as `100..200`. Workers receive the actual
+indices starting at 100. The pool stores only partition boundaries for the
+input. A reversed or empty range runs no callbacks.
+
+| Pool method | Result |
+| --- | --- |
+| `map_range(range, f)` | Return one output per index in ascending index order. |
+| `fold_range(range, init, step)` | Return one accumulator per nonempty partition. Each step takes the accumulator and an absolute index. |
+| `for_each_range(range, f)` | Run an action once per index in any order. |
+
 ## Transforming slices
 
 | Method | Result |
