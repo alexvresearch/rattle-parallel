@@ -54,7 +54,10 @@ the old contents. Reserve the expected output size once if you know it.
 
 The destination can keep its allocation while the workers still need
 temporary space. On the parallel path, workers accumulate matches in
-private vectors and the caller gathers them in order.
+private vectors and the caller gathers them in order. In a
+[one-million-row benchmark](../benchmarks/search.md#reusing-a-filtered-vector)
+with about half the rows kept, the four-worker timing ranges overlapped
+for new and reused vectors.
 
 ## Keep results in order
 
@@ -77,6 +80,12 @@ Workers can skip blocks of input once a better match is known. Use
 `find_first` or `find_last` for a particular item.
 Use `any` or `all` when you only need a yes or no. A predicate can still run
 in another worker after a decisive result.
+
+If a cheap predicate usually matches the first row, try a serial search.
+In the [search comparison](../benchmarks/search.md), a hit at index zero
+took a median of 0.016 µs with one Rattle worker and 5.651 µs with four.
+On a miss, the same search took 619 µs with one worker and 213 µs with
+four. Test with the match positions your application sees.
 
 ## Choose the grouping for a reduction
 

@@ -15,12 +15,13 @@ and exposes its own API. There is no drop-in compatibility guarantee.
 | Scheduling | Reusable pools, grain control, partitions and nested `join` | The pool controls scheduling. Closures must tolerate serial execution. |
 | Ordering | Indexed transforms, exact zip, stable partition, sort, prefix scans and earliest error | Search can skip blocks once a better result is known. Fallible transforms stop only within a failing partition. |
 | Verification | [AnTT proofs](CONTRIBUTING.md#proof-coverage) for partition bounds, search block endpoints, reverse indexing and ordered vector replacement | Sharing the cutoff, evaluating callbacks and retaining capacity have runtime tests. |
-| Performance | [Five workloads](benchmarks/README.md), a [six-size comparison](benchmarks/sizes.md) and [search cases](benchmarks/protocol.md#search-cases) against serial Rust and Rayon | Current results use Linux x86-64 translation on Apple silicon. |
+| Performance | [Five workloads](benchmarks/README.md), a [six-size comparison](benchmarks/sizes.md) and [search and filter timings](benchmarks/search.md) against serial Rust and Rayon | Current results use Linux x86-64 translation on Apple silicon. |
 
 ## Next
 
-- Investigate the cost of checking the cutoff on exhaustive searches.
-  Compare proposed changes on immediate hits, late hits and misses.
+- Investigate the [one-worker reverse search](benchmarks/search.md#search-latency)
+  that took longer to report a miss. Measure the cost of checking the cutoff
+  and converting ranks to indices. Check immediate hits and late hits too.
 - Measure peak memory for filtered batches with different match rates.
   Account for both worker vectors and the final destination.
 - Measure native x86-64 performance and skewed task sizes. Investigate the
