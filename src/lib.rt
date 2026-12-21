@@ -7,12 +7,14 @@ pub struct Pool {
 }
 
 mod chunks;
+mod fallible;
 mod iter;
 mod join;
 mod reduce;
 mod select;
 mod sort;
 
+pub use fallible::IndexedError;
 pub use iter::ParIter;
 pub use layout::bounds;
 

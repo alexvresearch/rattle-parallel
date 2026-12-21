@@ -1,0 +1,48 @@
+use crate::Pool;
+
+/// A callback failure paired with its zero-based position in the original input.
+#[derive(Debug, PartialEq, Eq)]
+pub struct IndexedError<E> {
+    pub index: usize,
+    pub error: E,
+}
+
+impl Pool {
+    /// Return the earliest input error, regardless of worker completion order.
+    /// Other partitions can still run after an error.
+    pub fn try_map<'a, T, U, E, F>(
+        &self, input: &'a [T], f: F,
+    ) -> Result<Vec<U>, IndexedError<E>>
+    where
+        T: Sync,
+        U: Send,
+        E: Send,
+        F: Fn(&'a T) -> Result<U, E> + Sync,
+    {
+        let results = self.map_partitions(input, |base, part| {
+            let mut output = Vec::with_capacity(part.len());
+            for (i, item) in part.iter().enumerate() {
+                match f(item) {
+                    Ok(value) => output.push(value),
+                    Err(error) => return Err(IndexedError { index: base + i, error }),
+                }
+            }
+            Ok(output)
+        });
+        let mut chunks = Vec::with_capacity(results.len());
+        for result in results {
+            chunks.push(result?);
+        }
+        Ok(gather::flatten(chunks))
+    }
+
+    /// Run a fallible action with the same failure ordering as try_map.
+    pub fn try_for_each<T, E, F>(&self, input: &[T], f: F) -> Result<(), IndexedError<E>>
+    where
+        T: Sync,
+        E: Send,
+        F: Fn(&T) -> Result<(), E> + Sync,
+    {
+        self.try_map(input, f).map(|_| ())
+    }
+}
