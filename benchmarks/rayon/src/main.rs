@@ -14,6 +14,7 @@ fn is_marker(&x: &u64) -> bool {
 enum Search {
     First,
     Last,
+    LastReversed,
     Any,
 }
 
@@ -27,6 +28,8 @@ impl Search {
             "first_miss" => (Self::First, None),
             "last_early" => (Self::Last, n.checked_sub(1)),
             "last_miss" => (Self::Last, None),
+            "rev_last_early" => (Self::LastReversed, n.checked_sub(1)),
+            "rev_last_miss" => (Self::LastReversed, None),
             "any_early" => (Self::Any, Some(0)),
             "any_miss" => (Self::Any, None),
             _ => return None,
@@ -48,11 +51,19 @@ impl Search {
             Some(pool) => pool.install(|| match self {
                 Self::First => input.par_iter().position_first(predicate).unwrap_or(n) as u64,
                 Self::Last => input.par_iter().position_last(predicate).unwrap_or(n) as u64,
+                Self::LastReversed => input
+                    .par_iter()
+                    .rev()
+                    .position_first(predicate)
+                    .map(|rank| n - 1 - rank)
+                    .unwrap_or(n) as u64,
                 Self::Any => input.par_iter().any(predicate) as u64,
             }),
             None => match self {
                 Self::First => input.iter().position(predicate).unwrap_or(n) as u64,
-                Self::Last => input.iter().rposition(predicate).unwrap_or(n) as u64,
+                Self::Last | Self::LastReversed => {
+                    input.iter().rposition(predicate).unwrap_or(n) as u64
+                }
                 Self::Any => input.iter().any(predicate) as u64,
             },
         }
@@ -322,6 +333,8 @@ mod tests {
                 ("first_miss", None, n, n),
                 ("last_early", Some(last), last, 1),
                 ("last_miss", None, n, n),
+                ("rev_last_early", Some(last), last, n.min(1)),
+                ("rev_last_miss", None, n, n),
                 ("any_early", Some(0), n.min(1), 1),
                 ("any_miss", None, 0, n),
             ] {
@@ -341,6 +354,15 @@ mod tests {
                     }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn reversed_search_returns_the_original_index_of_the_last_match() {
+        let pool = ThreadPoolBuilder::new().num_threads(3).build().unwrap();
+        let input = [1_000_003, 1, 1_000_003, 2, 3, 4];
+        for method in [Search::Last, Search::LastReversed] {
+            assert_eq!(method.run(Some(&pool), &input, is_marker), 2);
         }
     }
 

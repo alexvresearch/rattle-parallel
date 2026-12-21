@@ -65,10 +65,18 @@ For misses they leave the input untouched.
 | `first_middle` | First matching index | `n / 2` rounded down | `n / 2` rounded down |
 | `first_late` | First matching index | `n - 1` | `n - 1` |
 | `first_miss` | First matching index | Absent | `n` |
-| `last_early` | Last matching index, searching from the right | `n - 1` | `n - 1` |
+| `last_early` | Last matching index | `n - 1` | `n - 1` |
 | `last_miss` | Last matching index | Absent | `n` |
 | `any_early` | Any match | 0 | 1 |
 | `any_miss` | Any match | Absent | 0 |
+
+For both `last_` cases, the driver times Rayon's `position_last` and a
+second implementation, `rayon_rev`, in the same rounds. The second runs
+`rev().position_first(predicate)` and converts a successful reverse rank
+to the original index with `n - 1 - rank`. Both return `n` for a miss.
+The Rust worker accepts `rev_last_early` and `rev_last_miss` internally.
+The runner requests both implementations when you select the ordinary
+`last_early` or `last_miss` case.
 
 Each search returns one scalar, so the driver can compare the answer
 exactly. The workers time 64 calls per `_early` sample to reduce clock

@@ -95,7 +95,8 @@ def invoke(engine, workers, case, args, reference, rounds=1, *, counted=False):
         program = SEARCH if case in SEARCHES else RATTLE
     elif engine == "before":
         program = BEFORE
-    command = [program, str(workers), str(args.size), str(rounds), case, str(args.seed), args.input]
+    worker_case = "rev_" + case if engine == "rayon_rev" else case
+    command = [program, str(workers), str(args.size), str(rounds), worker_case, str(args.seed), args.input]
     if counted:
         command.append("visits")
     out = subprocess.run(command, text=True, capture_output=True, timeout=180)
@@ -126,6 +127,8 @@ def compare(case, args, data):
     runs = [("serial", 0)]
     for workers in args.threads:
         runs.extend([("rayon", workers), ("rattle", workers)])
+        if case.startswith("last_"):
+            runs.append(("rayon_rev", workers))
         if args.baseline and case in SEARCHES:
             runs.append(("before", workers))
     batch = 64 if case.endswith("_early") else 1
