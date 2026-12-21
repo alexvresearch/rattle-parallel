@@ -20,11 +20,7 @@ impl Pool {
             }
             kept
         });
-        let mut out = Vec::with_capacity(pieces.iter().map(|v| v.len()).sum());
-        for piece in pieces {
-            out.extend(piece);
-        }
-        out
+        gather::flatten(pieces)
     }
 
     pub fn filter<T, F>(&self, input: &[T], keep: F) -> Vec<T>

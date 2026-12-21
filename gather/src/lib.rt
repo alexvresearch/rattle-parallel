@@ -1,0 +1,22 @@
+#![dialect(Rust)]
+
+/// Move every element into one vector in shard order, without cloning.
+/// A single shard keeps its buffer. Otherwise reserve the combined length once.
+pub fn flatten<T>(mut parts: Vec<Vec<T>>) -> Vec<T>
+    ensures { result ≡ specs.joined parts }
+{
+    if parts.len() == 1 {
+        return parts.pop().unwrap();
+    }
+
+    let mut capacity = 0usize;
+    for part in &parts {
+        capacity = capacity.saturating_add(part.len());
+    }
+
+    let mut output = Vec::with_capacity(capacity);
+    for mut shard in parts {
+        output.append(&mut shard);
+    }
+    output
+}

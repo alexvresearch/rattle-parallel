@@ -8,11 +8,11 @@ cd "$(dirname "$0")"
 compile() {
     file=$1
     case "$file" in
-        examples/*.rt|tests/*.rt|benchmarks/*.rt|layout/tests/main.rt) ;;
+        examples/*.rt|tests/*.rt|benchmarks/*.rt|layout/tests/main.rt|gather/tests/main.rt) ;;
         *) echo 'expected a Rattle program in examples/, tests/ or benchmarks/' >&2; exit 2 ;;
     esac
     test -f "$file" || { echo "missing program: $file" >&2; exit 2; }
-    COPYFILE_DISABLE=1 tar -cf - src layout/src "$file" |
+    COPYFILE_DISABLE=1 tar -cf - src layout/src gather/src "$file" |
         docker run --rm -i --network none --cap-drop ALL --platform linux/amd64 "$image" sh -ec '
             tar --no-same-owner --warning=no-unknown-keyword -xf -
             main=$1
@@ -28,8 +28,9 @@ compile() {
                 "limits=$compiler/limits/src/lib.rt,core,os,std" \
                 "pool=$compiler/pool/src/lib.rt,core,os,std,limits" \
                 "layout=$PWD/layout/src/lib.rt,core,os,std" \
-                "parallel=$PWD/src/lib.rt,core,os,std,pool,layout" \
-                "app=$PWD/$main,core,os,std,parallel,layout" >&2
+                "gather=$PWD/gather/src/lib.rt,core,os,std" \
+                "parallel=$PWD/src/lib.rt,core,os,std,pool,layout,gather" \
+                "app=$PWD/$main,core,os,std,parallel,layout,gather" >&2
             if test "$mode" = release; then exec cat /tmp/app; fi
             exec /tmp/app
         ' sh "$file" "$2"
@@ -46,15 +47,15 @@ case "${1-example}" in
         mv "$binary" .work/bench/query
         ;;
     example) compile examples/quickstart.rt debug ;;
-    test) for file in layout/tests/main.rt tests/*.rt; do compile "$file" debug; done ;;
+    test) for file in layout/tests/main.rt gather/tests/main.rt tests/*.rt; do compile "$file" debug; done ;;
     prove)
-        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel layout |
+        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel layout gather |
             docker run --rm -i --network none --cap-drop ALL --platform linux/amd64 "$image" sh -ec '
                 work=$(mktemp -d)
                 cd "$work"
                 tar --no-same-owner --warning=no-unknown-keyword -xf -
                 cp "$RATTLE_HOME/cache/MODULE.bazel.lock" .
-                exec bazel --batch build --override_module=rattle="$RATTLE_HOME/rattle" //layout:layout
+                exec bazel --batch build --override_module=rattle="$RATTLE_HOME/rattle" //layout:layout //gather:gather
             '
         ;;
     *.rt) compile "$1" debug ;;

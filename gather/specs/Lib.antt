@@ -1,0 +1,6 @@
+from std.List use List, [], ◌∷◌, ◌++◌
+
+mod _ {A : Type 0} where
+  abbrev pub joined : List (List A) → List A
+  joined [] = []
+  joined (part ∷ more) = part ++ joined more

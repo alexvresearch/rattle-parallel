@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.gather.crate.given use flatten-given
+from Rattle.gather.specs use joined
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub flatten {𝓁} : (g : _) → flatten-given {𝓁, _} g
+flatten g = record {
+  loop-part = λ it. it.parts ≡ it.args.parts;
+  loop-shard = λ it. it.output ++ joined it.shard-iterator ≡ joined it.args.parts;
+}

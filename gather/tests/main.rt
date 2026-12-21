@@ -1,0 +1,41 @@
+#![dialect(Rust)]
+
+use gather::flatten;
+
+// Intentionally not Clone.
+struct Item(u32);
+
+fn main() {
+    let rows = flatten(vec![
+        vec![],
+        vec![Item(3), Item(1)],
+        vec![],
+        vec![Item(3), Item(2)],
+        vec![],
+    ]);
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0].0, 3);
+    assert_eq!(rows[1].0, 1);
+    assert_eq!(rows[2].0, 3);
+    assert_eq!(rows[3].0, 2);
+    assert!(flatten::<u8>(vec![]).is_empty());
+    assert!(flatten::<u8>(vec![vec![], vec![]]).is_empty());
+    assert_eq!(flatten(vec![vec![1, 2, 3]]), vec![1, 2, 3]);
+
+    // All ways to divide this input into four consecutive pieces.
+    let input: Vec<usize> = (0..32).collect();
+    for a in 0..=input.len() {
+        for b in a..=input.len() {
+            for c in b..=input.len() {
+                let parts = vec![
+                    input[..a].to_vec(),
+                    input[a..b].to_vec(),
+                    input[b..c].to_vec(),
+                    input[c..].to_vec(),
+                ];
+                assert_eq!(flatten(parts), input);
+            }
+        }
+    }
+    println!("gather tests passed");
+}
