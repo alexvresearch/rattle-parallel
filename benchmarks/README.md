@@ -1,62 +1,59 @@
 # Rattle Parallel and Rust Rayon benchmarks
 
-In this Linux Docker run, Rattle had lower four-worker medians for filtering,
-stable sorting and the combined pipeline on both inputs. Rayon had a lower
-four-worker map median. The map and compute-and-sum ranges overlapped between
-engines. The regular filter was fastest with two Rattle workers.
+Rattle had lower four-worker medians for filtering, stable sorting and
+the combined pipeline on both inputs. Rayon had lower medians for map
+and compute-and-sum. The map ranges overlapped on both inputs. For
+compute-and-sum the ranges overlapped only on regular input. The
+regular filter was fastest with two Rattle workers.
 
 The samples cover one million unsigned 64-bit integers. Each number below is
 a median in **milliseconds** over ten interleaved rounds. Lower is faster.
 Worker budgets include the caller in Rattle. Serial Rust uses ordinary
 iterators and the standard stable sorter.
 
+Both distributions use [revision bdc8acc](https://github.com/alexvresearch/rattle-parallel/tree/bdc8acc4648831130b90acfa141ba81290cf8b4e)
+and identical binary hashes. The [earlier measurements](https://github.com/alexvresearch/rattle-parallel/tree/66932f46ec88d2a359f69e487b805e3b36336d32/benchmarks)
+precede the change that unified partitioning for ranges and slices.
+
 ## Regular input
 
-[Raw measurements](regular.json) · [Tested revision b1bcf01](https://github.com/alexvresearch/rattle-parallel/tree/b1bcf01e1eb9f3382bdaeff7c2accbe2f384e9b5)
+[Raw measurements](regular.json) · The filter retained 499,999 rows.
 
 | Workload | Rust serial | Rayon 1 | Rattle 1 | Rayon 2 | Rattle 2 | Rayon 4 | Rattle 4 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Map | 1.318 | 1.501 | 1.591 | 0.964 | 0.906 | 0.599 | 0.826 |
-| Filter and project | 0.909 | 1.659 | 0.528 | 1.587 | 0.343 | 1.522 | 0.481 |
-| Compute and sum | 39.355 | 39.468 | 40.497 | 20.284 | 20.812 | 11.176 | 11.270 |
-| Stable sort by key | 9.271 | 59.238 | 9.669 | 29.647 | 7.428 | 14.961 | 6.203 |
-| Filter, project and sort | 7.533 | 23.999 | 6.710 | 13.559 | 4.179 | 7.567 | 3.514 |
-
-The filter retained 499,999 rows. The four-worker ranges show the spread
-across all ten rounds.
+| Map | 1.191 | 1.633 | 1.485 | 1.044 | 0.819 | 0.656 | 0.665 |
+| Filter and project | 0.901 | 1.663 | 0.484 | 1.778 | 0.338 | 1.405 | 0.460 |
+| Compute and sum | 38.392 | 38.769 | 39.671 | 19.915 | 20.013 | 11.199 | 11.989 |
+| Stable sort by key | 8.482 | 51.672 | 9.175 | 26.722 | 6.382 | 15.023 | 5.505 |
+| Filter, project and sort | 7.191 | 21.932 | 6.445 | 12.453 | 4.152 | 7.451 | 3.564 |
 
 | Workload | Rattle 4, median (min–max) | Rayon 4, median (min–max) |
 | --- | ---: | ---: |
-| Map | 0.826 (0.722–1.018) | 0.599 (0.470–0.849) |
-| Filter and project | 0.481 (0.448–0.843) | 1.522 (1.197–1.824) |
-| Compute and sum | 11.270 (10.396–11.435) | 11.176 (10.182–11.827) |
-| Stable sort by key | 6.203 (6.028–8.947) | 14.961 (14.812–15.738) |
-| Filter, project and sort | 3.514 (3.285–3.855) | 7.567 (7.139–8.111) |
+| Map | 0.665 (0.603–1.363) | 0.656 (0.608–0.711) |
+| Filter and project | 0.460 (0.354–0.669) | 1.405 (1.258–1.604) |
+| Compute and sum | 11.989 (11.133–16.728) | 11.199 (11.157–11.366) |
+| Stable sort by key | 5.505 (5.471–5.551) | 15.023 (14.853–15.540) |
+| Filter, project and sort | 3.564 (3.433–3.770) | 7.451 (7.232–8.172) |
 
 ## Pseudorandom input
 
-[Raw measurements](random.json) · [Tested revision c832b01](https://github.com/alexvresearch/rattle-parallel/tree/c832b015564b542444960769bb4cf2349ed98e7e)
+[Raw measurements](random.json) · The filter retained 500,579 rows.
 
 | Workload | Rust serial | Rayon 1 | Rattle 1 | Rayon 2 | Rattle 2 | Rayon 4 | Rattle 4 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Map | 1.451 | 1.786 | 1.634 | 0.986 | 0.792 | 0.714 | 0.857 |
-| Filter and project | 3.353 | 4.605 | 2.751 | 3.324 | 1.606 | 2.417 | 1.182 |
-| Compute and sum | 44.037 | 43.618 | 45.048 | 21.620 | 21.946 | 11.304 | 12.252 |
-| Stable sort by key | 9.509 | 64.879 | 9.711 | 32.037 | 6.981 | 16.708 | 6.093 |
-| Filter, project and sort | 11.776 | 30.636 | 11.603 | 16.388 | 6.747 | 9.258 | 4.897 |
-
-The filter retained 500,579 rows. This run changed the key sequence and the
-pattern of accepted rows. The library source was identical across both
-revisions. Another single-core job was active in the VM during part of
-this run. Compare each pair within its run.
+| Map | 1.196 | 1.575 | 1.513 | 0.899 | 0.715 | 0.645 | 0.722 |
+| Filter and project | 2.952 | 3.919 | 2.443 | 2.887 | 1.401 | 2.357 | 1.040 |
+| Compute and sum | 38.309 | 38.623 | 39.491 | 19.819 | 19.961 | 11.252 | 12.073 |
+| Stable sort by key | 8.591 | 55.691 | 9.275 | 28.629 | 6.454 | 16.275 | 5.560 |
+| Filter, project and sort | 10.497 | 26.335 | 10.561 | 14.596 | 6.248 | 8.909 | 4.742 |
 
 | Workload | Rattle 4, median (min–max) | Rayon 4, median (min–max) |
 | --- | ---: | ---: |
-| Map | 0.857 (0.791–1.330) | 0.714 (0.652–1.175) |
-| Filter and project | 1.182 (1.026–1.413) | 2.417 (2.123–3.165) |
-| Compute and sum | 12.252 (11.158–16.462) | 11.304 (11.210–11.665) |
-| Stable sort by key | 6.093 (5.940–8.454) | 16.708 (16.348–36.968) |
-| Filter, project and sort | 4.897 (4.721–5.835) | 9.258 (9.036–11.365) |
+| Map | 0.722 (0.604–1.638) | 0.645 (0.630–0.766) |
+| Filter and project | 1.040 (0.952–1.359) | 2.357 (2.045–2.607) |
+| Compute and sum | 12.073 (11.660–16.306) | 11.252 (11.187–11.467) |
+| Stable sort by key | 5.560 (5.459–5.918) | 16.275 (16.113–16.339) |
+| Filter, project and sort | 4.742 (4.618–5.018) | 8.909 (8.488–9.269) |
 
 ## What the results cover
 
@@ -76,8 +73,8 @@ this run. Compare each pair within its run.
   700 warmups and 420 profiling outputs passed. These checks can miss
   collisions. The [sort suite](../tests/sort.rt) also compares full records.
 - CPU time divided by wall time in a separate four-worker profile was
-  2.602 for Rattle's regular compute-and-sum and
-  1.448 for its key sort. The profile includes setup and validation.
+  2.406 for Rattle's regular compute-and-sum and
+  1.539 for its key sort. The profile includes setup and validation.
   The [sort](../src/sort.rt) finishes by splitting one merge between two
   tasks. Additional workers cannot speed up that stage.
 
