@@ -1,0 +1,106 @@
+#![dialect(Rust)]
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn single_worker_stops() {
+    let pool = Pool::new(1);
+    let values: Vec<usize> = (0..5000).collect();
+    assert_eq!(pool.position_first(&values, |x| {
+        assert!(*x <= 7);
+        *x == 7
+    }), Some(7));
+    assert_eq!(pool.position_last(&values, |x| {
+        assert!(*x >= 4987);
+        *x == 4987
+    }), Some(4987));
+
+    let stream = || pool.par_iter(&values).map(|x| {
+        assert!(*x <= 5);
+        x * 2
+    });
+    assert_eq!(stream().find_first(|x| *x >= 10), Some(10));
+    assert!(stream().any(|x| x >= 10));
+    assert!(!stream().all(|x| x < 10));
+    let from_back = pool.par_iter(&values).map(|x| {
+        assert!(*x >= 4995);
+        x * 2
+    });
+    assert_eq!(from_back.find_last(|x| *x <= 9990), Some(9990));
+}
+
+fn ordered_matches() {
+    let values: Vec<usize> = (0..8209).collect();
+    for workers in [1usize, 2, 3, 5] {
+        let pool = Pool::with_min_len(workers, 1);
+        for n in [0usize, 1, 63, 64, 65, 1031, values.len()] {
+            let rows = &values[..n];
+            for key in [0usize, 1, 17, 63, 64, 89] {
+                let matches = |x: &usize| x % 89 == key;
+                let first = rows.iter().position(matches);
+                let last = rows.iter().rposition(matches);
+                assert_eq!(pool.position_first(rows, matches), first);
+                assert_eq!(pool.position_last(rows, matches), last);
+                assert_eq!(pool.any(rows, matches), first.is_some());
+                assert_eq!(pool.all(rows, |x| !matches(x)), first.is_none());
+            }
+        }
+    }
+}
+
+fn fused_search() {
+    let pool = Pool::with_min_len(4, 1);
+    let items: Vec<usize> = (0..8197).collect();
+    let visits: Vec<_> = items.iter().map(|_| AtomicUsize::new(0)).collect();
+    let hit = pool.par_iter(&items)
+        .map(|i| {
+            assert_eq!(visits[*i].fetch_add(1, Ordering::Relaxed), 0);
+            *i
+        })
+        .filter(|i| i % 2 == 1)
+        .filter_map(|i| if i % 3 == 0 { Some(i * 2) } else { None })
+        .find_first(|x| *x > 2000);
+    assert_eq!(hit, Some(2010));
+    // The prefix must have been visited. Speculative visits beyond it are legal.
+    for counter in &visits[..1006] {
+        assert_eq!(counter.load(Ordering::Relaxed), 1);
+    }
+
+    let last = pool.par_iter(&items)
+        .filter(|i| **i % 2 == 1)
+        .filter_map(|i| if i % 3 == 0 { Some(i * 2) } else { None })
+        .find_last(|x| *x < 1200);
+    assert_eq!(last, Some(1194));
+
+    let empty = || pool.par_iter(&items).filter(|_| false);
+    assert_eq!(empty().find_first(|_| panic!("filtered")), None);
+    assert_eq!(empty().find_last(|_| panic!("filtered")), None);
+    assert!(!empty().any(|_| panic!("filtered")));
+    assert!(empty().all(|_| panic!("filtered")));
+    let odd = || pool.par_iter(&items).filter(|x| **x % 2 == 1);
+    assert!(odd().any(|x| *x == 8195));
+    assert!(!odd().any(|x| *x == 8196));
+    assert!(odd().all(|x| *x % 2 == 1));
+    assert!(!odd().all(|x| *x < 4095));
+}
+
+fn nested_search() {
+    let pool = Pool::with_min_len(3, 1);
+    let values: Vec<usize> = (0..1027).collect();
+    let keys: Vec<usize> = (0..19).collect();
+    let results = pool.map(&keys, |key| {
+        let first = pool.position_first(&values, |x| x % 19 == *key);
+        let last = pool.position_last(&values, |x| x % 19 == *key);
+        (first, last)
+    });
+    for (key, pair) in results.into_iter().enumerate() {
+        assert_eq!(pair, (Some(key), values.iter().rposition(|x| x % 19 == key)));
+    }
+}
+
+fn main() {
+    single_worker_stops();
+    ordered_matches();
+    fused_search();
+    nested_search();
+    println!("cooperative search ok");
+}

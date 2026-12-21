@@ -83,7 +83,8 @@ chain once. [Example](examples/pipeline.rt)
 | `min()`, `max()` | First minimum or last maximum under `Ord`. Empty pipelines yield `None`. |
 | `reduce_with(combine)` | Combine items in partition order. Empty pipelines yield `None`. |
 | `reduce(identity, combine)` | Same as `reduce_with`, calling `identity()` only when empty. |
-| `find_first(matches)` | Earliest surviving item that passes the test, or `None`. |
+| `find_first(matches)`, `find_last(matches)` | Borrow each candidate and return the first or last surviving match in input order, or `None`. |
+| `any(matches)`, `all(matches)` | Pass each candidate by value. On an empty pipeline, return false and true respectively. |
 | `for_each(f)` | Run an action for each surviving item. Effects are unordered. |
 
 ## Reductions, scans and search
@@ -104,7 +105,12 @@ operand order, including for associative operations such as concatenation.
 | `position_first(xs, matches)`, `position_last(xs, matches)` | Earliest or latest matching index, or `None`. |
 | `any(xs, matches)`, `all(xs, matches)` | Existence or universal test. Empty inputs return false and true respectively. |
 
-Search can stop early within each partition. Other partitions still run.
+Searches share a cutoff between workers. First and last search from
+opposite ends. After a match, workers can skip blocks that could only
+produce a worse index. For `any` and `all`, one decisive result can stop
+all searches. Callbacks in progress can still run, including pipeline
+stages. Avoid depending on a particular count of evaluations.
+
 Scans take an identity value, return a vector of the input length, and
 combine local prefixes with offsets from preceding blocks.
 

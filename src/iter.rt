@@ -1,4 +1,5 @@
 use crate::Pool;
+use crate::indexed::Search;
 
 /// A lazy slice pipeline. Each input produces either one output or none.
 /// Adapters compose a single callback. Only terminal operations schedule work.
@@ -116,17 +117,46 @@ where
         self.reduce_with(|a, b| if a > b { a } else { b })
     }
 
-    /// Return the earliest match. Each partition stops at its own first match.
+    /// Return the earliest match. Later partitions can stop without finishing.
     pub fn find_first<G>(self, matches: G) -> Option<U>
     where
         U: Send,
         G: Fn(&U) -> bool + Sync,
     {
         let step = self.step;
-        let hits = self.pool.map_partitions(self.input, |_, items| {
-            items.iter().filter_map(&step).find(&matches)
-        });
-        hits.into_iter().flatten().next()
+        let input = self.input;
+        self.pool.search(input.len(), Search::First, |i| step(&input[i]).filter(&matches))
+    }
+
+    /// Return the latest match. Each partition scans the pipeline in reverse.
+    pub fn find_last<G>(self, matches: G) -> Option<U>
+    where
+        U: Send,
+        G: Fn(&U) -> bool + Sync,
+    {
+        let step = self.step;
+        let input = self.input;
+        self.pool.search(input.len(), Search::Last, |i| step(&input[i]).filter(&matches))
+    }
+
+    /// Check surviving items until a match signals the other workers to stop.
+    pub fn any<G>(self, matches: G) -> bool
+    where
+        G: Fn(U) -> bool + Sync,
+    {
+        let step = self.step;
+        let input = self.input;
+        self.pool.search(input.len(), Search::Any, |i| {
+            step(&input[i]).is_some_and(&matches).then_some(())
+        }).is_some()
+    }
+
+    /// An empty pipeline passes. Other workers may finish in-flight callbacks.
+    pub fn all<G>(self, matches: G) -> bool
+    where
+        G: Fn(U) -> bool + Sync,
+    {
+        !self.any(|item| !matches(item))
     }
 
     /// Run f on every output. Side effects may occur in any order.

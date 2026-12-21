@@ -1,4 +1,12 @@
 use crate::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Search {
+    First,
+    Last,
+    Any,
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct LengthMismatch {
@@ -35,24 +43,55 @@ impl Pool {
         Ok(self.map_indexed(left, |i, x| f(x, &right[i])))
     }
 
+    // Ranks count from the chosen end of the input. Workers preserve rank order
+    // inside a partition, and map_blocks returns partitions in that same order.
+    pub(crate) fn search<U, F>(&self, len: usize, order: Search, probe: F) -> Option<U>
+    where
+        U: Send,
+        F: Fn(usize) -> Option<U> + Sync,
+    {
+        let cutoff = AtomicUsize::new(len);
+        let hits = self.map_blocks(len, |start, end| {
+            let mut block = start;
+            while block < end {
+                // The results travel through map_blocks. A stale cutoff merely
+                // does more work, so a relaxed load once per block suffices.
+                if block >= cutoff.load(Ordering::Relaxed) {
+                    break;
+                }
+                let stop = block.saturating_add(64).min(end);
+                for rank in block..stop {
+                    let i = if order == Search::Last { len - 1 - rank } else { rank };
+                    if let Some(hit) = probe(i) {
+                        let limit = if order == Search::Any { 0 } else { rank };
+                        cutoff.fetch_min(limit, Ordering::Relaxed);
+                        return Some(hit);
+                    }
+                }
+                block = stop;
+            }
+            None
+        });
+        hits.into_iter().flatten().next()
+    }
+
+    /// Return the lowest matching index. Later work can stop after a match.
     pub fn position_first<T: Sync, F: Fn(&T) -> bool + Sync>(
         &self, input: &[T], matches: F,
     ) -> Option<usize> {
-        self.map_partitions(input, |base, items| {
-            items.iter().position(&matches).map(|i| base + i)
-        }).into_iter().flatten().next()
+        self.search(input.len(), Search::First, |i| matches(&input[i]).then_some(i))
     }
 
+    /// Return the highest matching index, searching from the back.
     pub fn position_last<T: Sync, F: Fn(&T) -> bool + Sync>(
         &self, input: &[T], matches: F,
     ) -> Option<usize> {
-        self.map_partitions(input, |base, items| {
-            items.iter().rposition(&matches).map(|i| base + i)
-        }).into_iter().rev().flatten().next()
+        self.search(input.len(), Search::Last, |i| matches(&input[i]).then_some(i))
     }
 
+    /// A match anywhere can stop pending work. In-flight callbacks may finish.
     pub fn any<T: Sync, F: Fn(&T) -> bool + Sync>(&self, input: &[T], f: F) -> bool {
-        self.position_first(input, f).is_some()
+        self.search(input.len(), Search::Any, |i| f(&input[i]).then_some(())).is_some()
     }
 
     pub fn all<T: Sync, F: Fn(&T) -> bool + Sync>(&self, input: &[T], f: F) -> bool {
