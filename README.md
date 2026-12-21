@@ -71,11 +71,11 @@ Start with the [user guide](docs/README.md) or go straight to
 [reductions and scans](API.md#reductions-scans-and-search) or
 [stable sorting](API.md#mutable-slices-windows-and-sorting).
 The examples include a [word index](examples/index.rt),
-[searching sensor readings](examples/search.rt), [reusable output buffers](examples/buffers.rt)
+[searching sensor readings](examples/search.rt), [reusing a vector across filtered batches](examples/filtered_batches.rt)
 and [nested joins](examples/fork_join.rt).
 
 See [proof coverage](CONTRIBUTING.md#proof-coverage) for the AnTT guarantees
-on partition boundaries and ordered concatenation. The
+on partition boundaries, search indexing and ordered vector replacement. The
 [Rayon benchmarks](benchmarks/README.md) include serial Rust, worker counts,
 raw samples and reproduction commands.
 

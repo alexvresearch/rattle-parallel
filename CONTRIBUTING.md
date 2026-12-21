@@ -36,13 +36,23 @@ component proofs.
 
 - [Layout](layout/src/lib.rt) is total. Its contracts specify the endpoints
   and sizes of balanced partitions, including the remainder, empty input
-  and invalid indices. See the [proof](layout/proofs/Lib.antt) and
-  [boundary tests](layout/tests/main.rt).
-- [Gather](gather/src/lib.rt) specifies that a returned vector equals the
-  [ordered concatenation](gather/specs/Lib.antt) of its input vectors. See the
+  and invalid indices. For [ordered search](src/indexed.rt), `search_stop`
+  proves the exact next block endpoint, progress while work remains and
+  a maximum width of 64. It stops at the end or the supplied cutoff.
+  `reverse_index` proves the exact index from the right for a valid rank
+  and returns the slice length otherwise. See the
+  [proof](layout/proofs/Lib.antt) and [boundary tests](layout/tests/main.rt).
+- [Gather](gather/src/lib.rt) proves that both `flatten` and
+  `flatten_into` produce the [ordered concatenation](gather/specs/Lib.antt)
+  of the supplied vectors on return. For `flatten_into`, the destination
+  may already contain values. The proof covers its final contents and the
+  declared `Drop` postcondition for each old element. See the
   [loop invariants](gather/proofs/Invariants.antt) and
-  [four-way split tests](gather/tests/main.rt).
+  [replacement tests](gather/tests/main.rt).
 
-The public [library target](BUILD.bazel) is unproved. The two proofs rely on
-the toolchain and upstream dependencies. The scheduler, callback behavior,
-sorting and end-to-end parallel execution have runtime tests only.
+The public [library target](BUILD.bazel) is unproved. These component
+proofs rely on the toolchain and upstream dependencies. They assume the
+given cutoff and input vectors. [Search tests](tests/search.rt) check how
+workers share the cutoff. [Collection tests](tests/reuse.rt) check filtering,
+callback counts and retained capacity. Scheduling, sorting and end-to-end
+parallel execution also have runtime coverage only.

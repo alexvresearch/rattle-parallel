@@ -82,6 +82,6 @@ Check that the output is `166661666700000`. The module name is
 `rattle_parallel`, the target is `@rattle_parallel//:parallel`, and the
 import in a Rattle file is `use parallel::Pool;`.
 
-The application and the pool use `proved = False`. The partition and
-concatenation components have separate proof targets. Run `./run prove`
+The application and the pool use `proved = False`. The [layout and gather components](../CONTRIBUTING.md#proof-coverage)
+have separate proof targets. Run `./run prove`
 in the library checkout to check both.
