@@ -80,6 +80,11 @@ precede the change that unified partitioning for ranges and slices.
   1.539 for its key sort. The profile includes setup and validation.
   The [sort](../src/sort.rt) finishes by splitting one merge between two
   tasks. Additional workers cannot speed up that stage.
+- Rattle's lead on the regular key sort was largest with one worker.
+  Rayon took 5.6 times as long at one worker (51.672 ms versus 9.175 ms)
+  and 2.7 times as long at four. Going from one to four workers gave
+  Rattle a 1.7× speedup and Rayon a 3.4× speedup. Compared with serial
+  Rust (8.482 ms), four-worker Rattle (5.505 ms) achieved a 1.5× speedup.
 
 ## Reproduce
 
