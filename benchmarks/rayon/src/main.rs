@@ -42,6 +42,13 @@ impl Output {
 fn parallel(case: &str, input: &[u64], mut scratch: Vec<u64>) -> Output {
     match case {
         "map" => Output::Rows(input.par_iter().map(|&x| project(x)).collect()),
+        "map_into" => {
+            scratch
+                .par_iter_mut()
+                .zip(input.par_iter())
+                .for_each(|(dst, &x)| *dst = project(x));
+            Output::Rows(scratch)
+        }
         "reduce" => Output::Sum(input.par_iter().map(|&x| compute(x)).sum()),
         "sort" => {
             scratch.par_sort_by_key(|&x| x % 4096);
@@ -61,6 +68,12 @@ fn parallel(case: &str, input: &[u64], mut scratch: Vec<u64>) -> Output {
 fn serial(case: &str, input: &[u64], mut scratch: Vec<u64>) -> Output {
     match case {
         "map" => Output::Rows(input.iter().copied().map(project).collect()),
+        "map_into" => {
+            for (dst, &x) in scratch.iter_mut().zip(input) {
+                *dst = project(x);
+            }
+            Output::Rows(scratch)
+        }
         "reduce" => Output::Sum(input.iter().copied().map(compute).sum()),
         "sort" => {
             scratch.sort_by_key(|&x| x % 4096);
@@ -77,12 +90,16 @@ fn serial(case: &str, input: &[u64], mut scratch: Vec<u64>) -> Output {
     }
 }
 
-fn sample(pool: Option<&ThreadPool>, case: &str, input: &[u64], warmup: bool) {
-    let scratch = if case == "sort" {
-        input.to_vec()
-    } else {
-        Vec::new()
-    };
+fn sample(
+    pool: Option<&ThreadPool>,
+    case: &str,
+    input: &[u64],
+    warmup: bool,
+    mut scratch: Vec<u64>,
+) -> Vec<u64> {
+    if case == "sort" {
+        scratch = input.to_vec();
+    }
     let start = Instant::now();
     let result = black_box(match pool {
         Some(pool) => pool.install(|| parallel(case, input, scratch)),
@@ -92,6 +109,10 @@ fn sample(pool: Option<&ThreadPool>, case: &str, input: &[u64], warmup: bool) {
     let (count, digest) = result.check();
     let nanos = if warmup { 0 } else { elapsed };
     println!("{nanos} {count} {digest}");
+    match (case, result) {
+        ("map_into", Output::Rows(rows)) => rows,
+        _ => Vec::new(),
+    }
 }
 
 fn main() {
@@ -119,8 +140,13 @@ fn main() {
             data.push((i as u64 + seed) * 2_654_435_761 % 1_000_003);
         }
     }
+    let mut scratch = if case == "map_into" {
+        vec![0; n]
+    } else {
+        Vec::new()
+    };
     for i in 0..=rounds {
-        sample(pool.as_ref(), case, black_box(&data), i == 0);
+        scratch = sample(pool.as_ref(), case, black_box(&data), i == 0, scratch);
     }
 }
 
@@ -134,6 +160,23 @@ mod tests {
             parallel("map", &[0, 1, 9, 2], vec![]),
             Output::Rows(vec![7, 10, 34, 13])
         );
+    }
+
+    #[test]
+    fn map_into_overwrites_the_same_buffer() {
+        for worker in [serial, parallel] {
+            let mut output = vec![u64::MAX; 8193];
+            let ptr = output.as_ptr();
+            for offset in [0, 3, 22] {
+                let data: Vec<_> = (0..8193_u64).map(|i| i + offset).collect();
+                let Output::Rows(rows) = worker("map_into", &data, output) else {
+                    panic!("expected rows")
+                };
+                assert_eq!(rows.as_ptr(), ptr);
+                assert_eq!(rows, data.iter().map(|&x| 3 * x + 7).collect::<Vec<_>>());
+                output = rows;
+            }
+        }
     }
 
     #[test]
