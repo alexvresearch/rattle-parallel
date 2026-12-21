@@ -8,6 +8,8 @@ images are pinned by digest and Cargo uses the checked-in lockfile.
 - `--size N` chooses 1 to 10,000,000 inputs. The default is 1,000,000.
 - `--threads 1 2 4` selects worker counts. Docker must expose at least the
   highest count. All processes share the same CPU affinity mask and run in turn.
+  The mask uses the last N allowed CPUs, where N is the largest worker count.
+  The Rattle worker checks the available pool size before starting the clock.
 - `--rounds N` sets repetitions per configuration. The default is 10 and the
   minimum is 5.
 - `--seed N` offsets the input sequence. The default is 42, with a range

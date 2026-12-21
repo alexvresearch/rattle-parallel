@@ -126,7 +126,7 @@ def main():
         not 1 <= n <= len(cpus) for n in args.threads
     ):
         parser.error(f"select distinct thread counts in 1..{len(cpus)}")
-    os.sched_setaffinity(0, cpus[:max(args.threads)])
+    os.sched_setaffinity(0, cpus[-max(args.threads):])
     lock = tomllib.loads(Path("benchmarks/rayon/Cargo.lock").read_text())
     quota = Path("/sys/fs/cgroup/cpu.max")
     report = {

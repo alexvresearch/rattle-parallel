@@ -51,7 +51,9 @@ fn sample(pool: &Pool, data: &[u64], case: &str, warmup: bool) {
 fn main() {
     let args: Vec<_> = std::env::args().collect();
     assert_eq!(args.len(), 6);
-    let pool = Pool::new(args[1].parse().unwrap());
+    let requested = args[1].parse::<usize>().unwrap();
+    let pool = Pool::new(requested);
+    assert_eq!(pool.threads(), requested);
     let size = args[2].parse::<usize>().unwrap();
     let rounds = args[3].parse::<usize>().unwrap();
     let seed = args[5].parse::<u64>().unwrap();
