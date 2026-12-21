@@ -13,5 +13,8 @@ See the [roadmap](../ROADMAP.md) for current limits and planned work.
 8. [Reusable output buffers](https://github.com/alexvresearch/rattle-parallel/commit/de9da4d6e3e18b424c800f2371b1c375282ea634) let callers overwrite existing slices with results from one or two inputs.
 9. [Cooperative search](https://github.com/alexvresearch/rattle-parallel/commit/a227411ca5cb69ab22c0c8c815255501aead767b) lets workers skip unnecessary searches after another worker reports a match.
 10. [Multiple input sizes](https://github.com/alexvresearch/rattle-parallel/commit/c2e80f61e320aa3be29ab6dc2e2f1cd6a18bf767) let one benchmark run compare workloads from small batches to large arrays.
+11. [Search bounds](https://github.com/alexvresearch/rattle-parallel/commit/92298939780b81c8eba0a40415d64da9e050b7b6) and [vector replacement](https://github.com/alexvresearch/rattle-parallel/commit/a6f5c8bc41cd635805add3759a2a6e23c7e9d497) extended the proofs to search blocks, reverse indexing and gathering into a populated vector.
+12. [Reusable filtered collections](https://github.com/alexvresearch/rattle-parallel/commit/0f58fa29ce0d50e188d5cef60f854566dfb4d16d) let callers reuse the same vector across batches with different numbers of matches.
+13. [Search benchmarks](https://github.com/alexvresearch/rattle-parallel/commit/88bdd0c6751a9d49a7cbc9140ee0b0f7e8bb4491) added a comparison with the earlier search implementation and separate counts of predicate calls.
 
 See the [full commit history](https://github.com/alexvresearch/rattle-parallel/commits/main/).
