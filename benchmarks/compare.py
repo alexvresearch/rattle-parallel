@@ -71,6 +71,13 @@ def cpu_seconds():
     return usage.ru_utime + usage.ru_stime
 
 
+def timing_range(samples):
+    low, high = min(samples), max(samples)
+    scale, unit = (1_000, "µs") if low < 1_000_000 else (1_000_000, "ms")
+    median = statistics.median(samples)
+    return f"{median/scale:.3f} {unit} ({low/scale:.3f}–{high/scale:.3f})"
+
+
 def compare(case, args, data):
     ref = expected(case, data)
     runs = [("serial", 0)]
@@ -101,8 +108,7 @@ def compare(case, args, data):
         summary.append(item)
         if not args.smoke:
             print(f"{case:8} {engine:7} {workers or 1}  "
-                  f"{item['median_ns']/1e6:.3f} ms "
-                  f"({min(times)/1e6:.3f}–{max(times)/1e6:.3f})", file=sys.stderr)
+                  f"{timing_range(times)}", file=sys.stderr)
     return {"case": case, "count": ref[0], "digest": str(ref[1]), "runs": summary}
 
 
