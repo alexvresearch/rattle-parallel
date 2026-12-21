@@ -1,0 +1,47 @@
+use crate::Pool;
+
+impl Pool {
+    /// Return a partial accumulator for each nonempty partition, in order.
+    pub fn fold<T, A, Init, Step>(&self, input: &[T], init: Init, step: Step) -> Vec<A>
+    where
+        T: Sync,
+        A: Send,
+        Init: Fn() -> A + Sync,
+        Step: Fn(A, &T) -> A + Sync,
+    {
+        self.map_partitions(input, |_, chunk| chunk.iter().fold(init(), &step))
+    }
+
+    /// Combine in left-to-right partition order. The operator must be associative.
+    pub fn reduce<T, F>(&self, input: &[T], combine: F) -> Option<T>
+    where
+        T: Clone + Send + Sync,
+        F: Fn(T, T) -> T + Sync,
+    {
+        let parts = self.map_partitions(input, |_, chunk| {
+            chunk[1..].iter().cloned().fold(chunk[0].clone(), &combine)
+        });
+        let mut iter = parts.into_iter();
+        let first = iter.next()?;
+        Some(iter.fold(first, combine))
+    }
+
+    /// Fuse a transform into an associative reduction with a two-sided identity.
+    pub fn map_reduce<T, U, Init, Map, Combine>(
+        &self, input: &[T], identity: Init, map: Map, combine: Combine,
+    ) -> U
+    where
+        T: Sync,
+        U: Send,
+        Init: Fn() -> U + Sync,
+        Map: Fn(&T) -> U + Sync,
+        Combine: Fn(U, U) -> U + Sync,
+    {
+        let parts = self.fold(input, &identity, |state, x| combine(state, map(x)));
+        parts.into_iter().fold(identity(), combine)
+    }
+
+    pub fn count<T: Sync, F: Fn(&T) -> bool + Sync>(&self, input: &[T], f: F) -> usize {
+        self.map_reduce(input, || 0, |x| if f(x) { 1 } else { 0 }, |a, b| a + b)
+    }
+}

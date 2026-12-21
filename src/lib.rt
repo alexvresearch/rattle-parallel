@@ -6,6 +6,7 @@ pub struct Pool {
     min_len: usize,
 }
 
+mod reduce;
 mod select;
 mod sort;
 

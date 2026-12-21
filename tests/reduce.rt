@@ -1,0 +1,22 @@
+#![dialect(Rust)]
+use parallel::Pool;
+
+fn main() {
+    for threads in [1usize, 2, 4] {
+        let pool = Pool::with_min_len(threads, 2);
+        for n in [0usize, 1, 2, 5, 257, 10_000] {
+            let values: Vec<_> = (0..n).collect();
+            let sum = values.iter().sum::<usize>();
+            assert_eq!(pool.reduce(&values, |x, y| x+y), if n == 0 { None } else { Some(sum) });
+            let squares = pool.map_reduce(&values, || 0, |x| x*x, |a, b| a+b);
+            assert_eq!(squares, values.iter().map(|x| x*x).sum::<usize>());
+            let pairs = pool.fold(&values, || (0, 0), |(len, total), x| (len+1, total + x));
+            assert_eq!(pairs.iter().map(|x| x.0).sum::<usize>(), n);
+            assert_eq!(pairs.iter().map(|x| x.1).sum::<usize>(), sum);
+            assert_eq!(pool.count(&values, |x| *x % 2 == 0), n.div_ceil(2));
+        }
+        let words = vec![String::from("a"), String::from("bc"), String::from("d"), String::from("ef")];
+        assert_eq!(pool.reduce(&words, |a, b| a + &b).unwrap(), "abcdef");
+    }
+    println!("ordered reductions ok");
+}
