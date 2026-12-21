@@ -1,0 +1,19 @@
+#![dialect(Rust)]
+use parallel::Pool;
+
+fn main() {
+    for threads in [1usize, 2, 4] {
+        let pool = Pool::with_min_len(threads, 1);
+        for n in 0..80 {
+            let values: Vec<usize> = (0..n).collect();
+            let evens: Vec<_> = values.iter().copied().filter(|x| x % 2 == 0).collect();
+            assert_eq!(pool.filter(&values, |x| x % 2 == 0), evens);
+            let squares = pool.filter_map(&values, |x| if x % 2 == 0 { Some(x*x) } else { None });
+            assert_eq!(squares, evens.iter().map(|x| x*x).collect::<Vec<_>>());
+            let (yes, no) = pool.partition(&values, |x| x % 2 == 0);
+            assert_eq!(yes, evens);
+            assert_eq!(no, (1..n).step_by(2).collect::<Vec<usize>>());
+        }
+    }
+    println!("stable filtering and partition ok");
+}
