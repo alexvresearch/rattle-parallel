@@ -1,0 +1,15 @@
+#![dialect(Rust)]
+use parallel::Pool;
+
+fn main() {
+    let pool = Pool::new(4);
+    let samples: Vec<u64> = (0..50_000).rev().collect();
+
+    let (sum, first) = pool.join(
+        || pool.par_iter(&samples).map(|x| *x).sum(),
+        || pool.position_first(&samples, |x| *x < 100),
+    );
+    assert_eq!(sum, 1_249_975_000);
+    assert_eq!(first, Some(49_900));
+    println!("sum {sum}, first below 100 at {}", first.unwrap());
+}
