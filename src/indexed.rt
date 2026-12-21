@@ -56,12 +56,12 @@ impl Pool {
             while block < end {
                 // The results travel through map_blocks. A stale cutoff merely
                 // does more work, so a relaxed load once per block suffices.
-                if block >= cutoff.load(Ordering::Relaxed) {
+                let stop = layout::search_stop(block, end, cutoff.load(Ordering::Relaxed));
+                if stop == block {
                     break;
                 }
-                let stop = block.saturating_add(64).min(end);
                 for rank in block..stop {
-                    let i = if order == Search::Last { len - 1 - rank } else { rank };
+                    let i = if order == Search::Last { layout::reverse_index(len, rank) } else { rank };
                     if let Some(hit) = probe(i) {
                         let limit = if order == Search::Any { 0 } else { rank };
                         cutoff.fetch_min(limit, Ordering::Relaxed);

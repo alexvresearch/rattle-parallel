@@ -24,3 +24,41 @@ pub fn bounds(len: usize, parts: usize, i: usize) -> (usize, usize)
     let stop = start + q + if i < r { 1 } else { 0 };
     (start, stop)
 }
+
+/// Return the exclusive end of the next search block, at most 64 ranks.
+/// Once either limit is reached the block is empty.
+#[inline]
+pub fn search_stop(start: usize, end: usize, cutoff: usize) -> usize
+    ensures width { (start ≤ result) × (result ≤ start + 64) }
+    ensures finished { end ≤ start → result ≡ start }
+    ensures skipped { cutoff ≤ start → result ≡ start }
+    ensures progress { start < end → start < cutoff → start < result }
+    ensures bounded { start < result → (result ≤ end) × (result ≤ cutoff) }
+    ensures exact { start < end → start < cutoff → result ≡ min (start + 64) (min end cutoff) }
+{
+    let limit = end.min(cutoff);
+    if start >= limit {
+        return start;
+    }
+    if limit - start > 64 {
+        start + 64
+    } else {
+        limit
+    }
+}
+
+/// Map a rank counted from the right to a slice index. Invalid ranks return len.
+#[inline]
+pub fn reverse_index(len: usize, rank: usize) -> usize
+    ensures bounded { result ≤ len }
+    ensures valid { rank < len → result < len }
+    ensures exact { rank < len → result ≡ len - 1 - rank }
+    ensures mirrored { rank < len → result + rank + 1 ≡ len }
+    ensures outside { len ≤ rank → result ≡ len }
+{
+    if rank >= len {
+        len
+    } else {
+        len - 1 - rank
+    }
+}
