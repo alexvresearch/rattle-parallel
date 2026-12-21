@@ -9,8 +9,8 @@ where to split the work.
 
 | If you need to… | Start with | Run an example |
 | --- | --- | --- |
-| Produce one output per item | `map`, `map_indexed` or `map_owned` | [Squares](../examples/quickstart.rt) |
-| Filter, transform and aggregate without intermediate vectors | `par_iter` and `sum` or `reduce_with` | [Sum of squares](../examples/pipeline.rt) |
+| Produce one output per item | `map`, `map_indexed` or `map_owned` | [Ordered map](../tests/map.rt) |
+| Filter, transform and aggregate without intermediate vectors | `par_iter` and `sum` or `reduce_with` | [Response sizes](../examples/quickstart.rt) · [Sum of squares](../examples/pipeline.rt) |
 | Combine inputs of equal length | `zip_map` | [Length checks](../tests/indexed.rt) |
 | Visit a range or expand a row into many records | `map_range` and `flat_map` | [Word index](../examples/index.rt) |
 | Split data by a predicate | `filter`, `filter_map` or `partition` | [Selection](../tests/select.rt) |

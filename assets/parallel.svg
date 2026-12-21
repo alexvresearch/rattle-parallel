@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 104 80" fill="none">
+  <title>Rattle Parallel</title>
+  <g stroke="#4f78d1" stroke-width="5" stroke-linecap="round">
+    <path d="M10 40C26 40 18 12 36 12H68C86 12 78 40 94 40"/>
+    <path d="M10 40H94"/>
+    <path d="M10 40C26 40 18 68 36 68H68C86 68 78 40 94 40"/>
+  </g>
+  <rect x="34" y="3" width="36" height="18" rx="5" fill="#0d9488"/>
+  <rect x="34" y="31" width="36" height="18" rx="5" fill="#4f78d1"/>
+  <rect x="34" y="59" width="36" height="18" rx="5" fill="#e6a234"/>
+  <circle cx="10" cy="40" r="9" fill="#4f78d1"/>
+  <circle cx="94" cy="40" r="9" fill="#4f78d1"/>
+</svg>
