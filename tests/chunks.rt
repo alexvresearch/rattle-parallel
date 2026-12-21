@@ -1,0 +1,34 @@
+#![dialect(Rust)]
+use parallel::Pool;
+
+struct Row(usize);
+
+fn main() {
+    for threads in [1usize, 2, 3, 4] {
+        let pool = Pool::with_min_len(threads, 1);
+        let mut rows: Vec<_> = (0..257).map(Row).collect();
+        pool.for_each_mut(&mut rows, |r| r.0 += 11);
+        pool.for_each_chunk_mut(&mut rows, 17, |i, chunk| {
+            for (offset, item) in chunk.iter_mut().enumerate() {
+                assert_eq!(item.0, i * 17 + offset + 11);
+                item.0 = i;
+            }
+        });
+        let heads = pool.map_chunks(&rows, 17, |i, chunk| {
+            for value in chunk { assert_eq!(value.0, i); }
+            (i, chunk.len())
+        });
+        assert_eq!(heads.len(), 16);
+        assert_eq!(heads[15], (15, 2));
+        let items: Vec<usize> = (0..20).collect();
+        let sums = pool.map_windows(&items, 3, |i, window| {
+            assert_eq!(i, window[0]);
+            window.iter().sum::<usize>()
+        });
+        assert_eq!(sums, (0..18).map(|i| 3*i+3).collect::<Vec<usize>>());
+        assert!(pool.map_windows(&items, 21, |_, _| 1).is_empty());
+        pool.for_each_mut(&mut rows[..0], |_| panic!("empty input"));
+        assert_eq!(pool.map_chunks(&items, usize::MAX, |_, xs| xs.len()), vec![20]);
+    }
+    println!("borrowed windows and disjoint writes ok");
+}

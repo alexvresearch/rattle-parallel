@@ -1,0 +1,71 @@
+use core::sync::TakeOnce;
+use crate::Pool;
+
+impl Pool {
+    /// Evaluate f for each nonempty fixed-width piece. Width must be positive.
+    pub fn map_chunks<'a, T, U, F>(&self, input: &'a [T], width: usize, f: F) -> Vec<U>
+    where
+        T: Sync,
+        U: Send,
+        F: Fn(usize, &'a [T]) -> U + Sync,
+    {
+        assert!(width > 0);
+        let jobs: Vec<_> = input.chunks(width).enumerate().collect();
+        self.inner.map(&jobs, |job| f(job.0, job.1))
+    }
+
+    /// Only complete windows are visited. Width must be positive.
+    pub fn map_windows<'a, T, U, F>(&self, input: &'a [T], width: usize, f: F) -> Vec<U>
+    where
+        T: Sync,
+        U: Send,
+        F: Fn(usize, &'a [T]) -> U + Sync,
+    {
+        assert!(width > 0);
+        if width > input.len() {
+            return Vec::new();
+        }
+        let starts = &input[..input.len() - width + 1];
+        let chunks = self.map_partitions(starts, |offset, segment| {
+            let mut out = Vec::with_capacity(segment.len());
+            for i in offset..offset + segment.len() {
+                out.push(f(i, &input[i..i + width]));
+            }
+            out
+        });
+        gather::flatten(chunks)
+    }
+
+    /// Give each callback exclusive access to a disjoint piece of the slice.
+    pub fn for_each_chunk_mut<T, F>(&self, input: &mut [T], width: usize, f: F)
+    where
+        T: Send,
+        F: Fn(usize, &mut [T]) + Sync,
+    {
+        assert!(width > 0);
+        if self.threads() == 1 || input.len() <= width {
+            for (i, chunk) in input.chunks_mut(width).enumerate() {
+                f(i, chunk);
+            }
+            return;
+        }
+        let jobs: Vec<_> = input.chunks_mut(width).enumerate().map(TakeOnce::new).collect();
+        self.inner.map(&jobs, |job| {
+            let (i, chunk) = job.take().unwrap();
+            f(i, chunk);
+        });
+    }
+
+    pub fn for_each_mut<T: Send, F: Fn(&mut T) + Sync>(&self, input: &mut [T], f: F) {
+        let parts = self.partitions(input.len());
+        if parts == 0 {
+            return;
+        }
+        let width = input.len().div_ceil(parts);
+        self.for_each_chunk_mut(input, width, |_, chunk| {
+            for item in chunk {
+                f(item);
+            }
+        });
+    }
+}
