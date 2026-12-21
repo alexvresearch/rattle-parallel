@@ -1,0 +1,16 @@
+#![dialect(Rust)]
+use parallel::Pool;
+
+fn main() {
+    let pool = Pool::with_min_len(3, 1);
+    let mut values = vec![3, 5, 1, 2, 9, 4, 7];
+
+    // Sort each batch independently. The final batch has one item.
+    pool.for_each_chunk_mut(&mut values, 3, |_, batch| batch.sort());
+    assert_eq!(values, vec![1, 3, 5, 2, 4, 9, 7]);
+
+    let totals = pool.map_chunks(&values, 3, |_, items| items.iter().sum::<i32>());
+    let running = pool.scan_inclusive(&totals, 0, |a, b| a + b);
+    assert_eq!(running, vec![9, 24, 31]);
+    println!("running totals {running:?}");
+}

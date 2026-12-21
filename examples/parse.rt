@@ -1,0 +1,15 @@
+#![dialect(Rust)]
+use parallel::Pool;
+
+fn main() {
+    let pool = Pool::with_min_len(2, 1);
+    let fields = ["23", "18", "?", "27", "missing"];
+    match pool.try_map(&fields, |s| s.parse::<i64>()) {
+        Ok(values) => println!("{values:?}"),
+        Err(failure) => {
+            // Both "?" and "missing" fail. Report the first in the file.
+            assert_eq!(failure.index, 2);
+            println!("invalid field at index {}", failure.index);
+        }
+    }
+}
