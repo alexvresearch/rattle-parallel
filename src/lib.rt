@@ -7,10 +7,12 @@ pub struct Pool {
 }
 
 mod chunks;
+mod iter;
 mod reduce;
 mod select;
 mod sort;
 
+pub use iter::ParIter;
 pub use layout::bounds;
 
 impl Pool {

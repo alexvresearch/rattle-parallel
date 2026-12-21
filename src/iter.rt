@@ -1,0 +1,142 @@
+use crate::Pool;
+
+/// A lazy slice pipeline. Each input produces either one output or none.
+/// Adapters compose a single callback. Only terminal operations schedule work.
+pub struct ParIter<'p, 'a, T, F> {
+    pool: &'p Pool,
+    input: &'a [T],
+    step: F,
+}
+
+impl Pool {
+    /// Start a pipeline of references to the elements of a slice.
+    pub fn par_iter<'p, 'a, T: Sync>(
+        &'p self,
+        input: &'a [T],
+    ) -> ParIter<'p, 'a, T, impl Fn(&'a T) -> Option<&'a T> + Sync> {
+        ParIter { pool: self, input, step: |x| Some(x) }
+    }
+}
+
+impl<'p, 'a, T: Sync, U, F> ParIter<'p, 'a, T, F>
+where
+    F: Fn(&'a T) -> Option<U> + Sync,
+{
+    /// Transform each surviving item without collecting an intermediate vector.
+    pub fn map<V, G>(self, f: G) -> ParIter<'p, 'a, T, impl Fn(&'a T) -> Option<V> + Sync>
+    where
+        G: Fn(U) -> V + Sync,
+    {
+        self.filter_map(move |item| Some(f(item)))
+    }
+
+    /// Borrow each item to test it. Immediately after par_iter the argument is &&T.
+    pub fn filter<G>(self, keep: G) -> ParIter<'p, 'a, T, impl Fn(&'a T) -> Option<U> + Sync>
+    where
+        G: Fn(&U) -> bool + Sync,
+    {
+        self.filter_map(move |item| if keep(&item) { Some(item) } else { None })
+    }
+
+    /// Skip None outputs, including in all later stages.
+    pub fn filter_map<V, G>(self, f: G) -> ParIter<'p, 'a, T, impl Fn(&'a T) -> Option<V> + Sync>
+    where
+        G: Fn(U) -> Option<V> + Sync,
+    {
+        let step = self.step;
+        ParIter {
+            pool: self.pool,
+            input: self.input,
+            step: move |x| step(x).and_then(&f),
+        }
+    }
+
+    /// Materialize outputs in input order.
+    pub fn collect(self) -> Vec<U>
+    where
+        U: Send,
+    {
+        self.pool.filter_map(self.input, self.step)
+    }
+
+    /// Count outputs with one counter per partition.
+    pub fn count(self) -> usize {
+        let step = self.step;
+        self.pool.map_partitions(self.input, |_, items| {
+            items.iter().filter_map(&step).count()
+        }).into_iter().sum()
+    }
+
+    /// Combine outputs in partition order. Use an associative operation.
+    /// Returns None if the pipeline produces no items.
+    pub fn reduce_with<G>(self, combine: G) -> Option<U>
+    where
+        U: Send,
+        G: Fn(U, U) -> U + Sync,
+    {
+        let step = self.step;
+        let partials = self.pool.map_partitions(self.input, |_, items| {
+            items.iter().filter_map(&step).reduce(&combine)
+        });
+        partials.into_iter().flatten().reduce(combine)
+    }
+
+    /// Return identity() for an empty pipeline, otherwise combine as in reduce_with.
+    pub fn reduce<I, G>(self, identity: I, combine: G) -> U
+    where
+        U: Send,
+        I: FnOnce() -> U,
+        G: Fn(U, U) -> U + Sync,
+    {
+        self.reduce_with(combine).unwrap_or_else(identity)
+    }
+
+    /// Add partition totals in input order. Rounding depends on grouping.
+    pub fn sum(self) -> U
+    where
+        U: Send + std::iter::Sum<U>,
+    {
+        let step = self.step;
+        self.pool.map_partitions(self.input, |_, items| {
+            items.iter().filter_map(&step).sum::<U>()
+        }).into_iter().sum()
+    }
+
+    pub fn min(self) -> Option<U>
+    where
+        U: Send + Ord,
+    {
+        self.reduce_with(|a, b| if a <= b { a } else { b })
+    }
+
+    pub fn max(self) -> Option<U>
+    where
+        U: Send + Ord,
+    {
+        self.reduce_with(|a, b| if a > b { a } else { b })
+    }
+
+    /// Return the earliest match. Each partition stops at its own first match.
+    pub fn find_first<G>(self, matches: G) -> Option<U>
+    where
+        U: Send,
+        G: Fn(&U) -> bool + Sync,
+    {
+        let step = self.step;
+        let hits = self.pool.map_partitions(self.input, |_, items| {
+            items.iter().filter_map(&step).find(&matches)
+        });
+        hits.into_iter().flatten().next()
+    }
+
+    /// Run f on every output. Side effects may occur in any order.
+    pub fn for_each<G>(self, f: G)
+    where
+        G: Fn(U) + Sync,
+    {
+        let step = self.step;
+        self.pool.map_partitions(self.input, |_, items| {
+            items.iter().filter_map(&step).for_each(&f);
+        });
+    }
+}

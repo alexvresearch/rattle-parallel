@@ -1,0 +1,71 @@
+#![dialect(Rust)]
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn laziness() {
+    let pool = Pool::with_min_len(3, 1);
+    let values: Vec<i64> = (0..20).collect();
+    let visits = AtomicUsize::new(0);
+    let chain = pool.par_iter(&values)
+        .filter(|x| **x % 3 == 1)
+        .map(|x| {
+            visits.fetch_add(1, Ordering::Relaxed);
+            x * x
+        });
+    assert_eq!(visits.load(Ordering::Relaxed), 0);
+    let squares = chain.collect();
+    assert_eq!(squares, vec![1, 16, 49, 100, 169, 256, 361]);
+    assert_eq!(visits.load(Ordering::Relaxed), 7);
+    assert_eq!(pool.par_iter(&values).filter(|_| false).map(|_| panic!("skipped")).count(), 0);
+
+    let count = pool.par_iter(&values)
+        .filter_map(|x| if x % 3 == 1 { Some(*x * 2) } else { None })
+        .filter(|x| *x > 10)
+        .count();
+    assert_eq!(count, 5);
+}
+
+fn borrowed_results() {
+    struct Row { id: usize }
+    let rows: Vec<_> = (0..10).map(|id| Row { id }).collect();
+    let ids = {
+        let pool = Pool::with_min_len(2, 1);
+        pool.par_iter(&rows).filter(|r| r.id > 6).map(|r| &r.id).collect()
+    };
+    assert_eq!(ids, vec![&rows[7].id, &rows[8].id, &rows[9].id]);
+}
+
+fn reductions() {
+    for workers in [1usize, 2, 3, 7] {
+        let p = Pool::with_min_len(workers, 1);
+        let input: Vec<usize> = (0..317).collect();
+        for len in [0usize, 1, 4, 25, 70, 317] {
+            let rows = &input[..len];
+            let expected: Vec<_> = rows.iter().filter(|x| **x % 2 == 0).map(|x| *x + 1).collect();
+            let sum = expected.iter().copied().sum::<usize>();
+            let pipeline = || p.par_iter(rows).filter(|x| **x % 2 == 0).map(|x| *x + 1);
+            assert_eq!(pipeline().collect(), expected);
+            assert_eq!(pipeline().reduce(|| 0, |a, b| a + b), sum);
+            assert_eq!(pipeline().sum(), sum);
+            assert_eq!(pipeline().min(), expected.first().copied());
+            assert_eq!(pipeline().max(), expected.last().copied());
+            assert_eq!(pipeline().find_first(|x| *x > 5), expected.iter().copied().find(|x| *x > 5));
+
+            let total = AtomicUsize::new(0);
+            pipeline().for_each(|x| { total.fetch_add(x, Ordering::Relaxed); });
+            assert_eq!(total.load(Ordering::Relaxed), sum);
+
+            let first = p.par_iter(rows).filter(|x| **x >= 2).reduce_with(|a, _| a);
+            assert_eq!(first, rows.get(2));
+            assert_eq!(p.par_iter(rows).filter(|_| false).count(), 0);
+            assert_eq!(p.par_iter(rows).filter(|_| false).reduce_with(|a, _| a), None);
+        }
+    }
+}
+
+fn main() {
+    laziness();
+    borrowed_results();
+    reductions();
+    println!("parallel iteration ok");
+}
