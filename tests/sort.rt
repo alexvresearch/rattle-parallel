@@ -42,5 +42,17 @@ fn main() {
             assert_eq!(data, expected);
         }
     }
+    // Exercise ties across a final merge with unequal halves and reversed runs.
+    for split in [32usize, 33, 64, 65] {
+        for first in 0..=split {
+            let mut records: Vec<_> = (0..(2 * split - 1))
+                .map(|i| (if i < split { i >= first } else { i >= split + 8 }, i))
+                .collect();
+            let mut expected = records.clone();
+            expected.sort_by_key(|item| item.0);
+            pool.sort_by_key(&mut records, |item| item.0);
+            assert_eq!(records, expected);
+        }
+    }
     println!("stable sort ok");
 }

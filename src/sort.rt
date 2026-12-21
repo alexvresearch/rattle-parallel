@@ -38,8 +38,42 @@ impl Pool {
         while width < n {
             let runs: Vec<_> = values.chunks_mut(width).map(TakeOnce::new).collect();
             self.inner.map(&runs, |run| run.take().unwrap().sort_by(&compare));
-            width = width.saturating_mul(2);
+            let next = width.saturating_mul(2);
+            if next >= n {
+                drop(runs);
+                self.finish_pair(values, width, &compare);
+                return;
+            }
+            width = next;
         }
         values.sort_by(compare);
+    }
+
+    // Find the number of values crossing the original boundary. The first
+    // missing value on the left must be greater than every incoming right
+    // value, so ties always come from the left first.
+    fn finish_pair<T, F>(&self, values: &mut [T], split: usize, compare: &F)
+    where
+        T: Send,
+        F: Fn(&T, &T) -> Ordering + Sync,
+    {
+        let (left, right) = values.split_at_mut(split);
+        if compare(&right[0], &left[split - 1]) != Ordering::Less {
+            return;
+        }
+        let mut low = split.saturating_sub(right.len());
+        let mut high = split;
+        while low < high {
+            let i = low + (high - low) / 2;
+            if compare(&right[split - i - 1], &left[i]) == Ordering::Less {
+                high = i;
+            } else {
+                low = i + 1;
+            }
+        }
+
+        left[low..].swap_with_slice(&mut right[..split - low]);
+        let halves = [TakeOnce::new(left), TakeOnce::new(right)];
+        self.inner.map(&halves, |part| part.take().unwrap().sort_by(compare));
     }
 }
