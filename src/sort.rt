@@ -1,6 +1,6 @@
 use crate::Pool;
-use std::cmp::Ordering;
 use core::sync::TakeOnce;
+use std::cmp::Ordering;
 
 impl Pool {
     /// Stable sort in ascending order.
@@ -30,54 +30,16 @@ impl Pool {
             return;
         }
 
+        // Rattle's stable sort merges runs when the sorted prefix has at
+        // least 32 elements. Each pass doubles that prefix by pairing runs.
+        // The last block may be short or have no neighbor.
         let parts = self.threads().min(n / self.min_len);
-        let mut width = n.div_ceil(parts);
-        let runs: Vec<_> = values.chunks_mut(width).map(TakeOnce::new).collect();
-        self.inner.map(&runs, |run| run.take().unwrap().sort_by(&compare));
-        drop(runs);
-
+        let mut width = n.div_ceil(parts).max(32);
         while width < n {
-            let block = width.saturating_mul(2);
-            let jobs: Vec<_> = values.chunks_mut(block).map(TakeOnce::new).collect();
-            self.inner.map(&jobs, |job| merge(job.take().unwrap(), width, &compare));
-            width = block;
+            let runs: Vec<_> = values.chunks_mut(width).map(TakeOnce::new).collect();
+            self.inner.map(&runs, |run| run.take().unwrap().sort_by(&compare));
+            width = width.saturating_mul(2);
         }
-    }
-}
-
-// Build a destination-to-source permutation, then apply it in cycles. This
-// moves the original values even when they have no Clone implementation.
-fn merge<T, F>(values: &mut [T], split: usize, compare: &F)
-where
-    F: Fn(&T, &T) -> Ordering,
-{
-    let n = values.len();
-    if split >= n || compare(&values[split], &values[split - 1]) != Ordering::Less {
-        return;
-    }
-
-    let mut order = Vec::with_capacity(n);
-    let (mut left, mut right) = (0, split);
-    while left < split && right < n {
-        if compare(&values[right], &values[left]) == Ordering::Less {
-            order.push(right);
-            right += 1;
-        } else {
-            order.push(left);
-            left += 1;
-        }
-    }
-    order.extend(left..split);
-    order.extend(right..n);
-
-    for start in 0..n {
-        let mut current = start;
-        while order[current] != start {
-            let next = order[current];
-            values.swap(current, next);
-            order[current] = current;
-            current = next;
-        }
-        order[current] = current;
+        values.sort_by(compare);
     }
 }
