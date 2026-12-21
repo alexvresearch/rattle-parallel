@@ -1,0 +1,75 @@
+#![dialect(Rust)]
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+const MARKER: u64 = 1_000_003;
+
+fn search<F>(pool: &Pool, data: &[u64], case: &str, matches: F) -> usize
+where
+    F: Fn(&u64) -> bool + Sync,
+{
+    match case {
+        "first_early" | "first_middle" | "first_late" | "first_miss" =>
+            pool.position_first(data, matches).unwrap_or(data.len()),
+        "last_early" | "last_miss" => pool.position_last(data, matches).unwrap_or(data.len()),
+        "any_early" | "any_miss" => if pool.any(data, matches) { 1 } else { 0 },
+        _ => panic!("unknown search"),
+    }
+}
+
+fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    let visits = args.len() == 8 && args[7] == "visits";
+    assert!(visits || args.len() == 7);
+    let requested = args[1].parse::<usize>().unwrap();
+    let pool = Pool::new(requested);
+    assert_eq!(pool.threads(), requested);
+    let size = args[2].parse::<usize>().unwrap();
+    let rounds = args[3].parse::<usize>().unwrap();
+    let case = args[4].as_str();
+    let seed = args[5].parse::<u64>().unwrap();
+    let mut state = seed + 1;
+    let mut data = Vec::with_capacity(size);
+    assert!(args[6] == "regular" || args[6] == "random");
+    for i in 0..size {
+        if args[6] == "random" {
+            state = state * 48_271 % 2_147_483_647;
+            data.push(state % MARKER);
+        } else {
+            data.push((i as u64 + seed) * 2_654_435_761 % MARKER);
+        }
+    }
+    match case {
+        "first_early" | "any_early" => data[0] = MARKER,
+        "first_middle" => data[size / 2] = MARKER,
+        "first_late" | "last_early" => data[size - 1] = MARKER,
+        "first_miss" | "last_miss" | "any_miss" => (),
+        _ => panic!("unknown search"),
+    }
+
+    if visits {
+        for _ in 0..rounds {
+            let counter = AtomicUsize::new(0);
+            let answer = search(&pool, &data, case, |x| {
+                counter.fetch_add(1, Ordering::Relaxed);
+                *x == MARKER
+            });
+            println!("1 {answer} {}", counter.load(Ordering::Relaxed));
+        }
+        return;
+    }
+
+    // Batch short hits to keep the elapsed time above clock resolution.
+    let repeats = if case.ends_with("_early") { 64usize } else { 1 };
+    for i in 0..=rounds {
+        let mut total = 0;
+        let start = Instant::now();
+        for _ in 0..repeats {
+            total += search(&pool, &data, case, |x| *x == MARKER);
+        }
+        let ns = start.elapsed().as_nanos();
+        assert_eq!(total % repeats, 0);
+        println!("{} 1 {}", if i == 0 { 0 } else { ns }, total / repeats);
+    }
+}

@@ -40,13 +40,15 @@ compile() {
 
 case "${1-example}" in
     benchmark) shift; exec sh benchmarks/local.sh "$@" ;;
-    build-benchmark)
+    build-benchmark|build-search)
+        target=query
+        if test "$1" = build-search; then target=search; fi
         mkdir -p .work/bench
-        binary=$(mktemp .work/bench/query.XXXXXX)
+        binary=$(mktemp ".work/bench/$target.XXXXXX")
         trap 'rm -f "$binary"' EXIT
-        compile benchmarks/query.rt release > "$binary"
+        compile "benchmarks/$target.rt" release > "$binary"
         chmod +x "$binary"
-        mv "$binary" .work/bench/query
+        mv "$binary" ".work/bench/$target"
         ;;
     example) compile examples/quickstart.rt debug ;;
     test) for file in layout/tests/main.rt gather/tests/main.rt tests/*.rt; do compile "$file" debug; done ;;
@@ -66,5 +68,5 @@ case "${1-example}" in
             '
         ;;
     *.rt) compile "$1" debug ;;
-    *) echo "usage: ./run [example|test|check|prove|benchmark|build-benchmark|examples/file.rt|tests/file.rt]" >&2; exit 2 ;;
+    *) echo "usage: ./run [example|test|check|prove|benchmark|build-benchmark|build-search|examples/file.rt|tests/file.rt]" >&2; exit 2 ;;
 esac
