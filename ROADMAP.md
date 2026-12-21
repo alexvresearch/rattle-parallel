@@ -11,17 +11,18 @@ and exposes its own API. There is no drop-in compatibility guarantee.
 | --- | --- | --- |
 | Data sources | Borrowed slices, owned vectors, integer ranges, windows and chunks | Lazy chains start from borrowed slices. |
 | Pipelines | Lazy map, filter and filter-map, ordered collection, reductions and search | `flat_map` collects eagerly. Each inner iterator runs locally. |
+| Output buffers | [Single and paired transforms](examples/buffers.rt) write into disjoint parts of an existing slice. | The caller supplies exactly one initialized slot per input. |
 | Scheduling | Reusable pools, grain control, partitions and nested `join` | The pool controls scheduling. Closures must tolerate serial execution. |
-| Ordering | Indexed transforms, exact zip, stable partition, sort, prefix scans and earliest error | Search and failure can stop a partition. Other partitions can still run. |
+| Ordering | Indexed transforms, exact zip, stable partition, sort, prefix scans and earliest error | Search can skip blocks once a better result is known. Fallible transforms stop only within a failing partition. |
 | Verification | Proofs for partition bounds and ordered concatenation | The public pool and sort rely on runtime tests. |
 | Performance | [Five workloads](benchmarks/README.md) against serial Rust and Rayon | Current results use Linux x86-64 translation on Apple silicon. |
 
 ## Next
 
-- Support writes into reusable output buffers. Check exact sizes, empty inputs
-  and repeated calls, then measure allocation cost separately from dispatch.
-- Let ordered search skip work after an earlier match. Check the lowest
-  matching index under uneven workloads and nested calls.
+- Reuse an output vector for variable-length results from filtered
+  iterators. Check retained capacity and measure the cost of combining shards.
+- Measure the effect of search cutoffs on early matches and exhaustive scans.
+  Record predicate counts as well as latency.
 - Measure native x86-64 performance, peak memory, skewed task sizes and
   different filter selectivities. Investigate the four-worker map and
   compute-and-sum results.

@@ -10,5 +10,8 @@ See the [roadmap](../ROADMAP.md) for current limits and planned work.
 5. [Integer ranges](https://github.com/alexvresearch/rattle-parallel/commit/4ecd3b913e4c6c0df269720d638c997fda83e51c) and [owned maps and expansion](https://github.com/alexvresearch/rattle-parallel/commit/bdc8acc4648831130b90acfa141ba81290cf8b4e) added new input and output shapes.
 6. [The Rayon comparison](https://github.com/alexvresearch/rattle-parallel/commit/19b506e439aba1ff73f316bc6e9504000ff70780) measured two input distributions at one, two and four workers.
 7. [Apache 2.0](https://github.com/alexvresearch/rattle-parallel/commit/39ade3ad307bf4672760c7c62452647917ffc012) became the library's license.
+8. [Reusable output buffers](https://github.com/alexvresearch/rattle-parallel/commit/de9da4d6e3e18b424c800f2371b1c375282ea634) let callers overwrite existing slices with results from one or two inputs.
+9. [Cooperative search](https://github.com/alexvresearch/rattle-parallel/commit/a227411ca5cb69ab22c0c8c815255501aead767b) lets workers skip unnecessary searches after another worker reports a match.
+10. [Multiple input sizes](https://github.com/alexvresearch/rattle-parallel/commit/c2e80f61e320aa3be29ab6dc2e2f1cd6a18bf767) let one benchmark run compare workloads from small batches to large arrays.
 
 See the [full commit history](https://github.com/alexvresearch/rattle-parallel/commits/main/).
