@@ -65,3 +65,7 @@ balanced partition boundaries and ordered concatenation. The public
 pool uses Rattle's upstream scheduler and runs in unproved mode.
 See [proof coverage and contributing](CONTRIBUTING.md) and
 [project history](ROADMAP.md#project-history).
+
+## License
+
+Copyright 2026 [alexvresearch](https://github.com/alexvresearch). Licensed under the [Apache License 2.0](LICENSE).
