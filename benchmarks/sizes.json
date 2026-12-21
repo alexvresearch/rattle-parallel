@@ -1,0 +1,1822 @@
+[
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      1.89990234375,
+      2.68798828125,
+      1.5517578125
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 1024,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["map", "map_into", "reduce"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "map",
+        "count": 1024,
+        "digest": "788288957146",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [709, 750, 542, 583, 541, 625, 584, 1083, 708, 666],
+            "median_ns": 645.5,
+            "min_ns": 541,
+            "max_ns": 1083,
+            "profile_cpu_per_wall": 0.876
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [54667, 51291, 70292, 54459, 54292, 55459, 59958, 75750, 57958, 56959],
+            "median_ns": 56209.0,
+            "min_ns": 51291,
+            "max_ns": 75750,
+            "profile_cpu_per_wall": 1.019
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [3583, 2041, 4208, 2541, 2584, 2500, 2667, 1750, 1875, 1750],
+            "median_ns": 2520.5,
+            "min_ns": 1750,
+            "max_ns": 4208,
+            "profile_cpu_per_wall": 0.962
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [38208, 39333, 39167, 44333, 34791, 58167, 38625, 35375, 48625, 35458],
+            "median_ns": 38896.0,
+            "min_ns": 34791,
+            "max_ns": 58167,
+            "profile_cpu_per_wall": 0.973
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [4208, 6375, 2083, 5625, 1916, 2125, 4250, 1833, 3750, 8084],
+            "median_ns": 3979.0,
+            "min_ns": 1833,
+            "max_ns": 8084,
+            "profile_cpu_per_wall": 0.968
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [36959, 40833, 43208, 36833, 36541, 64625, 36750, 36667, 97334, 44417],
+            "median_ns": 38896.0,
+            "min_ns": 36541,
+            "max_ns": 97334,
+            "profile_cpu_per_wall": 0.895
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [3708, 2167, 1834, 1834, 6417, 1834, 1791, 2042, 1833, 1750],
+            "median_ns": 1834.0,
+            "min_ns": 1750,
+            "max_ns": 6417,
+            "profile_cpu_per_wall": 0.968
+          }
+        ]
+      },
+      {
+        "case": "map_into",
+        "count": 1024,
+        "digest": "788288957146",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [791, 542, 583, 625, 666, 750, 750, 958, 792, 541],
+            "median_ns": 708.0,
+            "min_ns": 541,
+            "max_ns": 958,
+            "profile_cpu_per_wall": 0.904
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [60001, 91541, 74875, 58334, 63917, 55209, 65542, 56541, 48459, 56542],
+            "median_ns": 59167.5,
+            "min_ns": 48459,
+            "max_ns": 91541,
+            "profile_cpu_per_wall": 1.005
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [2000, 1666, 1959, 1875, 1875, 1792, 1708, 5541, 2167, 1708],
+            "median_ns": 1875.0,
+            "min_ns": 1666,
+            "max_ns": 5541,
+            "profile_cpu_per_wall": 0.954
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [34250, 13125, 61875, 46416, 36125, 29417, 102292, 46792, 34084, 32584],
+            "median_ns": 35187.5,
+            "min_ns": 13125,
+            "max_ns": 102292,
+            "profile_cpu_per_wall": 0.945
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [2125, 4209, 4167, 4000, 2042, 4042, 4250, 4125, 4166, 1875],
+            "median_ns": 4083.5,
+            "min_ns": 1875,
+            "max_ns": 4250,
+            "profile_cpu_per_wall": 0.964
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [36791, 26583, 37375, 36334, 36958, 34334, 38875, 36667, 33291, 40584],
+            "median_ns": 36729.0,
+            "min_ns": 26583,
+            "max_ns": 40584,
+            "profile_cpu_per_wall": 0.899
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [5542, 6250, 2917, 5583, 2083, 5583, 5542, 4333, 1791, 6125],
+            "median_ns": 5542.0,
+            "min_ns": 1791,
+            "max_ns": 6250,
+            "profile_cpu_per_wall": 0.97
+          }
+        ]
+      },
+      {
+        "case": "reduce",
+        "count": 1,
+        "digest": "1101469262740",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [48375, 45459, 53666, 45709, 40375, 55959, 46376, 44667, 40375, 46084],
+            "median_ns": 45896.5,
+            "min_ns": 40375,
+            "max_ns": 55959,
+            "profile_cpu_per_wall": 0.872
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [109833, 102417, 125000, 102125, 114167, 108958, 122625, 109375, 105125, 117167],
+            "median_ns": 109604.0,
+            "min_ns": 102125,
+            "max_ns": 125000,
+            "profile_cpu_per_wall": 0.956
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [54875, 51458, 50750, 42458, 45250, 42583, 42458, 42584, 47125, 55542],
+            "median_ns": 46187.5,
+            "min_ns": 42458,
+            "max_ns": 55542,
+            "profile_cpu_per_wall": 0.959
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [74000, 62959, 77292, 58375, 60834, 75083, 62167, 372793, 70292, 65209],
+            "median_ns": 67750.5,
+            "min_ns": 58375,
+            "max_ns": 372793,
+            "profile_cpu_per_wall": 0.986
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [53750, 41458, 42792, 42500, 49416, 42542, 47250, 46292, 42458, 46375],
+            "median_ns": 44542.0,
+            "min_ns": 41458,
+            "max_ns": 53750,
+            "profile_cpu_per_wall": 0.961
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [139583, 53125, 56500, 55000, 78708, 83667, 52250, 54000, 57291, 56875],
+            "median_ns": 56687.5,
+            "min_ns": 52250,
+            "max_ns": 139583,
+            "profile_cpu_per_wall": 0.9
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [46708, 42792, 43125, 42458, 49375, 42292, 46459, 47167, 50417, 42750],
+            "median_ns": 44792.0,
+            "min_ns": 42292,
+            "max_ns": 50417,
+            "profile_cpu_per_wall": 0.97
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      1.76123046875,
+      2.6318359375,
+      1.544921875
+    ],
+    "validated": 546
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      4.4521484375,
+      2.49755859375,
+      1.73779296875
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 2048,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["map"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "map",
+        "count": 2048,
+        "digest": "3155518915539",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [1167, 1042, 1125, 2084, 1208, 1000, 958, 2416, 1041, 1166],
+            "median_ns": 1145.5,
+            "min_ns": 958,
+            "max_ns": 2416,
+            "profile_cpu_per_wall": 0.881
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [151834, 61208, 53250, 54791, 57750, 61208, 65542, 63833, 69416, 59667],
+            "median_ns": 61208.0,
+            "min_ns": 53250,
+            "max_ns": 151834,
+            "profile_cpu_per_wall": 0.999
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [3542, 3209, 3541, 3125, 3666, 3625, 3751, 3333, 3625, 3500],
+            "median_ns": 3541.5,
+            "min_ns": 3125,
+            "max_ns": 3751,
+            "profile_cpu_per_wall": 0.959
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [42958, 69334, 35708, 37250, 34208, 38084, 40667, 32375, 42000, 39250],
+            "median_ns": 38667.0,
+            "min_ns": 32375,
+            "max_ns": 69334,
+            "profile_cpu_per_wall": 0.998
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [26583, 11959, 14333, 8583, 13792, 13209, 11917, 10667, 9541, 9709],
+            "median_ns": 11938.0,
+            "min_ns": 8583,
+            "max_ns": 26583,
+            "profile_cpu_per_wall": 0.973
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [36917, 48834, 40834, 41084, 190667, 40584, 34334, 37208, 37417, 38042],
+            "median_ns": 39313.0,
+            "min_ns": 34334,
+            "max_ns": 190667,
+            "profile_cpu_per_wall": 0.886
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [16459, 13625, 15625, 18917, 15209, 17292, 13500, 15416, 15167, 16833],
+            "median_ns": 15520.5,
+            "min_ns": 13500,
+            "max_ns": 18917,
+            "profile_cpu_per_wall": 0.968
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      4.17529296875,
+      2.47265625,
+      1.7333984375
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      4.17529296875,
+      2.47265625,
+      1.7333984375
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 2048,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["map_into"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "map_into",
+        "count": 2048,
+        "digest": "3155518915539",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [1083, 959, 875, 1541, 1708, 1083, 958, 1708, 1958, 1333],
+            "median_ns": 1208.0,
+            "min_ns": 875,
+            "max_ns": 1958,
+            "profile_cpu_per_wall": 0.867
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [54709, 66959, 119584, 63876, 64709, 54917, 72000, 65875, 66125, 94501],
+            "median_ns": 66000.0,
+            "min_ns": 54709,
+            "max_ns": 119584,
+            "profile_cpu_per_wall": 1.021
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [3625, 3625, 3750, 3667, 3833, 3584, 3542, 3250, 3625, 3709],
+            "median_ns": 3625.0,
+            "min_ns": 3250,
+            "max_ns": 3833,
+            "profile_cpu_per_wall": 0.96
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [33542, 34416, 31458, 33292, 63959, 34542, 41125, 31042, 30750, 31375],
+            "median_ns": 33417.0,
+            "min_ns": 30750,
+            "max_ns": 63959,
+            "profile_cpu_per_wall": 0.976
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [9250, 6084, 5709, 5834, 6167, 5875, 7167, 8750, 5583, 6875],
+            "median_ns": 6125.5,
+            "min_ns": 5583,
+            "max_ns": 9250,
+            "profile_cpu_per_wall": 0.973
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [39667, 36125, 35750, 35875, 39625, 41750, 35542, 37542, 38625, 36542],
+            "median_ns": 37042.0,
+            "min_ns": 35542,
+            "max_ns": 41750,
+            "profile_cpu_per_wall": 0.892
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [9666, 6583, 7084, 9250, 8000, 6458, 5666, 9750, 8417, 12667],
+            "median_ns": 8208.5,
+            "min_ns": 5666,
+            "max_ns": 12667,
+            "profile_cpu_per_wall": 0.971
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      3.9208984375,
+      2.44775390625,
+      1.72900390625
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      3.47119140625,
+      2.3994140625,
+      1.720703125
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 2048,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["reduce"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "reduce",
+        "count": 1,
+        "digest": "2199952933638",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [99001, 81209, 80167, 80125, 83375, 100000, 90000, 104126, 88333, 88459],
+            "median_ns": 88396.0,
+            "min_ns": 80125,
+            "max_ns": 104126,
+            "profile_cpu_per_wall": 0.892
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [146001, 154417, 154875, 155625, 220584, 152834, 269417, 160334, 207542, 148417],
+            "median_ns": 155250.0,
+            "min_ns": 146001,
+            "max_ns": 269417,
+            "profile_cpu_per_wall": 1.01
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [94542, 87292, 84041, 97917, 98917, 84333, 83167, 93667, 104959, 90917],
+            "median_ns": 92292.0,
+            "min_ns": 83167,
+            "max_ns": 104959,
+            "profile_cpu_per_wall": 0.966
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [89917, 90500, 83583, 80459, 86209, 104875, 94667, 85292, 66458, 85959],
+            "median_ns": 86084.0,
+            "min_ns": 66458,
+            "max_ns": 104875,
+            "profile_cpu_per_wall": 0.978
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [97375, 93292, 205250, 94542, 94667, 107750, 102376, 167500, 122500, 89042],
+            "median_ns": 99875.5,
+            "min_ns": 89042,
+            "max_ns": 205250,
+            "profile_cpu_per_wall": 0.982
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [86916, 301501, 72709, 71375, 74042, 71000, 73500, 75458, 71042, 71625],
+            "median_ns": 73104.5,
+            "min_ns": 71000,
+            "max_ns": 301501,
+            "profile_cpu_per_wall": 0.923
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [91625, 97417, 112791, 89709, 111584, 87708, 92376, 97167, 91167, 97792],
+            "median_ns": 94771.5,
+            "min_ns": 87708,
+            "max_ns": 112791,
+            "profile_cpu_per_wall": 0.984
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      3.27294921875,
+      2.3759765625,
+      1.716796875
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      3.27294921875,
+      2.3759765625,
+      1.716796875
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 8192,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["map"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "map",
+        "count": 8192,
+        "digest": "50375625180381",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [2833, 2500, 2500, 2875, 2667, 2375, 3375, 3916, 2417, 2625],
+            "median_ns": 2646.0,
+            "min_ns": 2375,
+            "max_ns": 3916,
+            "profile_cpu_per_wall": 0.868
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [56209, 53958, 58083, 63625, 71042, 60375, 86126, 170626, 51792, 67333],
+            "median_ns": 62000.0,
+            "min_ns": 51792,
+            "max_ns": 170626,
+            "profile_cpu_per_wall": 1.016
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [11875, 13042, 13542, 12958, 13000, 13000, 13833, 11667, 12959, 13416],
+            "median_ns": 13000.0,
+            "min_ns": 11667,
+            "max_ns": 13833,
+            "profile_cpu_per_wall": 0.962
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [54500, 56459, 48042, 55041, 47334, 49333, 64584, 47083, 54625, 51666],
+            "median_ns": 53083.0,
+            "min_ns": 47083,
+            "max_ns": 64584,
+            "profile_cpu_per_wall": 0.967
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [23000, 16209, 20541, 16625, 20167, 15125, 21250, 14916, 14417, 15084],
+            "median_ns": 16417.0,
+            "min_ns": 14417,
+            "max_ns": 23000,
+            "profile_cpu_per_wall": 0.973
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [51625, 68292, 50084, 44791, 88042, 47542, 153792, 50125, 182167, 49000],
+            "median_ns": 50875.0,
+            "min_ns": 44791,
+            "max_ns": 182167,
+            "profile_cpu_per_wall": 0.895
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [52125, 57625, 77542, 25500, 86167, 52000, 23084, 55251, 51167, 55417],
+            "median_ns": 53688.0,
+            "min_ns": 23084,
+            "max_ns": 86167,
+            "profile_cpu_per_wall": 0.977
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      3.0908203125,
+      2.35302734375,
+      1.712890625
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      3.0908203125,
+      2.35302734375,
+      1.712890625
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 8192,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["map_into"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "map_into",
+        "count": 8192,
+        "digest": "50375625180381",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [3125, 3125, 2709, 3750, 2542, 2583, 2584, 2917, 3166, 3667],
+            "median_ns": 3021.0,
+            "min_ns": 2542,
+            "max_ns": 3750,
+            "profile_cpu_per_wall": 0.881
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [58000, 61792, 61583, 59000, 63750, 58291, 58959, 90667, 61625, 101292],
+            "median_ns": 61604.0,
+            "min_ns": 58000,
+            "max_ns": 101292,
+            "profile_cpu_per_wall": 1.036
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [12333, 13708, 14209, 12291, 14042, 13792, 12500, 14333, 12125, 13709],
+            "median_ns": 13708.5,
+            "min_ns": 12125,
+            "max_ns": 14333,
+            "profile_cpu_per_wall": 0.963
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [37250, 43541, 33708, 40917, 35250, 32875, 125334, 34083, 34084, 28625],
+            "median_ns": 34667.0,
+            "min_ns": 28625,
+            "max_ns": 125334,
+            "profile_cpu_per_wall": 0.977
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [10167, 11000, 10292, 9459, 11500, 10000, 14125, 10958, 10667, 15000],
+            "median_ns": 10812.5,
+            "min_ns": 9459,
+            "max_ns": 15000,
+            "profile_cpu_per_wall": 0.972
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [50751, 35541, 95875, 40583, 35376, 36875, 32334, 33416, 88667, 33209],
+            "median_ns": 36208.0,
+            "min_ns": 32334,
+            "max_ns": 95875,
+            "profile_cpu_per_wall": 0.901
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [21000, 17083, 14709, 14541, 64167, 17292, 15125, 18667, 20708, 13708],
+            "median_ns": 17187.5,
+            "min_ns": 13708,
+            "max_ns": 64167,
+            "profile_cpu_per_wall": 0.972
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      3.00341796875,
+      2.3466796875,
+      1.71484375
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      3.00341796875,
+      2.3466796875,
+      1.71484375
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 8192,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["reduce"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "reduce",
+        "count": 1,
+        "digest": "8800444022491",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [397334, 343001, 351834, 350209, 370334, 356834, 365792, 361001, 357959, 345042],
+            "median_ns": 357396.5,
+            "min_ns": 343001,
+            "max_ns": 397334,
+            "profile_cpu_per_wall": 0.879
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [414293, 382834, 429043, 386542, 412626, 401709, 404126, 531043, 399626, 436626],
+            "median_ns": 408376.0,
+            "min_ns": 382834,
+            "max_ns": 531043,
+            "profile_cpu_per_wall": 1.004
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [332500, 353834, 402293, 340418, 366334, 365917, 331292, 381459, 396418, 352918],
+            "median_ns": 359875.5,
+            "min_ns": 331292,
+            "max_ns": 402293,
+            "profile_cpu_per_wall": 0.96
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [231084, 259500, 259417, 223542, 225667, 239334, 241543, 254042, 223876, 236917],
+            "median_ns": 238125.5,
+            "min_ns": 223542,
+            "max_ns": 259500,
+            "profile_cpu_per_wall": 1.019
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [262375, 237917, 226584, 249250, 235834, 232292, 237417, 218167, 225501, 235083],
+            "median_ns": 235458.5,
+            "min_ns": 218167,
+            "max_ns": 262375,
+            "profile_cpu_per_wall": 0.989
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [353875, 180083, 172375, 201667, 199000, 175042, 196959, 203250, 175084, 176042],
+            "median_ns": 188521.0,
+            "min_ns": 172375,
+            "max_ns": 353875,
+            "profile_cpu_per_wall": 0.944
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [207709, 170917, 191792, 181125, 160917, 484376, 173167, 169084, 180584, 148375],
+            "median_ns": 176875.5,
+            "min_ns": 148375,
+            "max_ns": 484376,
+            "profile_cpu_per_wall": 1.0
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      2.8427734375,
+      2.32421875,
+      1.7109375
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      2.8427734375,
+      2.32421875,
+      1.7109375
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 65536,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["map"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "map",
+        "count": 65536,
+        "digest": "3221218393720987",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [72791, 81417, 81834, 73750, 85000, 81625, 85209, 73666, 80291, 66459],
+            "median_ns": 80854.0,
+            "min_ns": 66459,
+            "max_ns": 85209,
+            "profile_cpu_per_wall": 0.874
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [188500, 188793, 223001, 197001, 221542, 184542, 207583, 192625, 196000, 193459],
+            "median_ns": 194729.5,
+            "min_ns": 184542,
+            "max_ns": 223001,
+            "profile_cpu_per_wall": 1.05
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [91834, 98959, 91875, 94125, 95167, 110208, 104125, 92208, 93667, 93667],
+            "median_ns": 93896.0,
+            "min_ns": 91834,
+            "max_ns": 110208,
+            "profile_cpu_per_wall": 0.963
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [124584, 108126, 111875, 112625, 107959, 107792, 113751, 108625, 114000, 113500],
+            "median_ns": 112250.0,
+            "min_ns": 107792,
+            "max_ns": 124584,
+            "profile_cpu_per_wall": 0.985
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [93084, 182126, 89541, 80750, 83875, 78334, 85417, 97001, 184583, 184667],
+            "median_ns": 91312.5,
+            "min_ns": 78334,
+            "max_ns": 184667,
+            "profile_cpu_per_wall": 0.98
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [107875, 142958, 126959, 105334, 135708, 290501, 126125, 113875, 98292, 103209],
+            "median_ns": 120000.0,
+            "min_ns": 98292,
+            "max_ns": 290501,
+            "profile_cpu_per_wall": 0.936
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [87917, 172918, 129501, 215834, 101833, 105501, 295626, 161251, 146459, 101708],
+            "median_ns": 137980.0,
+            "min_ns": 87917,
+            "max_ns": 295626,
+            "profile_cpu_per_wall": 0.981
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      2.69482421875,
+      2.3017578125,
+      1.70703125
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      2.69482421875,
+      2.3017578125,
+      1.70703125
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 65536,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["map_into"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "map_into",
+        "count": 65536,
+        "digest": "3221218393720987",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [20708, 23292, 19000, 23000, 20667, 23750, 22708, 19875, 20667, 19458],
+            "median_ns": 20687.5,
+            "min_ns": 19000,
+            "max_ns": 23750,
+            "profile_cpu_per_wall": 0.878
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [78042, 82958, 79041, 87876, 99291, 83084, 78208, 133542, 79626, 84917],
+            "median_ns": 83021.0,
+            "min_ns": 78042,
+            "max_ns": 133542,
+            "profile_cpu_per_wall": 1.034
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [110917, 96709, 114916, 101501, 94667, 107042, 115875, 103458, 108750, 112084],
+            "median_ns": 107896.0,
+            "min_ns": 94667,
+            "max_ns": 115875,
+            "profile_cpu_per_wall": 0.964
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [53625, 60709, 61417, 52250, 50375, 57916, 57417, 52333, 48416, 54791],
+            "median_ns": 54208.0,
+            "min_ns": 48416,
+            "max_ns": 61417,
+            "profile_cpu_per_wall": 0.985
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [35042, 31500, 49000, 40459, 36625, 34458, 43375, 49417, 31791, 36417],
+            "median_ns": 36521.0,
+            "min_ns": 31500,
+            "max_ns": 49417,
+            "profile_cpu_per_wall": 0.972
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [52500, 54376, 50417, 54833, 45916, 70500, 52959, 50458, 106751, 52083],
+            "median_ns": 52729.5,
+            "min_ns": 45916,
+            "max_ns": 106751,
+            "profile_cpu_per_wall": 0.922
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [33459, 42917, 33750, 33875, 32041, 37542, 32625, 47709, 32375, 29625],
+            "median_ns": 33604.5,
+            "min_ns": 29625,
+            "max_ns": 47709,
+            "profile_cpu_per_wall": 0.977
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      2.63916015625,
+      2.29638671875,
+      1.708984375
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      2.63916015625,
+      2.29638671875,
+      1.708984375
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 65536,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["reduce"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "reduce",
+        "count": 1,
+        "digest": "70382079736665",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [2822757, 3073549, 2624048, 2793757, 2523798, 2654506, 2884674, 2885674, 2551006, 2612714],
+            "median_ns": 2724131.5,
+            "min_ns": 2523798,
+            "max_ns": 3073549,
+            "profile_cpu_per_wall": 0.938
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [3061965, 2987466, 2916423, 3173216, 2696090, 2952299, 2978757, 2829715, 2893757, 2897090],
+            "median_ns": 2934361.0,
+            "min_ns": 2696090,
+            "max_ns": 3173216,
+            "profile_cpu_per_wall": 1.018
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [2987548, 2849174, 2864465, 2908090, 3041882, 3007799, 2716673, 2694965, 2876382, 2864631],
+            "median_ns": 2870506.5,
+            "min_ns": 2694965,
+            "max_ns": 3041882,
+            "profile_cpu_per_wall": 0.974
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [1450628, 1537253, 1551587, 1466670, 1414087, 1557462, 1431211, 1397878, 1573462, 1419628],
+            "median_ns": 1458649.0,
+            "min_ns": 1397878,
+            "max_ns": 1573462,
+            "profile_cpu_per_wall": 1.218
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [1569587, 1450045, 1749462, 1410587, 1381670, 1424170, 1390087, 1586628, 1556962, 1799629],
+            "median_ns": 1503503.5,
+            "min_ns": 1381670,
+            "max_ns": 1799629,
+            "profile_cpu_per_wall": 1.094
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [1039169, 1133544, 967086, 1129836, 1064085, 1149169, 1110795, 1048835, 1059002, 1152128],
+            "median_ns": 1087440.0,
+            "min_ns": 967086,
+            "max_ns": 1152128,
+            "profile_cpu_per_wall": 1.242
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [1244003, 915336, 1174961, 811586, 816377, 824586, 789210, 1044878, 814668, 855210],
+            "median_ns": 839898.0,
+            "min_ns": 789210,
+            "max_ns": 1244003,
+            "profile_cpu_per_wall": 1.148
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      2.5078125,
+      2.2744140625,
+      1.705078125
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      2.5078125,
+      2.2744140625,
+      1.705078125
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 262144,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["map"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "map",
+        "count": 262144,
+        "digest": "51537294483274009",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [389084, 304876, 413751, 330459, 284709, 302626, 298334, 281501, 385542, 297209],
+            "median_ns": 303751.0,
+            "min_ns": 281501,
+            "max_ns": 413751,
+            "profile_cpu_per_wall": 0.889
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [514084, 537001, 513376, 567959, 534043, 490418, 513584, 539335, 543627, 508210],
+            "median_ns": 524063.5,
+            "min_ns": 490418,
+            "max_ns": 567959,
+            "profile_cpu_per_wall": 1.016
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [398376, 467001, 487210, 443043, 428084, 436376, 393584, 386293, 367876, 449043],
+            "median_ns": 432230.0,
+            "min_ns": 367876,
+            "max_ns": 487210,
+            "profile_cpu_per_wall": 0.966
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [316584, 316751, 282292, 436918, 749043, 371876, 294667, 322876, 349792, 295334],
+            "median_ns": 319813.5,
+            "min_ns": 282292,
+            "max_ns": 749043,
+            "profile_cpu_per_wall": 0.98
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [247584, 238584, 417417, 295292, 263292, 340876, 249792, 327459, 249000, 243084],
+            "median_ns": 256542.0,
+            "min_ns": 238584,
+            "max_ns": 417417,
+            "profile_cpu_per_wall": 0.993
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [197708, 222334, 190250, 211333, 207417, 194459, 205625, 194959, 290292, 265709],
+            "median_ns": 206521.0,
+            "min_ns": 190250,
+            "max_ns": 290292,
+            "profile_cpu_per_wall": 0.973
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [248751, 251542, 227667, 256668, 321167, 368001, 200626, 201126, 209833, 249042],
+            "median_ns": 248896.5,
+            "min_ns": 200626,
+            "max_ns": 368001,
+            "profile_cpu_per_wall": 0.997
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      2.38671875,
+      2.2529296875,
+      1.701171875
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      2.275390625,
+      2.23193359375,
+      1.697265625
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 262144,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["map_into"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "map_into",
+        "count": 262144,
+        "digest": "51537294483274009",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [69833, 69167, 94750, 77750, 71292, 81750, 80084, 76042, 69458, 68084],
+            "median_ns": 73667.0,
+            "min_ns": 68084,
+            "max_ns": 94750,
+            "profile_cpu_per_wall": 0.872
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [149333, 141667, 131584, 143167, 140959, 156584, 136125, 148333, 146251, 188292],
+            "median_ns": 144709.0,
+            "min_ns": 131584,
+            "max_ns": 188292,
+            "profile_cpu_per_wall": 1.048
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [380959, 402668, 442667, 403668, 417793, 417918, 451418, 410085, 419251, 428460],
+            "median_ns": 417855.5,
+            "min_ns": 380959,
+            "max_ns": 451418,
+            "profile_cpu_per_wall": 0.964
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [87501, 76917, 80084, 79626, 138876, 81334, 82916, 83875, 85583, 89208],
+            "median_ns": 83395.5,
+            "min_ns": 76917,
+            "max_ns": 138876,
+            "profile_cpu_per_wall": 1.03
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [95291, 128584, 129709, 99334, 91750, 99875, 97208, 94709, 105500, 91584],
+            "median_ns": 98271.0,
+            "min_ns": 91584,
+            "max_ns": 129709,
+            "profile_cpu_per_wall": 0.986
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [73750, 73916, 70875, 70292, 69958, 65542, 76292, 66791, 71834, 71750],
+            "median_ns": 71312.5,
+            "min_ns": 65542,
+            "max_ns": 76292,
+            "profile_cpu_per_wall": 0.958
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [123084, 59458, 79708, 99167, 67375, 95500, 74083, 82958, 86291, 72334],
+            "median_ns": 81333.0,
+            "min_ns": 59458,
+            "max_ns": 123084,
+            "profile_cpu_per_wall": 0.987
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      2.275390625,
+      2.23193359375,
+      1.697265625
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      2.0927734375,
+      2.19482421875,
+      1.68798828125
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 262144,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["reduce"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "reduce",
+        "count": 1,
+        "digest": "281488436068601",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [10497024, 10785817, 10622275, 11162735, 10693192, 11060026, 11115068, 10784067, 10818192, 10555567],
+            "median_ns": 10784942.0,
+            "min_ns": 10497024,
+            "max_ns": 11162735,
+            "profile_cpu_per_wall": 0.977
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [11185151, 11101109, 11116443, 11309402, 11622194, 11275694, 11701986, 10998692, 11423402, 11631069],
+            "median_ns": 11292548.0,
+            "min_ns": 10998692,
+            "max_ns": 11701986,
+            "profile_cpu_per_wall": 1.011
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [11363652, 11469152, 11623778, 11309610, 11408194, 11295318, 11672528, 11742069, 11055026, 11373027],
+            "median_ns": 11390610.5,
+            "min_ns": 11055026,
+            "max_ns": 11742069,
+            "profile_cpu_per_wall": 0.983
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [5957847, 5782847, 6011639, 5616305, 6452473, 5996514, 6063848, 6014598, 5700097, 5952014],
+            "median_ns": 5977180.5,
+            "min_ns": 5616305,
+            "max_ns": 6452473,
+            "profile_cpu_per_wall": 1.569
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [5765680, 5505596, 5397304, 5756888, 5841222, 5867889, 5676722, 5783722, 5771139, 5740014],
+            "median_ns": 5761284.0,
+            "min_ns": 5397304,
+            "max_ns": 5867889,
+            "profile_cpu_per_wall": 1.324
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [4129010, 3108716, 4213343, 2959007, 4487635, 4295426, 4089968, 4369052, 4134593, 4142301],
+            "median_ns": 4138447.0,
+            "min_ns": 2959007,
+            "max_ns": 4487635,
+            "profile_cpu_per_wall": 1.897
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [4153051, 3108299, 3053591, 3852176, 3109757, 3256007, 2944257, 3007882, 3009632, 3013382],
+            "median_ns": 3080945.0,
+            "min_ns": 2944257,
+            "max_ns": 4153051,
+            "profile_cpu_per_wall": 1.514
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      2.0048828125,
+      2.1748046875,
+      1.68408203125
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      2.0048828125,
+      2.1748046875,
+      1.68408203125
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 1000000,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["map"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "map",
+        "count": 1000000,
+        "digest": "749999958991567408",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [1681213, 1409337, 1330129, 1327837, 1282836, 1643045, 1418461, 1233628, 1155753, 1343503],
+            "median_ns": 1336816.0,
+            "min_ns": 1155753,
+            "max_ns": 1681213,
+            "profile_cpu_per_wall": 0.904
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [1927879, 1742254, 1723171, 1625171, 1538420, 1864380, 1752796, 1749504, 1683462, 1649545],
+            "median_ns": 1732712.5,
+            "min_ns": 1538420,
+            "max_ns": 1927879,
+            "profile_cpu_per_wall": 1.028
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [1523295, 1473087, 1473920, 1550671, 1583421, 1594421, 1573962, 1558837, 1499295, 1655046],
+            "median_ns": 1554754.0,
+            "min_ns": 1473087,
+            "max_ns": 1655046,
+            "profile_cpu_per_wall": 0.97
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [896711, 1029086, 995335, 1006544, 840877, 951919, 1206045, 907836, 1003419, 924086],
+            "median_ns": 973627.0,
+            "min_ns": 840877,
+            "max_ns": 1206045,
+            "profile_cpu_per_wall": 1.08
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [767710, 890543, 812085, 847960, 869419, 799794, 803086, 846419, 792919, 883585],
+            "median_ns": 829252.0,
+            "min_ns": 767710,
+            "max_ns": 890543,
+            "profile_cpu_per_wall": 1.02
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [555960, 875836, 680460, 517251, 905211, 518043, 751252, 555710, 566543, 541085],
+            "median_ns": 561251.5,
+            "min_ns": 517251,
+            "max_ns": 905211,
+            "profile_cpu_per_wall": 1.121
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [1231628, 727585, 790752, 771001, 1458045, 744460, 819794, 838711, 940460, 734586],
+            "median_ns": 805273.0,
+            "min_ns": 727585,
+            "max_ns": 1458045,
+            "profile_cpu_per_wall": 1.055
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      1.92431640625,
+      2.1552734375,
+      1.68017578125
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      1.92431640625,
+      2.1552734375,
+      1.68017578125
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 1000000,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["map_into"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "map_into",
+        "count": 1000000,
+        "digest": "749999958991567408",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [308000, 306293, 288917, 308001, 285126, 304250, 281626, 278917, 283876, 282876],
+            "median_ns": 287021.5,
+            "min_ns": 278917,
+            "max_ns": 308001,
+            "profile_cpu_per_wall": 0.917
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [317084, 499418, 298625, 328751, 339167, 317335, 341459, 313667, 312293, 289375],
+            "median_ns": 317209.5,
+            "min_ns": 289375,
+            "max_ns": 499418,
+            "profile_cpu_per_wall": 1.039
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [1635504, 1545045, 1625420, 1668587, 1740171, 1686129, 1678712, 1674629, 1688295, 1605795],
+            "median_ns": 1671608.0,
+            "min_ns": 1545045,
+            "max_ns": 1740171,
+            "profile_cpu_per_wall": 0.972
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [208834, 192458, 266918, 218751, 196709, 187459, 200084, 183333, 209292, 189292],
+            "median_ns": 198396.5,
+            "min_ns": 183333,
+            "max_ns": 266918,
+            "profile_cpu_per_wall": 1.068
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [355543, 336584, 335459, 323543, 324668, 356251, 328334, 329334, 321376, 347709],
+            "median_ns": 332396.5,
+            "min_ns": 321376,
+            "max_ns": 356251,
+            "profile_cpu_per_wall": 1.006
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [204084, 192376, 155251, 155417, 166000, 171084, 170084, 166209, 162125, 153292],
+            "median_ns": 166104.5,
+            "min_ns": 153292,
+            "max_ns": 204084,
+            "profile_cpu_per_wall": 1.051
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [257501, 229126, 181584, 259584, 242584, 195126, 180501, 243501, 236209, 196167],
+            "median_ns": 232667.5,
+            "min_ns": 180501,
+            "max_ns": 259584,
+            "profile_cpu_per_wall": 1.026
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      1.85009765625,
+      2.1357421875,
+      1.67626953125
+    ],
+    "validated": 182
+  },
+  {
+    "revision": "a3599cab883a513a8bb01f03a2410d52acc1e649",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [
+      1.85009765625,
+      2.1357421875,
+      1.67626953125
+    ],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "4f15b2e078a4ef231f55bc754f26a5a43556c8450658a44780fbe7fef3eb0905",
+      "rust": "e197b5647f67500d7e9313fd72a2267ac1a04347ae9a5f0583aa44f205966a08"
+    },
+    "size": 1000000,
+    "input": "regular",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["reduce"],
+    "smoke": false,
+    "results": [
+      {
+        "case": "reduce",
+        "count": 1,
+        "digest": "1073726618052343",
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [39267092, 39710385, 41186847, 42591059, 40793888, 42040807, 43007769, 40278137, 40399137, 41056347],
+            "median_ns": 40925117.5,
+            "min_ns": 39267092,
+            "max_ns": 43007769,
+            "profile_cpu_per_wall": 0.991
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [40630012, 42028891, 41619765, 45069398, 41168139, 42759476, 43283185, 41572765, 40566596, 44607647],
+            "median_ns": 41824328.0,
+            "min_ns": 40566596,
+            "max_ns": 45069398,
+            "profile_cpu_per_wall": 1.004
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [41312680, 41651140, 43948104, 44760939, 42666976, 43971020, 42973810, 42611684, 41737140, 44365230],
+            "median_ns": 42820393.0,
+            "min_ns": 41312680,
+            "max_ns": 44760939,
+            "profile_cpu_per_wall": 0.993
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [20662507, 20652007, 21755593, 21050466, 21317258, 21474426, 21753635, 21695259, 20724466, 21640135],
+            "median_ns": 21395842.0,
+            "min_ns": 20652007,
+            "max_ns": 21755593,
+            "profile_cpu_per_wall": 1.839
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [20248548, 20311673, 21375592, 20468340, 21787218, 21233717, 21050466, 21263800, 20294631, 21581759],
+            "median_ns": 21142091.5,
+            "min_ns": 20248548,
+            "max_ns": 21787218,
+            "profile_cpu_per_wall": 1.615
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [12044279, 11518485, 10884192, 11656069, 11478110, 11300069, 11635027, 11126568, 11777111, 10756067],
+            "median_ns": 11498297.5,
+            "min_ns": 10756067,
+            "max_ns": 12044279,
+            "profile_cpu_per_wall": 2.945
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [15070203, 15174036, 11253360, 15526328, 11049735, 11251319, 11232235, 11235943, 11330485, 10374983],
+            "median_ns": 11252339.5,
+            "min_ns": 10374983,
+            "max_ns": 15526328,
+            "profile_cpu_per_wall": 2.146
+          }
+        ]
+      }
+    ],
+    "load_after": [
+      1.79296875,
+      2.1142578125,
+      1.67431640625
+    ],
+    "validated": 182
+  }
+]

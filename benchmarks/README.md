@@ -1,5 +1,7 @@
 # Rattle Parallel and Rust Rayon benchmarks
 
+[How input size and buffer reuse affect timing](sizes.md) · [Benchmark protocol](protocol.md)
+
 Rattle had lower four-worker medians for filtering, stable sorting and
 the combined pipeline on both inputs. Rayon had lower medians for map
 and compute-and-sum. The map ranges overlapped on both inputs. For
