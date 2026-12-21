@@ -108,7 +108,8 @@ def compare(case, args, data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--size", type=int, default=1_000_000)
+    parser.add_argument("--size", type=int, nargs="+", default=[1_000_000],
+                        help="one or more input lengths, measured in order")
     parser.add_argument("--input", choices=["regular", "random"], default="regular")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--rounds", type=int, default=10)
@@ -117,8 +118,8 @@ def main():
     parser.add_argument("--smoke", action="store_true", help="parity check on 8,193 rows")
     args = parser.parse_args()
     if args.smoke:
-        args.size, args.rounds = 8193, 1
-    if not 1 <= args.size <= 10_000_000 or not 0 <= args.seed <= 1_000_000:
+        args.size, args.rounds = [8193], 1
+    if not all(1 <= n <= 10_000_000 for n in args.size) or not 0 <= args.seed <= 1_000_000:
         parser.error("use 1..10000000 items and a seed in 0..1000000")
     if not args.smoke and args.rounds < 5:
         parser.error("use at least five rounds or --smoke")
@@ -128,6 +129,20 @@ def main():
     ):
         parser.error(f"select distinct thread counts in 1..{len(cpus)}")
     os.sched_setaffinity(0, cpus[-max(args.threads):])
+    reports = []
+    for size in args.size:
+        options = argparse.Namespace(**vars(args))
+        options.size = size
+        if not args.smoke:
+            print(f"Input size {size}", file=sys.stderr)
+        reports.append(measure(options))
+    if args.smoke:
+        print(f"{reports[0]['validated']} outputs matched the Python reference")
+    else:
+        print(json.dumps(reports[0] if len(reports) == 1 else reports, indent=2))
+
+
+def measure(args):
     lock = tomllib.loads(Path("benchmarks/rayon/Cargo.lock").read_text())
     quota = Path("/sys/fs/cgroup/cpu.max")
     report = {
@@ -158,10 +173,7 @@ def main():
     report["validated"] = len(args.cases) * (1 + 2 * len(args.threads)) * (
         2 * args.rounds + (0 if args.smoke else 6)
     )
-    if args.smoke:
-        print(f"{report['validated']} outputs matched the Python reference")
-    else:
-        print(json.dumps(report, indent=2))
+    return report
 
 
 if __name__ == "__main__":

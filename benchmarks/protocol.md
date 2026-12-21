@@ -6,6 +6,9 @@ prints progress to stderr. Both builds target Linux x86-64-v3. The Docker
 images are pinned by digest and Cargo uses the checked-in lockfile.
 
 - `--size N` chooses 1 to 10,000,000 inputs. The default is 1,000,000.
+  Pass multiple lengths, such as `--size 1024 8192 65536`, to reuse the
+  binaries for a series. One size prints a JSON object. Multiple sizes
+  print a JSON array in the requested order.
 - `--threads 1 2 4` selects worker counts. Docker must expose at least the
   highest count. All processes share the same CPU affinity mask and run in turn.
   The mask uses the last N allowed CPUs, where N is the largest worker count.
