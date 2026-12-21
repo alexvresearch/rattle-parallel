@@ -1,0 +1,64 @@
+#![dialect(Rust)]
+use parallel::Pool;
+use std::time::Instant;
+
+fn compute(mut x: u64) -> u64 {
+    for _ in 0..32 {
+        x = x * 48_271 % 2_147_483_647;
+    }
+    x
+}
+
+fn digest(values: &[u64]) -> u64 {
+    let mut sum = 0u64;
+    for (i, x) in values.iter().enumerate() {
+        sum = sum.wrapping_add((i as u64 + 1) * x);
+    }
+    sum
+}
+
+fn sample(pool: &Pool, data: &[u64], case: &str, warmup: bool) {
+    // Prepare a fresh mutable input outside the timer, as in the Rayon worker.
+    let mut copy = if case == "sort" { data.to_vec() } else { Vec::new() };
+    let start = Instant::now();
+    if case == "reduce" {
+        let total = pool.map_reduce(data, || 0u64, |x| compute(*x), |a, b| a + b);
+        let ns = start.elapsed().as_nanos();
+        println!("{} 1 {}", if warmup { 0 } else { ns }, total);
+        return;
+    }
+    let rows = match case {
+        "map" => pool.map(data, |x| 3 * x + 7),
+        "filter" | "pipeline" => {
+            let mut kept = pool.filter_map(data, |x| {
+                if *x < 500_000 { Some(3 * x + 7) } else { None }
+            });
+            if case == "pipeline" {
+                pool.sort(&mut kept);
+            }
+            kept
+        }
+        "sort" => {
+            pool.sort_by_key(&mut copy, |x| x % 4096);
+            copy
+        }
+        _ => panic!("unknown case"),
+    };
+    let ns = start.elapsed().as_nanos();
+    println!("{} {} {}", if warmup { 0 } else { ns }, rows.len(), digest(&rows));
+}
+
+fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    assert_eq!(args.len(), 6);
+    let pool = Pool::new(args[1].parse().unwrap());
+    let size = args[2].parse::<usize>().unwrap();
+    let rounds = args[3].parse::<usize>().unwrap();
+    let seed = args[5].parse::<u64>().unwrap();
+    let data: Vec<u64> = (0..size)
+        .map(|i| (i as u64 + seed) * 2_654_435_761 % 1_000_003)
+        .collect();
+    for i in 0..=rounds {
+        sample(&pool, &data, &args[4], i == 0);
+    }
+}
