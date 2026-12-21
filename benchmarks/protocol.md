@@ -45,9 +45,10 @@ The second distribution tests an irregular sequence with repeated keys.
 | `sort` | Stably sort by `x % 4096`. The fresh input copy precedes the timer. |
 | `pipeline` | Filter and project as above, then stably sort the projected values in ascending order. |
 
-The harness checks every warmup and sample against an independent Python
-reference. It checks output length and the sum of each value times its
-one-based position, modulo 2^64. A reduction counts as one output.
+An independent Python reference checks each sample, including warmups
+and profiling runs. It compares the output length and the sum of each
+value times its one-based position, modulo 2^64. A reduction counts as one
+output.
 Python uses modular exponentiation to compute the reference reduction.
 These checks can catch order changes, including many stability errors.
 They do not establish element-by-element equality.
@@ -87,7 +88,8 @@ scheduling, so these counts describe the instrumented searches.
 
 A round visits serial Rust and each Rayon and Rattle worker count. The
 order reverses each round. Each visit launches a fresh process, initializes
-its worker pool and input, runs one warmup, then times one complete operation.
+its worker pool and input, runs a warmup sample, then times one sample.
+An early search sample includes 64 calls. Each other sample includes one.
 The timer includes dispatch and collection. It excludes startup, warmup,
 input generation, output validation and printing. The `map_into` destination
 is initialized once before warmup. The ordinary `map` includes creating
@@ -96,12 +98,12 @@ its result vector. Both cases include worker dispatch and all writes.
 The worker protocol is `PROGRAM THREADS LENGTH ROUNDS CASE SEED INPUT [visits]`. Rust
 accepts zero threads to select sequential iterators. In timing mode each worker prints
 `elapsed_ns count digest`, first with zero elapsed time for warmup, then
-one line per measured operation. A missing line, nonpositive sample time,
+one line per timed sample. A missing line, nonpositive sample time,
 failure status or reference mismatch aborts the run.
 
 The report contains raw nanoseconds, medians, ranges and a separate process
 profile for each configuration. The profile divides child CPU time by wall
-time for one warmup and five additional operations, including initialization
+time for one warmup and five additional samples, including initialization
 and validation. It estimates CPU use across that process. Its timings stay
 out of the benchmark samples. A guest running under instruction translation
 can affect each implementation differently.
