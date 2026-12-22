@@ -43,8 +43,8 @@ impl Pool {
         Ok(self.map_indexed(left, |i, x| f(x, &right[i])))
     }
 
-    // Ranks count from the chosen end of the input. Workers preserve rank order
-    // inside a partition, and map_blocks returns partitions in that same order.
+    // Keep the two scans out of line so the compiler can optimize each loop
+    // independently of the caller and of the other traversal.
     pub(crate) fn search<'a, T: Sync, U, F>(
         &self, input: &'a [T], order: Search, probe: F,
     ) -> Option<U>
@@ -52,18 +52,42 @@ impl Pool {
         U: Send,
         F: Fn(usize, &'a T) -> Option<U> + Sync,
     {
-        let len = input.len();
-        if self.serial(len) {
-            // Reverse the enumerated slice so each item keeps its original index.
-            let mut items = input.iter().enumerate();
-            let visit = |(i, x)| probe(i, x);
-            return if order == Search::Last {
-                items.rev().find_map(visit)
-            } else {
-                items.find_map(visit)
-            };
+        if self.serial(input.len()) {
+            Self::search_serial(input, order, probe)
+        } else {
+            self.search_blocks(input, order, probe)
         }
+    }
 
+    #[inline(never)]
+    fn search_serial<'a, T: Sync, U, F>(
+        input: &'a [T], order: Search, probe: F,
+    ) -> Option<U>
+    where
+        U: Send,
+        F: Fn(usize, &'a T) -> Option<U> + Sync,
+    {
+        // Reverse the enumerated slice so each item keeps its original index.
+        let mut items = input.iter().enumerate();
+        let visit = |(i, x)| probe(i, x);
+        if order == Search::Last {
+            items.rev().find_map(visit)
+        } else {
+            items.find_map(visit)
+        }
+    }
+
+    // Ranks count from the chosen end of the input. Workers preserve rank order
+    // inside a partition, and map_blocks returns partitions in that same order.
+    #[inline(never)]
+    fn search_blocks<'a, T: Sync, U, F>(
+        &self, input: &'a [T], order: Search, probe: F,
+    ) -> Option<U>
+    where
+        U: Send,
+        F: Fn(usize, &'a T) -> Option<U> + Sync,
+    {
+        let len = input.len();
         let cutoff = AtomicUsize::new(len);
         let hits = self.map_blocks(len, |start, end| {
             let mut block = start;
