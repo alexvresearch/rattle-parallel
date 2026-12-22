@@ -36,7 +36,8 @@ cd rattle-parallel
 ```
 
 Omit `--branch v0.2.0` to try `main`. The example runs with `--unproved`.
-The library is written in plain Rattle. Run `./run prove` to check its
+The library is written in plain Rattle. You can import it from plain
+Rattle and from files that use the Rust dialect. Run `./run prove` to check its
 [AnTT contracts](CONTRIBUTING.md#proof-coverage), which cover the results
 of maps, filters, searches, scans, reductions and stable sorting.
 
@@ -92,21 +93,20 @@ are medians in **milliseconds** over ten rounds. Lower is faster.
 
 | Workload | Serial Rust | Rayon (4 workers) | Rattle (4 workers) |
 | --- | ---: | ---: | ---: |
-| Map | 1.327 | 0.555 | 0.736 |
-| Map into a buffer | 0.286 | 0.178 | 0.238 |
-| Filter and map | 3.231 | 2.305 | 1.029 |
-| Filter and map into a buffer | 2.749 | 1.558 | 1.104 |
-| Compute and sum | 41.176 | 11.181 | 12.539 |
-| Stable sort by key | 9.038 | 16.512 | 5.956 |
-| Filter, map and sort | 11.249 | 8.839 | 4.641 |
+| Map | 1.161 | 0.549 | 0.725 |
+| Map into a buffer | 0.270 | 0.215 | 0.160 |
+| Filter and map | 2.838 | 2.070 | 0.982 |
+| Filter and map into a buffer | 2.475 | 1.464 | 0.979 |
+| Compute and sum | 38.851 | 11.437 | 11.051 |
+| Stable sort by key | 8.362 | 16.289 | 6.243 |
+| Filter, map and sort | 9.952 | 8.580 | 4.645 |
 
-The filter, map and sort pipeline took **4.641 ms** in Rattle and
-**8.839 ms** in Rayon. Rattle also had lower medians for both filters
-and stable sorting. Rayon had lower medians for both maps and for
-compute and sum.
+The filter, map and sort pipeline took **4.645 ms** in Rattle and
+**8.580 ms** in Rayon. Rattle also had lower medians for both filters
+and stable sorting. Rayon had the lower median for the plain map. The
+ranges overlapped for the map into a buffer and for compute and sum.
 
-The collection and reverse search benchmarks used
-[Rattle Parallel at 1a5846e](https://github.com/alexvresearch/rattle-parallel/tree/1a5846e7da2bd1399fe7a1394e394d43a33a997c),
+These runs used [version 0.2.0](https://github.com/alexvresearch/rattle-parallel/tree/805abfff16b3b63f0b2fc34092eca5eedbef1677),
 Rust 1.100.1 and Rayon 1.12.0 in Linux x86-64 Docker under Rosetta on an
 Apple M4 Pro. Translation can affect each implementation differently.
 The timers exclude pool setup and input generation.
@@ -116,25 +116,22 @@ The timers exclude pool setup and input generation.
 
 ### Searching from the end
 
-When a value is absent, `position_last` checks the entire slice. The
-[updated search](benches/traversal.md) walks each block backward.
-The table compares it with [the previous version](https://github.com/alexvresearch/rattle-parallel/tree/1f0f36ff6a7c851273d90dc133fca589513c9065)
-on the same million values. Times are medians in **microseconds** over
+When a value is absent, `position_last` checks the entire slice. The table
+uses the same million values. Times are medians in **microseconds** over
 20 rounds.
 
-| Workers | Rattle before | Rattle now | Rayon |
-| --- | ---: | ---: | ---: |
-| 1 | 206.167 | 202.896 | 557.753 |
-| 2 | 372.751 | 273.668 | 333.897 |
-| 4 | 312.335 | 267.188 | 269.147 |
+| Workers | Rattle | Rayon |
+| --- | ---: | ---: |
+| 1 | 311.000 | 505.937 |
+| 2 | 193.979 | 294.729 |
+| 4 | 165.750 | 236.354 |
 
-Rattle took less time than Rayon in 18 of 20 rounds with two workers.
-With four, the medians were within 1% and the timing ranges overlapped.
-For this equality check, one Rattle worker had the lowest median.
+With one worker this search was faster [before 0.2.0](benches/blocks.md),
+at a median of 203 µs. With two and four workers it is now faster than it was.
 
 </details>
 
-[Samples and ranges](benches/blocks.md) · [Run the benchmarks](benches/blocks.md#reproduce) · [More workloads](benches/README.md)
+[Samples and ranges](benches/0.2.0/README.md) · [Run the benchmarks](benches/0.2.0/README.md#reproduce) · [More workloads](benches/README.md)
 
 ## Documentation
 

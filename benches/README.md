@@ -1,6 +1,6 @@
 # Rattle Parallel and Rust Rayon benchmarks
 
-[Collection and search timings](blocks.md) · [Search loop experiments](traversal.md) · [Serial search fix](serial.md)
+**[Version 0.2.0](0.2.0/README.md)** · [Collection and search timings](blocks.md) · [Search loop experiments](traversal.md) · [Serial search fix](serial.md)
 
 [Search latency and filtered vector reuse](search.md) ·
 [Input size and fixed buffers](sizes.md) · [Benchmark protocol](protocol.md)
