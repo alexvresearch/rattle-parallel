@@ -50,6 +50,32 @@ fn serial_reverse_order(pool: &Pool) {
     assert_eq!(visits.load(Ordering::Relaxed), items.len() - 128);
 }
 
+fn parallel_reverse_blocks() {
+    for workers in [2usize, 4] {
+        let pool = Pool::with_min_len(workers, 1);
+        let parts = pool.partitions(4096);
+        // Uneven partitions that end just before or after a 64-item block.
+        for len in [parts * 64 - 1, parts * 64 + 1, parts * 128 + 7] {
+            let items: Vec<_> = (0..len).collect();
+            let visits: Vec<_> = items.iter().map(|_| AtomicUsize::new(0)).collect();
+            assert_eq!(pool.position_last(&items, |&i| {
+                visits[i].fetch_add(1, Ordering::Relaxed);
+                false
+            }), None);
+            assert!(visits.iter().all(|n| n.load(Ordering::Relaxed) == 1));
+
+            for rank in [0usize, 63, 64, 65, 127, 128, len - 1] {
+                let target = len - 1 - rank;
+                assert_eq!(pool.position_last(&items, |&i| i == 0 || i == target), Some(target));
+                let hit = pool.par_iter(&items)
+                    .filter(|&&i| i <= target)
+                    .find_last(|&&i| i == 0 || i >= target);
+                assert_eq!(hit, Some(&items[target]));
+            }
+        }
+    }
+}
+
 fn ordered_matches() {
     let values: Vec<usize> = (0..8209).collect();
     for workers in [1usize, 2, 3, 5] {
@@ -123,6 +149,7 @@ fn main() {
     single_worker_stops();
     serial_reverse_order(&Pool::new(1));
     serial_reverse_order(&Pool::with_min_len(4, 1024));
+    parallel_reverse_blocks();
     ordered_matches();
     fused_search();
     nested_search();
