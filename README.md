@@ -24,9 +24,10 @@ finish out of order.
 
 ## Installation
 
-[Add the library to a Bazel project](docs/install.md#import-the-bazel-library)
-or try it with Docker. The pinned Linux x86-64 toolchain requires AVX2.
-It runs under translation on Apple silicon. The community macOS port is untested.
+[Add the library to a Rattle project](docs/install.md#import-the-bazel-library)
+with Bazel or try the example with Docker. The pinned Linux x86-64
+toolchain requires AVX2. It runs under translation on Apple silicon.
+The community macOS port is untested.
 
 ```sh
 git clone --branch v0.1.0 https://github.com/alexvresearch/rattle-parallel.git
@@ -106,7 +107,8 @@ The filter, map and sort pipeline took **4.641 ms** in Rattle and
 and stable sorting. Rayon had lower medians for both maps and for
 compute and sum.
 
-Both comparisons used [Rattle Parallel at 1a5846e](https://github.com/alexvresearch/rattle-parallel/tree/1a5846e7da2bd1399fe7a1394e394d43a33a997c),
+The collection and reverse search benchmarks used
+[Rattle Parallel at 1a5846e](https://github.com/alexvresearch/rattle-parallel/tree/1a5846e7da2bd1399fe7a1394e394d43a33a997c),
 Rust 1.100.1 and Rayon 1.12.0 in Linux x86-64 Docker under Rosetta on an
 Apple M4 Pro. Translation can affect each implementation differently.
 The timers exclude pool setup and input generation.
