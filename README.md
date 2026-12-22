@@ -119,7 +119,7 @@ The timers exclude pool setup and input generation.
 ### Searching from the end
 
 When a value is absent, `position_last` checks the entire slice. The
-[updated search](benchmarks/traversal.md) walks each block backward.
+[updated search](benches/traversal.md) walks each block backward.
 The table compares it with [the previous version](https://github.com/alexvresearch/rattle-parallel/tree/1f0f36ff6a7c851273d90dc133fca589513c9065)
 on the same million values. Times are medians in **microseconds** over
 20 rounds.
@@ -136,14 +136,14 @@ For this equality check, one Rattle worker had the lowest median.
 
 </details>
 
-[Samples and ranges](benchmarks/blocks.md) · [Run the benchmarks](benchmarks/blocks.md#reproduce) · [More workloads](benchmarks/README.md)
+[Samples and ranges](benches/blocks.md) · [Run the benchmarks](benches/blocks.md#reproduce) · [More workloads](benches/README.md)
 
 ## Documentation
 
 Learn [how to pass data](docs/README.md#choose-how-to-pass-data),
 [combine iterators](API.md#iterators) or
 [group reductions](docs/README.md#choose-the-grouping-for-a-reduction).
-The [machine learning example](https://github.com/alexvresearch/rattle-machine-learning/blob/main/integrations/train.rt)
+The [machine learning example](https://github.com/alexvresearch/rattle-machine-learning/blob/main/examples/integrations/train.rt)
 uses `Pool::map_range` to train the trees in a random forest in parallel.
 
 [Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Project history](docs/history.md)

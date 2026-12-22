@@ -2,4 +2,4 @@
 .codegraph/
 bazel-*
 MODULE.bazel.lock
-/benchmarks/rayon/target/
+/benches/rayon/target/

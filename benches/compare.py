@@ -209,7 +209,7 @@ def main():
 
 
 def measure(args):
-    lock = tomllib.loads(Path("benchmarks/rayon/Cargo.lock").read_text())
+    lock = tomllib.loads(Path("benches/rayon/Cargo.lock").read_text())
     quota = Path("/sys/fs/cgroup/cpu.max")
     programs = [("rattle", RATTLE), ("rust", RUST), ("search", SEARCH)]
     if args.baseline:

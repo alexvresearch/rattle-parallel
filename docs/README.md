@@ -1,7 +1,7 @@
 # Guide to parallel operations
 
 [Installation](install.md) · [API reference](../API.md) ·
-[Examples](../examples) · [Benchmarks](../benchmarks/README.md)
+[Examples](../examples) · [Benchmarks](../benches/README.md)
 
 Create a `Pool` once and pass it by reference to the functions that need it.
 Each operation returns after its work finishes. Use the table to choose
@@ -55,7 +55,7 @@ the old contents. Reserve the expected output size once if you know it.
 The destination can keep its allocation while the workers still need
 temporary space. On the parallel path, workers accumulate matches in
 private vectors and the caller gathers them in order. In a
-[one-million-row benchmark](../benchmarks/search.md#reusing-a-filtered-vector)
+[one-million-row benchmark](../benches/search.md#reusing-a-filtered-vector)
 with about half the rows kept, the four-worker timing ranges overlapped
 for new and reused vectors.
 
@@ -82,10 +82,10 @@ Use `any` or `all` when you only need a yes or no. A predicate can still run
 in another worker after a decisive result.
 
 If a cheap predicate usually matches the first row, try a serial search.
-In the [search comparison](../benchmarks/blocks.md#other-searches),
+In the [search comparison](../benches/blocks.md#other-searches),
 a hit at index zero took a median of 0.006 µs with one Rattle worker
 and 5.825 µs with four. A reverse miss on one million items took 203 µs
-with one worker and 267 µs with four. In the [repeated searches](../benchmarks/traversal.md#what-happened-with-one-worker)
+with one worker and 267 µs with four. In the [repeated searches](../benches/traversal.md#what-happened-with-one-worker)
 on a warm pool, four workers had the lower median. Test with your own
 predicate, typical match positions and number of calls per batch.
 
@@ -110,7 +110,7 @@ than 2,048 elements, ordinary map and balanced partition operations run
 serially. Use `Pool::with_min_len(4, 32)` to try smaller partitions for
 expensive callbacks. Explicit chunk widths determine batch boundaries.
 
-Measure with representative data. In a [six-size comparison](../benchmarks/sizes.md)
+Measure with representative data. In a [six-size comparison](../benches/sizes.md)
 with 65,536 items, increasing the budget from one to four workers reduced
 the compute-and-sum median from 2.87 ms to 0.84 ms. Ordinary map had a
 lower median with one worker at the same size. When you repeat a transform

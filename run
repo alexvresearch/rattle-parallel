@@ -9,8 +9,8 @@ compile() {
     file=$1
     case "$file" in
         */../*|*/./*) echo "expected a path under the repository root" >&2; exit 2 ;;
-        examples/*.rt|tests/*.rt|benchmarks/*.rt|layout/tests/main.rt|gather/tests/main.rt) ;;
-        *) echo 'expected a Rattle program in examples/, tests/ or benchmarks/' >&2; exit 2 ;;
+        examples/*.rt|tests/*.rt|benches/*.rt|layout/tests/main.rt|gather/tests/main.rt) ;;
+        *) echo 'expected a Rattle program in examples/, tests/ or benches/' >&2; exit 2 ;;
     esac
     test -f "$file" || { echo "missing program: $file" >&2; exit 2; }
     echo "Compiling $file" >&2
@@ -39,14 +39,14 @@ compile() {
 }
 
 case "${1-example}" in
-    benchmark) shift; exec sh benchmarks/local.sh "$@" ;;
+    benchmark) shift; exec sh benches/local.sh "$@" ;;
     build-benchmark|build-search)
         target=query
         if test "$1" = build-search; then target=search; fi
         mkdir -p .work/bench
         binary=$(mktemp ".work/bench/$target.XXXXXX")
         trap 'rm -f "$binary"' EXIT
-        compile "benchmarks/$target.rt" release > "$binary"
+        compile "benches/$target.rt" release > "$binary"
         chmod +x "$binary"
         mv "$binary" ".work/bench/$target"
         ;;

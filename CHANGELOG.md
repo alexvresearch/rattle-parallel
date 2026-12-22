@@ -2,6 +2,11 @@
 
 [Installation](docs/install.md) · [User guide](docs/README.md) · [Roadmap](ROADMAP.md) · [Project history](docs/history.md)
 
+## Unreleased
+
+- Move the benchmark programs from `benchmarks/` to `benches/`. The library is
+  unchanged.
+
 ## 0.1.0
 
 First versioned release of Rattle Parallel. Depend on

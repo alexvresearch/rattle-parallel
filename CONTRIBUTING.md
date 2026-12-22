@@ -28,7 +28,7 @@ component proofs.
    assuming which thread ran first.
 3. Update the [API reference](API.md) and run `./run check`. For changes to
    partitioning or collection, read the proof contracts below.
-4. For performance changes, run the [benchmark protocol](benchmarks/protocol.md)
+4. For performance changes, run the [benchmark protocol](benches/protocol.md)
    on the old and new revisions. Keep the host, CPU budget and inputs fixed.
    Include sample ranges, worker counts and slower cases with the results.
 
