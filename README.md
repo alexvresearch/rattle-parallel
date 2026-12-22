@@ -76,10 +76,31 @@ The budget of three includes the calling thread.
 
 ## Benchmarks
 
+The table compares serial Rust with four workers in Rayon and Rattle.
+Each operation processes **one million pseudorandom integers**. Times
+are medians in **milliseconds** over ten rounds. Lower is faster.
+
+| Workload | Serial Rust | Rayon (4 workers) | Rattle (4 workers) |
+| --- | ---: | ---: | ---: |
+| Map | 1.327 | 0.555 | 0.736 |
+| Map into a buffer | 0.286 | 0.178 | 0.238 |
+| Filter and map | 3.231 | 2.305 | 1.029 |
+| Filter and map into a buffer | 2.749 | 1.558 | 1.104 |
+| Compute and sum | 41.176 | 11.181 | 12.539 |
+| Stable sort by key | 9.038 | 16.512 | 5.956 |
+| Filter, map and sort | 11.249 | 8.839 | 4.641 |
+
+The filter, map and sort pipeline took **4.641 ms** in Rattle and
+**8.839 ms** in Rayon. Rattle also had lower medians for both filters
+and stable sorting. Rayon had lower medians for both maps and for
+compute and sum.
+
+### Searching from the end
+
 When a value is absent, `position_last` checks the entire slice. The
 [updated search](benchmarks/traversal.md) walks each block backward.
-Here’s how it compares with [the previous version](https://github.com/alexvresearch/rattle-parallel/tree/1f0f36ff6a7c851273d90dc133fca589513c9065)
-on one million pseudorandom integers. Times are medians in **microseconds** over
+The table compares it with [the previous version](https://github.com/alexvresearch/rattle-parallel/tree/1f0f36ff6a7c851273d90dc133fca589513c9065)
+on the same million values. Times are medians in **microseconds** over
 20 rounds.
 
 | Workers | Rattle before | Rattle now | Rayon |
@@ -90,9 +111,9 @@ on one million pseudorandom integers. Times are medians in **microseconds** over
 
 Rattle took less time than Rayon in 18 of 20 rounds with two workers.
 With four, the medians were within 1% and the timing ranges overlapped.
-For this cheap equality check, one Rattle worker had the lowest median.
+For this equality check, one Rattle worker had the lowest median.
 
-The comparison used Rust 1.100.1 and Rayon 1.12.0 in Linux x86-64 Docker
+Both comparisons used Rust 1.100.1 and Rayon 1.12.0 in Linux x86-64 Docker
 under Rosetta on an Apple M4 Pro. Translation can affect each implementation
 differently. The timers exclude pool setup and input generation.
 

@@ -1,6 +1,6 @@
 # Rattle Parallel and Rust Rayon benchmarks
 
-[Reverse search with Rayon](blocks.md) · [Search loop experiments](traversal.md) · [Serial search fix](serial.md)
+[Collection and search timings](blocks.md) · [Search loop experiments](traversal.md) · [Serial search fix](serial.md)
 
 [Search latency and filtered vector reuse](search.md) ·
 [Input size and fixed buffers](sizes.md) · [Benchmark protocol](protocol.md)
