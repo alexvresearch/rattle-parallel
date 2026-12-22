@@ -41,7 +41,8 @@ as the pre-fix version. The two Rayon columns use `position_last` and
 
 With two and four workers, Rayon had lower medians. Its ranges overlapped
 Rattle's, and the two Rattle versions also overlapped. These results give
-no clear evidence of a speedup on partitioned searches.
+no clear evidence of a speedup on partitioned searches. A later
+[block traversal experiment](traversal.md) measured that path separately.
 
 ## Comparison with the original implementation
 

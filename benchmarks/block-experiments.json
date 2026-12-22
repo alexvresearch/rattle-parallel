@@ -1,0 +1,225 @@
+{
+  "host": "Apple M4 Pro",
+  "guest": "x86_64 Linux 6.8.0-117-generic",
+  "cpus": [4, 5, 6, 7],
+  "cpu_max": "max 100000",
+  "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+  "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+  "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+  "rayon": "1.12.0",
+  "size": 1000000,
+  "input": "random",
+  "seed": 42,
+  "revisions": {
+    "before": "1f0f36ff6a7c851273d90dc133fca589513c9065",
+    "legacy": "de9da4d6e3e18b424c800f2371b1c375282ea634",
+    "firstfix": "a83d2ecc6786554d85a89d462cec72ae0c7c70d1",
+    "fixed": "1a5846e7da2bd1399fe7a1394e394d43a33a997c"
+  },
+  "variants_of_before": {
+    "indices": "Choose traversal order once per block. Walk (len - stop..len - block).rev() and index the slice for last. Convert the index back to a rank only on a hit.",
+    "block": "Like indices, but iterate over input[len - stop..len - block].iter().enumerate().rev() and add the starting index to each offset.",
+    "nolook": "Use the partition end in place of the shared cutoff load. Keep 64-item blocks. Diagnostic misses only.",
+    "few": "Cap partition count at one per worker instead of eight. Keep the original search loop."
+  },
+  "sha256": {
+    "before": "30310f1d8c43bd9682ef5f50c79ee68faf2126ba4b34b7a40ef7925cb436dd1d",
+    "legacy": "08fcd4ade5b5e3a4abf8052e6d7c166b8110a7f15be93d063512d26ff9267a36",
+    "firstfix": "e61c15ad93180f9534b9c46495555093cd32f3173bd9a40c200180e755e0b326",
+    "fixed": "35ee2f0951f932bd2c5741211866e4ac8c5b6d5b755ff61596be685f4415fb05",
+    "indices": "b48243ec7f2e7662bd414f6e17873f1c3b3801f50a5db0e8ed8114a474221a84",
+    "block": "27bf15b2eec713087fd56b0312d897980efe22120b0add46d375ebf74288f44d",
+    "nolook": "393986f2a39d6650ea31dd4c87a30591127afc1a3f84c9688d15f97791da0faa",
+    "few": "9b3c89c5aafff988e3bba78837f584169d06d5c861af9e27e99cfc99225c3ecc",
+    "rayon": "06dd5e2571c400250168553a1a4b6f3b948a2a48cf1a8b13e6e3167c07b8110b"
+  },
+  "case": "last_miss",
+  "statistic": "Median nanoseconds per process after one warmup. Reverse the process order each round. Each counted run is separate.",
+  "results": [
+    {
+      "stage": "loop",
+      "workers": 2,
+      "rounds": 12,
+      "calls_per_process": 7,
+      "load": [5.33203125, 3.49609375, 2.47900390625],
+      "runs": [
+        {
+          "label": "before",
+          "ns": [333085, 328836, 348669, 344960, 328585, 331252, 339335, 355835, 382544, 343294, 335294, 328252],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "indices",
+          "ns": [205793, 245335, 237751, 240543, 215168, 221126, 202627, 229752, 223085, 244251, 208418, 194709],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "block",
+          "ns": [200668, 224793, 198960, 204210, 226459, 212085, 207459, 207793, 221667, 214293, 205501, 205710],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "nolook",
+          "ns": [323669, 331544, 320752, 333668, 329044, 351169, 316293, 358169, 324585, 333169, 321377, 325335],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "few",
+          "ns": [326627, 342085, 340252, 389002, 343626, 346960, 369293, 341168, 346960, 351544, 344669, 331960],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "legacy",
+          "ns": [121959, 138042, 132626, 128126, 132375, 117792, 142460, 128001, 132084, 131084, 132417, 131084],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "rayon",
+          "ns": [329252, 327043, 314293, 293043, 308876, 309043, 333418, 322002, 308377, 309918, 321002, 307669],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "rayon_rev",
+          "ns": [316919, 347211, 300001, 309710, 316127, 301877, 332335, 301877, 313169, 320668, 302293, 306543],
+          "calls_in_counted_run": 1000000
+        }
+      ]
+    },
+    {
+      "stage": "loop",
+      "workers": 4,
+      "rounds": 12,
+      "calls_per_process": 7,
+      "load": [5.33203125, 3.49609375, 2.47900390625],
+      "runs": [
+        {
+          "label": "before",
+          "ns": [239251, 239251, 222751, 230793, 242376, 267709, 234710, 225085, 234293, 234626, 237751, 247668],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "indices",
+          "ns": [141418, 154042, 143960, 142209, 164126, 144543, 154126, 143834, 141542, 153042, 143209, 151834],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "block",
+          "ns": [157251, 157042, 146668, 140710, 157418, 147917, 151959, 154709, 159834, 142001, 153501, 163376],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "nolook",
+          "ns": [227377, 231043, 235210, 235127, 222960, 233251, 230626, 231960, 240751, 229918, 225710, 231876],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "few",
+          "ns": [333918, 310335, 318877, 311502, 325627, 319419, 345460, 311335, 329418, 335960, 343085, 612545],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "legacy",
+          "ns": [97458, 85708, 108834, 93584, 102459, 85334, 98542, 87959, 89292, 94251, 86501, 98376],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "rayon",
+          "ns": [164543, 212626, 154251, 233459, 227752, 220168, 223793, 265210, 173876, 226001, 182542, 224002],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "rayon_rev",
+          "ns": [224043, 151667, 211793, 166626, 215752, 257334, 212584, 220459, 251543, 219584, 199334, 217043],
+          "calls_in_counted_run": 1000000
+        }
+      ]
+    },
+    {
+      "stage": "revision",
+      "workers": 1,
+      "rounds": 10,
+      "calls_per_process": 7,
+      "load": [1.3857421875, 1.4658203125, 1.78857421875],
+      "runs": [
+        {
+          "label": "before",
+          "ns": [192417, 195917, 194334, 196751, 194209, 207668, 199835, 196168, 193209, 203626],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "firstfix",
+          "ns": [318127, 315710, 319626, 321168, 339835, 322793, 313710, 320376, 320877, 321835],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "fixed",
+          "ns": [199792, 194918, 196376, 196125, 200042, 190917, 201750, 216918, 196793, 200376],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "rayon",
+          "ns": [547252, 545169, 547919, 563169, 557586, 567460, 568336, 549294, 558169, 582544],
+          "calls_in_counted_run": 1000000
+        }
+      ]
+    },
+    {
+      "stage": "revision",
+      "workers": 2,
+      "rounds": 10,
+      "calls_per_process": 7,
+      "load": [1.3857421875, 1.4658203125, 1.78857421875],
+      "runs": [
+        {
+          "label": "before",
+          "ns": [335668, 333877, 341501, 336627, 348710, 338793, 344459, 346502, 324002, 322293],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "firstfix",
+          "ns": [191917, 218835, 198917, 210376, 201417, 198584, 202376, 223876, 208418, 204376],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "fixed",
+          "ns": [198292, 203292, 201918, 196334, 200168, 196334, 216917, 201584, 205001, 200084],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "rayon",
+          "ns": [314793, 303502, 305335, 308751, 326376, 296293, 314168, 301918, 302668, 294959],
+          "calls_in_counted_run": 1000000
+        }
+      ]
+    },
+    {
+      "stage": "revision",
+      "workers": 4,
+      "rounds": 10,
+      "calls_per_process": 7,
+      "load": [1.3857421875, 1.4658203125, 1.78857421875],
+      "runs": [
+        {
+          "label": "before",
+          "ns": [235793, 237209, 262335, 263834, 238293, 243876, 233293, 245960, 234042, 256459],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "firstfix",
+          "ns": [169376, 149375, 150084, 147834, 144668, 150376, 154834, 182626, 147959, 183209],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "fixed",
+          "ns": [160918, 148375, 147501, 150459, 145459, 153500, 151334, 150042, 146667, 155543],
+          "calls_in_counted_run": 1000000
+        },
+        {
+          "label": "rayon",
+          "ns": [232584, 257793, 161292, 191125, 169667, 213293, 169418, 215834, 242459, 220501],
+          "calls_in_counted_run": 1000000
+        }
+      ]
+    }
+  ]
+}
