@@ -18,32 +18,34 @@ case "$(uname -s)" in
     *) cpu=$(uname -m) ;;
 esac
 
-./run build-benchmark >&2
-./run build-search >&2
 baseline=
-extra=
 for arg in "$@"; do
     if test "$arg" = --baseline; then
-        # Build the same search program with the library just before cutoffs.
-        baseline=de9da4d6e3e18b424c800f2371b1c375282ea634
-        git cat-file -e "$baseline^{commit}" || {
-            echo 'The search baseline needs the full Git history.' >&2
+        ref=${RATTLE_SEARCH_BASELINE:-de9da4d6e3e18b424c800f2371b1c375282ea634}
+        baseline=$(git rev-parse --verify --end-of-options "$ref^{commit}") || {
+            echo 'The search baseline needs a commit in the local Git history.' >&2
             exit 2
         }
-        (
-            old=$(mktemp -d .work/bench/baseline.XXXXXX)
-            trap 'rm -rf "$old"' EXIT
-            git archive "$baseline" src layout/src gather/src | tar -xf - -C "$old"
-            cp run "$old/"
-            mkdir "$old/benchmarks"
-            cp benchmarks/search.rt "$old/benchmarks/"
-            "$old/run" build-search >&2
-            mv "$old/.work/bench/search" .work/bench/before
-        )
-        extra=.work/bench/before
         break
     fi
 done
+
+./run build-benchmark >&2
+./run build-search >&2
+extra=
+if test -n "$baseline"; then
+    (
+        old=$(mktemp -d .work/bench/baseline.XXXXXX)
+        trap 'rm -rf "$old"' EXIT
+        git archive "$baseline" src layout/src gather/src | tar -xf - -C "$old"
+        cp run "$old/"
+        mkdir "$old/benchmarks"
+        cp benchmarks/search.rt "$old/benchmarks/"
+        "$old/run" build-search >&2
+        mv "$old/.work/bench/search" .work/bench/before
+    )
+    extra=.work/bench/before
+fi
 mkdir -p .work/rayon
 tmp=$(mktemp .work/rayon/rust.XXXXXX)
 trap 'rm -f "$tmp"' EXIT

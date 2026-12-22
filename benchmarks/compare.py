@@ -176,7 +176,7 @@ def main():
     parser.add_argument("--threads", type=int, nargs="+", default=[1, 2, 4])
     parser.add_argument("--cases", choices=CASES, nargs="+", default=CASES)
     parser.add_argument("--baseline", action="store_true",
-                        help="include Rattle before cooperative search, using full Git history")
+                        help="compare search with a historical Rattle build (see RATTLE_SEARCH_BASELINE)")
     parser.add_argument("--smoke", action="store_true", help="parity check on 8,193 rows")
     args = parser.parse_args()
     if args.baseline and not os.environ.get("BASELINE"):

@@ -22,10 +22,19 @@ images are pinned by digest and Cargo uses the checked-in lockfile.
   compares a mid-slice match and a full scan.
 - `--baseline` builds the same [search worker](search.rt) with
   [the library before cooperative cutoffs](https://github.com/alexvresearch/rattle-parallel/tree/de9da4d6e3e18b424c800f2371b1c375282ea634).
-  This option requires Git history containing that commit. It adds an
-  engine named `before` to each search at every requested worker count.
-  The runner reads the historical library sources with `git archive`
-  into a temporary directory. It keeps the current checkout in place.
+  Set `RATTLE_SEARCH_BASELINE` to compare against another local commit.
+  The runner builds the current search program with the selected library
+  sources in a temporary directory. The report records the full commit
+  ID in `baseline_revision` and labels its results `before`. The selected
+  commit must support the search methods in the current program.
+
+For example, compare one-worker reverse misses against
+[70e10fe](https://github.com/alexvresearch/rattle-parallel/tree/70e10fe4e2e67a7166bba40fa2393b18a6b77c8f).
+
+```sh
+RATTLE_SEARCH_BASELINE=70e10fe ./run benchmark --baseline --input random \
+  --threads 1 --cases last_miss > miss.json
+```
 
 ## Inputs and outputs
 
