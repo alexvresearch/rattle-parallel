@@ -1,0 +1,512 @@
+[
+  {
+    "baseline_revision": "de9da4d6e3e18b424c800f2371b1c375282ea634",
+    "revision": "098a03ee6ae5ca395c544414a362cf9119913c14",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [1.47412109375, 1.70703125, 1.76953125],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "8212b26b07c1f36aa8cb578c4910dec4b291017fcb9722b60a07ddc722c893db",
+      "rust": "06dd5e2571c400250168553a1a4b6f3b948a2a48cf1a8b13e6e3167c07b8110b",
+      "search": "30310f1d8c43bd9682ef5f50c79ee68faf2126ba4b34b7a40ef7925cb436dd1d",
+      "before": "08fcd4ade5b5e3a4abf8052e6d7c166b8110a7f15be93d063512d26ff9267a36"
+    },
+    "size": 4096,
+    "input": "random",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["last_miss"],
+    "baseline": true,
+    "smoke": false,
+    "results": [
+      {
+        "case": "last_miss",
+        "count": 1,
+        "digest": "4096",
+        "batch_size": 1,
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [1291, 1000, 1250, 1042, 2167, 1125, 1042, 1209, 1375, 1250],
+            "median_ns": 1229.5,
+            "min_ns": 1000,
+            "max_ns": 2167,
+            "profile_cpu_per_wall": 0.884,
+            "predicate_calls": [4096, 4096, 4096, 4096, 4096]
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [80667, 85667, 85750, 119625, 94125, 94083, 88333, 97834, 83709, 78875],
+            "median_ns": 87041.5,
+            "min_ns": 78875,
+            "max_ns": 119625,
+            "profile_cpu_per_wall": 1.015,
+            "predicate_calls": [4096, 4096, 4096, 4096, 4096]
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [1167, 1291, 1334, 1292, 1250, 1250, 1166, 1167, 1250, 1291],
+            "median_ns": 1250.0,
+            "min_ns": 1166,
+            "max_ns": 1334,
+            "profile_cpu_per_wall": 0.965,
+            "predicate_calls": [4096, 4096, 4096, 4096, 4096]
+          },
+          {
+            "engine": "rayon_rev",
+            "workers": 1,
+            "ns": [85292, 89292, 93084, 86375, 82416, 86292, 82959, 78125, 77625, 75417],
+            "median_ns": 84125.5,
+            "min_ns": 75417,
+            "max_ns": 93084,
+            "profile_cpu_per_wall": 0.99,
+            "predicate_calls": [4096, 4096, 4096, 4096, 4096]
+          },
+          {
+            "engine": "before",
+            "workers": 1,
+            "ns": [2291, 2125, 2916, 2792, 2208, 2959, 1917, 2250, 3166, 2333],
+            "median_ns": 2312.0,
+            "min_ns": 1917,
+            "max_ns": 3166,
+            "profile_cpu_per_wall": 0.963,
+            "predicate_calls": [4096, 4096, 4096, 4096, 4096]
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [89042, 34375, 34917, 35625, 37709, 40625, 37458, 55000, 33583, 33459],
+            "median_ns": 36541.5,
+            "min_ns": 33459,
+            "max_ns": 89042,
+            "profile_cpu_per_wall": 0.996,
+            "predicate_calls": [4096, 4096, 4096, 4096, 4096]
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [12500, 7125, 9500, 7875, 12125, 92626, 10584, 9459, 7375, 7833],
+            "median_ns": 9479.5,
+            "min_ns": 7125,
+            "max_ns": 92626,
+            "profile_cpu_per_wall": 0.97,
+            "predicate_calls": [4096, 4096, 4096, 4096, 4096]
+          },
+          {
+            "engine": "rayon_rev",
+            "workers": 2,
+            "ns": [68917, 61416, 99916, 30542, 38166, 50875, 36833, 268417, 37500, 33708],
+            "median_ns": 44520.5,
+            "min_ns": 30542,
+            "max_ns": 268417,
+            "profile_cpu_per_wall": 0.96,
+            "predicate_calls": [4096, 4096, 4096, 4096, 4096]
+          },
+          {
+            "engine": "before",
+            "workers": 2,
+            "ns": [6458, 12458, 7208, 5875, 5875, 7917, 8500, 10000, 7334, 6459],
+            "median_ns": 7271.0,
+            "min_ns": 5875,
+            "max_ns": 12458,
+            "profile_cpu_per_wall": 0.974,
+            "predicate_calls": [4096, 4096, 4096, 4096, 4096]
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [31751, 38167, 37458, 40292, 41167, 37625, 36000, 70708, 34500, 34583],
+            "median_ns": 37541.5,
+            "min_ns": 31751,
+            "max_ns": 70708,
+            "profile_cpu_per_wall": 0.909,
+            "predicate_calls": [4096, 4096, 4096, 4096, 4096]
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [13125, 12500, 11583, 12250, 16708, 18125, 34166, 15208, 13208, 11709],
+            "median_ns": 13166.5,
+            "min_ns": 11583,
+            "max_ns": 34166,
+            "profile_cpu_per_wall": 0.978,
+            "predicate_calls": [4096, 4096, 4096, 4096, 4096]
+          },
+          {
+            "engine": "rayon_rev",
+            "workers": 4,
+            "ns": [47834, 77375, 77791, 83375, 38792, 96917, 40250, 39666, 39583, 46541],
+            "median_ns": 47187.5,
+            "min_ns": 38792,
+            "max_ns": 96917,
+            "profile_cpu_per_wall": 0.924,
+            "predicate_calls": [4096, 4096, 4096, 4096, 4096]
+          },
+          {
+            "engine": "before",
+            "workers": 4,
+            "ns": [15750, 9750, 14583, 20541, 12792, 10500, 10208, 14500, 11833, 9833],
+            "median_ns": 12312.5,
+            "min_ns": 9750,
+            "max_ns": 20541,
+            "profile_cpu_per_wall": 0.973,
+            "predicate_calls": [4096, 4096, 4096, 4096, 4096]
+          }
+        ]
+      }
+    ],
+    "load_after": [1.43603515625, 1.69482421875, 1.76513671875],
+    "validated": 338,
+    "counted": 65
+  },
+  {
+    "baseline_revision": "de9da4d6e3e18b424c800f2371b1c375282ea634",
+    "revision": "098a03ee6ae5ca395c544414a362cf9119913c14",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [1.43603515625, 1.69482421875, 1.76513671875],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "8212b26b07c1f36aa8cb578c4910dec4b291017fcb9722b60a07ddc722c893db",
+      "rust": "06dd5e2571c400250168553a1a4b6f3b948a2a48cf1a8b13e6e3167c07b8110b",
+      "search": "30310f1d8c43bd9682ef5f50c79ee68faf2126ba4b34b7a40ef7925cb436dd1d",
+      "before": "08fcd4ade5b5e3a4abf8052e6d7c166b8110a7f15be93d063512d26ff9267a36"
+    },
+    "size": 65536,
+    "input": "random",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["last_miss"],
+    "baseline": true,
+    "smoke": false,
+    "results": [
+      {
+        "case": "last_miss",
+        "count": 1,
+        "digest": "65536",
+        "batch_size": 1,
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [17500, 17625, 17583, 21916, 15583, 21875, 17584, 20750, 18625, 20458],
+            "median_ns": 18125.0,
+            "min_ns": 15583,
+            "max_ns": 21916,
+            "profile_cpu_per_wall": 0.871,
+            "predicate_calls": [65536, 65536, 65536, 65536, 65536]
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [123042, 127626, 118500, 126084, 123500, 138083, 119459, 141833, 135792, 161417],
+            "median_ns": 126855.0,
+            "min_ns": 118500,
+            "max_ns": 161417,
+            "profile_cpu_per_wall": 1.022,
+            "predicate_calls": [65536, 65536, 65536, 65536, 65536]
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [11666, 13417, 13375, 12792, 13250, 13375, 17250, 18333, 16083, 13000],
+            "median_ns": 13375.0,
+            "min_ns": 11666,
+            "max_ns": 18333,
+            "profile_cpu_per_wall": 0.962,
+            "predicate_calls": [65536, 65536, 65536, 65536, 65536]
+          },
+          {
+            "engine": "rayon_rev",
+            "workers": 1,
+            "ns": [124417, 124626, 125583, 129001, 137959, 161750, 141792, 144250, 139084, 120000],
+            "median_ns": 133480.0,
+            "min_ns": 120000,
+            "max_ns": 161750,
+            "profile_cpu_per_wall": 1.047,
+            "predicate_calls": [65536, 65536, 65536, 65536, 65536]
+          },
+          {
+            "engine": "before",
+            "workers": 1,
+            "ns": [27959, 28000, 28000, 24833, 27833, 28000, 27750, 27500, 36750, 28958],
+            "median_ns": 27979.5,
+            "min_ns": 24833,
+            "max_ns": 36750,
+            "profile_cpu_per_wall": 0.966,
+            "predicate_calls": [65536, 65536, 65536, 65536, 65536]
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [65334, 113584, 67417, 149417, 63042, 66250, 70500, 74292, 76667, 76667],
+            "median_ns": 72396.0,
+            "min_ns": 63042,
+            "max_ns": 149417,
+            "profile_cpu_per_wall": 1.022,
+            "predicate_calls": [65536, 65536, 65536, 65536, 65536]
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [45208, 66709, 39666, 97375, 40167, 49458, 46875, 70958, 59375, 49792],
+            "median_ns": 49625.0,
+            "min_ns": 39666,
+            "max_ns": 97375,
+            "profile_cpu_per_wall": 0.978,
+            "predicate_calls": [65536, 65536, 65536, 65536, 65536]
+          },
+          {
+            "engine": "rayon_rev",
+            "workers": 2,
+            "ns": [131417, 77458, 137959, 81792, 155375, 68208, 116917, 91250, 73667, 118083],
+            "median_ns": 104083.5,
+            "min_ns": 68208,
+            "max_ns": 155375,
+            "profile_cpu_per_wall": 0.988,
+            "predicate_calls": [65536, 65536, 65536, 65536, 65536]
+          },
+          {
+            "engine": "before",
+            "workers": 2,
+            "ns": [57167, 20792, 50875, 55626, 54833, 58125, 57833, 62291, 69708, 62458],
+            "median_ns": 57500.0,
+            "min_ns": 20792,
+            "max_ns": 69708,
+            "profile_cpu_per_wall": 0.972,
+            "predicate_calls": [65536, 65536, 65536, 65536, 65536]
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [124625, 166792, 52625, 142376, 258084, 99459, 111209, 56584, 145667, 109459],
+            "median_ns": 117917.0,
+            "min_ns": 52625,
+            "max_ns": 258084,
+            "profile_cpu_per_wall": 0.916,
+            "predicate_calls": [65536, 65536, 65536, 65536, 65536]
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [182709, 97417, 88250, 76709, 79625, 475501, 103001, 214042, 123750, 94833],
+            "median_ns": 100209.0,
+            "min_ns": 76709,
+            "max_ns": 475501,
+            "profile_cpu_per_wall": 0.974,
+            "predicate_calls": [65536, 65536, 65536, 65536, 65536]
+          },
+          {
+            "engine": "rayon_rev",
+            "workers": 4,
+            "ns": [101000, 138250, 157667, 105166, 49959, 78625, 100334, 108292, 108959, 83125],
+            "median_ns": 103083.0,
+            "min_ns": 49959,
+            "max_ns": 157667,
+            "profile_cpu_per_wall": 0.92,
+            "predicate_calls": [65536, 65536, 65536, 65536, 65536]
+          },
+          {
+            "engine": "before",
+            "workers": 4,
+            "ns": [78417, 85458, 108833, 93292, 120959, 95459, 97750, 83709, 49084, 125209],
+            "median_ns": 94375.5,
+            "min_ns": 49084,
+            "max_ns": 125209,
+            "profile_cpu_per_wall": 0.976,
+            "predicate_calls": [65536, 65536, 65536, 65536, 65536]
+          }
+        ]
+      }
+    ],
+    "load_after": [1.36865234375, 1.67138671875, 1.75634765625],
+    "validated": 338,
+    "counted": 65
+  },
+  {
+    "baseline_revision": "de9da4d6e3e18b424c800f2371b1c375282ea634",
+    "revision": "098a03ee6ae5ca395c544414a362cf9119913c14",
+    "host": "Apple M4 Pro",
+    "guest": "x86_64 Linux 6.8.0-117-generic",
+    "cpus": [4, 5, 6, 7],
+    "cpu_max": "max 100000",
+    "load_before": [1.36865234375, 1.67138671875, 1.75634765625],
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a",
+    "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "rayon": "1.12.0",
+    "sha256": {
+      "rattle": "8212b26b07c1f36aa8cb578c4910dec4b291017fcb9722b60a07ddc722c893db",
+      "rust": "06dd5e2571c400250168553a1a4b6f3b948a2a48cf1a8b13e6e3167c07b8110b",
+      "search": "30310f1d8c43bd9682ef5f50c79ee68faf2126ba4b34b7a40ef7925cb436dd1d",
+      "before": "08fcd4ade5b5e3a4abf8052e6d7c166b8110a7f15be93d063512d26ff9267a36"
+    },
+    "size": 1000000,
+    "input": "random",
+    "seed": 42,
+    "rounds": 10,
+    "threads": [1, 2, 4],
+    "cases": ["last_miss"],
+    "baseline": true,
+    "smoke": false,
+    "results": [
+      {
+        "case": "last_miss",
+        "count": 1,
+        "digest": "1000000",
+        "batch_size": 1,
+        "runs": [
+          {
+            "engine": "serial",
+            "workers": 1,
+            "ns": [261042, 263167, 246542, 276000, 275167, 291625, 236417, 236500, 259501, 269501],
+            "median_ns": 262104.5,
+            "min_ns": 236417,
+            "max_ns": 291625,
+            "profile_cpu_per_wall": 0.891,
+            "predicate_calls": [1000000, 1000000, 1000000, 1000000, 1000000]
+          },
+          {
+            "engine": "rayon",
+            "workers": 1,
+            "ns": [586168, 601626, 519543, 592002, 570960, 570501, 599043, 834376, 569543, 533376],
+            "median_ns": 578564.0,
+            "min_ns": 519543,
+            "max_ns": 834376,
+            "profile_cpu_per_wall": 1.043,
+            "predicate_calls": [1000000, 1000000, 1000000, 1000000, 1000000]
+          },
+          {
+            "engine": "rattle",
+            "workers": 1,
+            "ns": [190708, 180792, 195292, 184208, 193209, 188292, 192125, 197584, 189125, 191917],
+            "median_ns": 191312.5,
+            "min_ns": 180792,
+            "max_ns": 197584,
+            "profile_cpu_per_wall": 0.962,
+            "predicate_calls": [1000000, 1000000, 1000000, 1000000, 1000000]
+          },
+          {
+            "engine": "rayon_rev",
+            "workers": 1,
+            "ns": [526626, 545793, 524293, 580793, 560876, 505042, 508917, 546084, 592751, 527126],
+            "median_ns": 536459.5,
+            "min_ns": 505042,
+            "max_ns": 592751,
+            "profile_cpu_per_wall": 1.034,
+            "predicate_calls": [1000000, 1000000, 1000000, 1000000, 1000000]
+          },
+          {
+            "engine": "before",
+            "workers": 1,
+            "ns": [443626, 389417, 396126, 448959, 416626, 555918, 435709, 417959, 413792, 408209],
+            "median_ns": 417292.5,
+            "min_ns": 389417,
+            "max_ns": 555918,
+            "profile_cpu_per_wall": 0.957,
+            "predicate_calls": [1000000, 1000000, 1000000, 1000000, 1000000]
+          },
+          {
+            "engine": "rayon",
+            "workers": 2,
+            "ns": [305917, 307084, 292209, 315167, 418543, 307626, 309209, 350792, 308376, 301209],
+            "median_ns": 308001.0,
+            "min_ns": 292209,
+            "max_ns": 418543,
+            "profile_cpu_per_wall": 1.181,
+            "predicate_calls": [1000000, 1000000, 1000000, 1000000, 1000000]
+          },
+          {
+            "engine": "rattle",
+            "workers": 2,
+            "ns": [400959, 348334, 409043, 341042, 351542, 362376, 374709, 343542, 320292, 369001],
+            "median_ns": 356959.0,
+            "min_ns": 320292,
+            "max_ns": 409043,
+            "profile_cpu_per_wall": 0.996,
+            "predicate_calls": [1000000, 1000000, 1000000, 1000000, 1000000]
+          },
+          {
+            "engine": "rayon_rev",
+            "workers": 2,
+            "ns": [299417, 318126, 296834, 448251, 369918, 323250, 306334, 320667, 295542, 288542],
+            "median_ns": 312230.0,
+            "min_ns": 288542,
+            "max_ns": 448251,
+            "profile_cpu_per_wall": 1.228,
+            "predicate_calls": [1000000, 1000000, 1000000, 1000000, 1000000]
+          },
+          {
+            "engine": "before",
+            "workers": 2,
+            "ns": [155542, 179750, 162167, 169751, 144500, 166458, 167667, 147875, 167084, 162959],
+            "median_ns": 164708.5,
+            "min_ns": 144500,
+            "max_ns": 179750,
+            "profile_cpu_per_wall": 0.983,
+            "predicate_calls": [1000000, 1000000, 1000000, 1000000, 1000000]
+          },
+          {
+            "engine": "rayon",
+            "workers": 4,
+            "ns": [220792, 238334, 386668, 234333, 253751, 234084, 328834, 319293, 223375, 232459],
+            "median_ns": 236333.5,
+            "min_ns": 220792,
+            "max_ns": 386668,
+            "profile_cpu_per_wall": 1.107,
+            "predicate_calls": [1000000, 1000000, 1000000, 1000000, 1000000]
+          },
+          {
+            "engine": "rattle",
+            "workers": 4,
+            "ns": [247042, 240958, 387834, 223333, 222334, 328042, 229250, 635251, 362542, 220709],
+            "median_ns": 244000.0,
+            "min_ns": 220709,
+            "max_ns": 635251,
+            "profile_cpu_per_wall": 1.006,
+            "predicate_calls": [1000000, 1000000, 1000000, 1000000, 1000000]
+          },
+          {
+            "engine": "rayon_rev",
+            "workers": 4,
+            "ns": [397709, 242376, 235584, 237792, 253709, 306001, 248417, 437168, 230584, 265625],
+            "median_ns": 251063.0,
+            "min_ns": 230584,
+            "max_ns": 437168,
+            "profile_cpu_per_wall": 1.11,
+            "predicate_calls": [1000000, 1000000, 1000000, 1000000, 1000000]
+          },
+          {
+            "engine": "before",
+            "workers": 4,
+            "ns": [166292, 504710, 540584, 247000, 230958, 228208, 158584, 188709, 189167, 198626],
+            "median_ns": 213417.0,
+            "min_ns": 158584,
+            "max_ns": 540584,
+            "profile_cpu_per_wall": 0.985,
+            "predicate_calls": [1000000, 1000000, 1000000, 1000000, 1000000]
+          }
+        ]
+      }
+    ],
+    "load_after": [1.3388671875, 1.66015625, 1.751953125],
+    "validated": 338,
+    "counted": 65
+  }
+]

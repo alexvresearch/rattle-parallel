@@ -2,6 +2,9 @@
 
 [Raw measurements](search.json) · [Benchmark protocol](protocol.md) · [Other workloads](README.md)
 
+These measurements predate the [serial search fix](serial.md). The
+follow-up compares the fix with both search implementations below.
+
 With four workers, the median time to find the first match at index zero
 fell from **72.72 µs** to **5.65 µs** after Rattle introduced a shared
 cutoff. Rayon took **7.43 µs**. The ranges for Rattle and Rayon overlapped.

@@ -1,0 +1,230 @@
+{
+  "host": "Apple M4 Pro",
+  "guest": "x86_64 Linux 6.8.0-117-generic",
+  "cpu_max": "max 100000",
+  "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+  "python_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+  "input": "random",
+  "seed": 42,
+  "rounds": 10,
+  "search_worker": "70e10fe4e2e67a7166bba40fa2393b18a6b77c8f",
+  "workers": 1,
+  "cpus": [4, 5, 6, 7],
+  "samples_per_process": 3,
+  "warmups_per_process": 1,
+  "statistic": "median per process in nanoseconds",
+  "revisions": {
+    "legacy": "de9da4d6e3e18b424c800f2371b1c375282ea634",
+    "current": "70e10fe4e2e67a7166bba40fa2393b18a6b77c8f",
+    "fixed": "098a03ee6ae5ca395c544414a362cf9119913c14",
+    "a227411": "a227411ca5cb69ab22c0c8c815255501aead767b",
+    "9229893": "92298939780b81c8eba0a40415d64da9e050b7b6"
+  },
+  "variants_of_current": {
+    "candidate": "In serial searches, use find_map over a range of indices, reversed for last. Read the slice by index inside the probe.",
+    "no_load": "Use end in place of the shared cutoff load.",
+    "unblocked": "Replace the 64-item endpoint with end.min(cutoff.load(Ordering::Relaxed)).max(block).",
+    "desc": "Choose direction outside the inner loop. Iterate (len - stop..len - block).rev() for last, computing the rank only on a match.",
+    "desc_noload": "Apply no_load to desc.",
+    "desc_one": "Apply unblocked to desc.",
+    "inline": "Use len - 1 - rank in place of layout::reverse_index(len, rank)."
+  },
+  "sha256": {
+    "legacy": "08fcd4ade5b5e3a4abf8052e6d7c166b8110a7f15be93d063512d26ff9267a36",
+    "current": "6448036b019b6d11100525cc04ef6b005d18454f25a897f12a7571af038b980c",
+    "fixed": "30310f1d8c43bd9682ef5f50c79ee68faf2126ba4b34b7a40ef7925cb436dd1d",
+    "a227411": "67b4f643a7e919df9e6e913621ecffe661ea1659f7eed017feec3fbce3e02cd7",
+    "9229893": "6448036b019b6d11100525cc04ef6b005d18454f25a897f12a7571af038b980c",
+    "candidate": "c5c295ae1f41d0ed038b30b395bd3852661d72feeec6433fd8873c18dea8cf2f",
+    "no_load": "7b62068b105540bc0acea6ca5c73072a1545f7ee6dee60e839ba11826634124c",
+    "unblocked": "af89f127eeda35d34ea6a9137c6e4ed1ead4c51356a61bac8bfbf34e8af72fe0",
+    "desc": "f507964df039f9b7ab5b9be27304bceafa8e4bc0bcace273b8ea5659ebe8c118",
+    "desc_noload": "42efbb8f8e9f6d8dfd2081b0479235f2f68087d48696bb0050010e1c5e6230cf",
+    "desc_one": "8cb6c8af76c4dffbc8bf3bf7b4b4c3f59faf98ab1725d068c30e6fec6f1c1965",
+    "inline": "1e4dbad3829a3eb6a25a0d8aac4792fbd8e15e76ab47ab0e30d3186d303568dc"
+  },
+  "results": [
+    {
+      "experiment": "history",
+      "size": 1000000,
+      "case": "last_miss",
+      "predicate_calls_per_counted_run": 1000000,
+      "load": [2.11962890625, 1.974609375, 1.93798828125],
+      "runs": [
+        {
+          "label": "legacy",
+          "ns": [411875, 416168, 410542, 406209, 403751, 405293, 403626, 408126, 409584, 407084]
+        },
+        {
+          "label": "a227411",
+          "ns": [1386003, 1322211, 1348212, 1327044, 1483836, 1353420, 1350503, 1321503, 1316836, 1364169]
+        },
+        {
+          "label": "9229893",
+          "ns": [883043, 875669, 867376, 861668, 868460, 882502, 856377, 864085, 858168, 855751]
+        },
+        {
+          "label": "current",
+          "ns": [886252, 867710, 986293, 851835, 893419, 866210, 865669, 860127, 854001, 867835]
+        }
+      ]
+    },
+    {
+      "experiment": "history",
+      "size": 1000000,
+      "case": "first_miss",
+      "predicate_calls_per_counted_run": 1000000,
+      "load": [2.02978515625, 1.9580078125, 1.9326171875],
+      "runs": [
+        {
+          "label": "legacy",
+          "ns": [486376, 489917, 472917, 485876, 491584, 506584, 489751, 484001, 485168, 467960]
+        },
+        {
+          "label": "a227411",
+          "ns": [654627, 646627, 654377, 668960, 615085, 652127, 671918, 649584, 654543, 648376]
+        },
+        {
+          "label": "9229893",
+          "ns": [616418, 633085, 649876, 622751, 614126, 642002, 622876, 649710, 650710, 625793]
+        },
+        {
+          "label": "current",
+          "ns": [661460, 665335, 658001, 662460, 628126, 654168, 670626, 698168, 623210, 648043]
+        }
+      ]
+    },
+    {
+      "experiment": "ablate",
+      "size": 1000000,
+      "case": "last_miss",
+      "predicate_calls_per_counted_run": 1000000,
+      "load": [1.4453125, 1.81005859375, 1.8828125],
+      "runs": [
+        {
+          "label": "legacy",
+          "ns": [414376, 414417, 418710, 415334, 417501, 453626, 452126, 465710, 411292, 410376]
+        },
+        {
+          "label": "current",
+          "ns": [851002, 852293, 872627, 858585, 863918, 858335, 876794, 882877, 865210, 874543]
+        },
+        {
+          "label": "desc",
+          "ns": [599918, 602626, 606210, 597001, 584501, 522584, 587876, 599418, 599043, 594084]
+        },
+        {
+          "label": "unblocked",
+          "ns": [805876, 792419, 795085, 784710, 804168, 802002, 782918, 796335, 791627, 808543]
+        },
+        {
+          "label": "no_load",
+          "ns": [878252, 871418, 888752, 862585, 872627, 894043, 887627, 880668, 874794, 908711]
+        },
+        {
+          "label": "desc_one",
+          "ns": [506459, 512293, 511209, 514251, 499918, 511751, 546001, 513376, 499126, 537751]
+        },
+        {
+          "label": "desc_noload",
+          "ns": [590709, 582793, 532084, 530960, 546876, 585543, 599084, 628876, 562792, 597542]
+        },
+        {
+          "label": "inline",
+          "ns": [1340336, 1338294, 1331794, 1347336, 1354961, 1323419, 1375003, 1457544, 1346337, 1435670]
+        }
+      ]
+    },
+    {
+      "experiment": "ablate",
+      "size": 4096,
+      "case": "last_miss",
+      "predicate_calls_per_counted_run": 4096,
+      "load": [1.3759765625, 1.78271484375, 1.873046875],
+      "runs": [
+        {
+          "label": "legacy",
+          "ns": [1792, 1875, 1833, 2250, 1584, 1833, 1959, 1791, 1916, 1917]
+        },
+        {
+          "label": "current",
+          "ns": [3708, 3917, 3959, 3791, 3459, 4542, 3750, 3792, 3459, 3792]
+        },
+        {
+          "label": "desc",
+          "ns": [2459, 2541, 2916, 2708, 3291, 2458, 2250, 2750, 2500, 2708]
+        },
+        {
+          "label": "unblocked",
+          "ns": [3125, 3458, 3459, 3458, 3333, 3166, 3458, 3416, 3459, 3500]
+        },
+        {
+          "label": "no_load",
+          "ns": [3375, 3334, 3833, 3792, 3875, 3750, 3750, 3333, 4833, 3750]
+        },
+        {
+          "label": "desc_one",
+          "ns": [2625, 2042, 2375, 2292, 2292, 2125, 2833, 2333, 2125, 2333]
+        },
+        {
+          "label": "desc_noload",
+          "ns": [2208, 2542, 2166, 2250, 2458, 2417, 2500, 2500, 2500, 2416]
+        },
+        {
+          "label": "inline",
+          "ns": [5875, 5750, 5833, 5875, 5833, 5708, 5833, 5833, 5167, 5250]
+        }
+      ]
+    },
+    {
+      "experiment": "ablate",
+      "size": 1000000,
+      "case": "first_miss",
+      "predicate_calls_per_counted_run": 1000000,
+      "load": [1.345703125, 1.76953125, 1.8681640625],
+      "runs": [
+        {
+          "label": "legacy",
+          "ns": [499293, 510751, 559168, 491293, 496459, 489084, 493710, 494001, 496918, 496584]
+        },
+        {
+          "label": "current",
+          "ns": [663626, 635751, 632001, 617668, 615543, 646501, 619960, 667710, 625543, 614043]
+        },
+        {
+          "label": "unblocked",
+          "ns": [625293, 628960, 614126, 612960, 624959, 635293, 610502, 617668, 610709, 617126]
+        },
+        {
+          "label": "no_load",
+          "ns": [641835, 659293, 616959, 677001, 626376, 706460, 622377, 649168, 655626, 648543]
+        }
+      ]
+    },
+    {
+      "experiment": "scan",
+      "size": 1000000,
+      "case": "last_miss",
+      "predicate_calls_per_counted_run": 1000000,
+      "load": [2.35546875, 1.728515625, 1.74755859375],
+      "runs": [
+        {
+          "label": "legacy",
+          "ns": [436298, 405881, 424422, 420422, 408464, 455047, 410047, 424047, 421006, 433464]
+        },
+        {
+          "label": "current",
+          "ns": [887096, 857386, 903679, 904971, 889928, 929596, 886928, 841220, 891762, 922887]
+        },
+        {
+          "label": "candidate",
+          "ns": [538508, 527466, 530383, 529799, 498840, 541882, 577133, 539049, 530049, 538133]
+        },
+        {
+          "label": "fixed",
+          "ns": [203086, 206378, 207336, 194670, 210753, 195711, 203711, 198461, 205295, 194086]
+        }
+      ]
+    }
+  ]
+}
