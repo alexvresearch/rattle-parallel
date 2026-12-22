@@ -28,6 +28,28 @@ fn single_worker_stops() {
     assert_eq!(from_back.find_last(|x| *x <= 9990), Some(9990));
 }
 
+fn serial_reverse_order(pool: &Pool) {
+    let items: Vec<_> = (0usize..2047).collect();
+    let visits = AtomicUsize::new(0);
+    assert_eq!(pool.position_last(&items, |&i| {
+        assert_eq!(i, items.len() - 1 - visits.fetch_add(1, Ordering::Relaxed));
+        false
+    }), None);
+    assert_eq!(visits.load(Ordering::Relaxed), items.len());
+
+    // Skip the filtered-out hit at 1999 and stop at the later of two even hits.
+    let visits = AtomicUsize::new(0);
+    let hit = pool.par_iter(&items)
+        .map(|&i| {
+            assert_eq!(i, items.len() - 1 - visits.fetch_add(1, Ordering::Relaxed));
+            i
+        })
+        .filter(|i| *i % 2 == 0)
+        .find_last(|i| *i == 1999 || *i == 128 || *i == 0);
+    assert_eq!(hit, Some(128));
+    assert_eq!(visits.load(Ordering::Relaxed), items.len() - 128);
+}
+
 fn ordered_matches() {
     let values: Vec<usize> = (0..8209).collect();
     for workers in [1usize, 2, 3, 5] {
@@ -99,6 +121,8 @@ fn nested_search() {
 
 fn main() {
     single_worker_stops();
+    serial_reverse_order(&Pool::new(1));
+    serial_reverse_order(&Pool::with_min_len(4, 1024));
     ordered_matches();
     fused_search();
     nested_search();
