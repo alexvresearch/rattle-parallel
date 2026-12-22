@@ -132,8 +132,7 @@ where
         G: Fn(&U) -> bool + Sync,
     {
         let step = self.step;
-        let input = self.input;
-        self.pool.search(input.len(), Search::First, |i| step(&input[i]).filter(&matches))
+        self.pool.search(self.input, Search::First, |_, x| step(x).filter(&matches))
     }
 
     /// Return the latest match. Each partition scans the pipeline in reverse.
@@ -143,8 +142,7 @@ where
         G: Fn(&U) -> bool + Sync,
     {
         let step = self.step;
-        let input = self.input;
-        self.pool.search(input.len(), Search::Last, |i| step(&input[i]).filter(&matches))
+        self.pool.search(self.input, Search::Last, |_, x| step(x).filter(&matches))
     }
 
     /// Check surviving items until a match signals the other workers to stop.
@@ -153,9 +151,8 @@ where
         G: Fn(U) -> bool + Sync,
     {
         let step = self.step;
-        let input = self.input;
-        self.pool.search(input.len(), Search::Any, |i| {
-            step(&input[i]).is_some_and(&matches).then_some(())
+        self.pool.search(self.input, Search::Any, |_, x| {
+            step(x).is_some_and(&matches).then_some(())
         }).is_some()
     }
 

@@ -33,6 +33,14 @@ fn borrowed_results() {
         pool.par_iter(&rows).filter(|r| r.id > 6).map(|r| &r.id).collect()
     };
     assert_eq!(ids, vec![&rows[7].id, &rows[8].id, &rows[9].id]);
+
+    for workers in [1usize, 3] {
+        let last = {
+            let pool = Pool::with_min_len(workers, 1);
+            pool.par_iter(&rows).find_last(|r| r.id % 4 == 0)
+        };
+        assert_eq!(last.unwrap().id, 8);
+    }
 }
 
 fn reductions() {

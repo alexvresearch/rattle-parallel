@@ -45,11 +45,25 @@ impl Pool {
 
     // Ranks count from the chosen end of the input. Workers preserve rank order
     // inside a partition, and map_blocks returns partitions in that same order.
-    pub(crate) fn search<U, F>(&self, len: usize, order: Search, probe: F) -> Option<U>
+    pub(crate) fn search<'a, T: Sync, U, F>(
+        &self, input: &'a [T], order: Search, probe: F,
+    ) -> Option<U>
     where
         U: Send,
-        F: Fn(usize) -> Option<U> + Sync,
+        F: Fn(usize, &'a T) -> Option<U> + Sync,
     {
+        let len = input.len();
+        if self.serial(len) {
+            // Reverse the enumerated slice so each item keeps its original index.
+            let mut items = input.iter().enumerate();
+            let visit = |(i, x)| probe(i, x);
+            return if order == Search::Last {
+                items.rev().find_map(visit)
+            } else {
+                items.find_map(visit)
+            };
+        }
+
         let cutoff = AtomicUsize::new(len);
         let hits = self.map_blocks(len, |start, end| {
             let mut block = start;
@@ -62,7 +76,7 @@ impl Pool {
                 }
                 for rank in block..stop {
                     let i = if order == Search::Last { layout::reverse_index(len, rank) } else { rank };
-                    if let Some(hit) = probe(i) {
+                    if let Some(hit) = probe(i, &input[i]) {
                         let limit = if order == Search::Any { 0 } else { rank };
                         cutoff.fetch_min(limit, Ordering::Relaxed);
                         return Some(hit);
@@ -79,19 +93,19 @@ impl Pool {
     pub fn position_first<T: Sync, F: Fn(&T) -> bool + Sync>(
         &self, input: &[T], matches: F,
     ) -> Option<usize> {
-        self.search(input.len(), Search::First, |i| matches(&input[i]).then_some(i))
+        self.search(input, Search::First, |i, x| matches(x).then_some(i))
     }
 
     /// Return the highest matching index, searching from the back.
     pub fn position_last<T: Sync, F: Fn(&T) -> bool + Sync>(
         &self, input: &[T], matches: F,
     ) -> Option<usize> {
-        self.search(input.len(), Search::Last, |i| matches(&input[i]).then_some(i))
+        self.search(input, Search::Last, |i, x| matches(x).then_some(i))
     }
 
     /// A match anywhere can stop pending work. In-flight callbacks may finish.
     pub fn any<T: Sync, F: Fn(&T) -> bool + Sync>(&self, input: &[T], f: F) -> bool {
-        self.search(input.len(), Search::Any, |i| f(&input[i]).then_some(())).is_some()
+        self.search(input, Search::Any, |_, x| f(x).then_some(())).is_some()
     }
 
     pub fn all<T: Sync, F: Fn(&T) -> bool + Sync>(&self, input: &[T], f: F) -> bool {
