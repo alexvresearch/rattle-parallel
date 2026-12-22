@@ -2,33 +2,31 @@
   <img src="assets/parallel.svg" width="96" alt="">
 </p>
 <h1 align="center">Parallel collections for Rattle</h1>
+<p align="center">Filter, transform and search collections across CPU cores.</p>
 <p align="center">
-  <strong><a href="docs/README.md">Documentation</a></strong> ·
+  <a href="https://github.com/alexvresearch/rattle-parallel/releases/latest"><img src="https://img.shields.io/github/v/release/alexvresearch/rattle-parallel" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/alexvresearch/rattle-parallel" alt="Apache License 2.0"></a>
+</p>
+<p align="center">
+  <strong><a href="#quick-start">Quick start</a></strong> ·
+  <a href="docs/README.md">Documentation</a> ·
   <a href="API.md">API reference</a> ·
-  <a href="examples/">Examples</a> ·
+  <a href="#examples">Examples</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
-  <a href="ROADMAP.md">Roadmap</a> ·
-  <a href="docs/history.md">Project history</a>
+  <a href="#contributing">Get help</a>
 </p>
 
 **rattle-parallel** brings [Rayon](https://docs.rs/rayon/1.12.0/rayon/)-style
-parallel iterators to [Rattle](https://github.com/anthropics/rattle).
-Filter records, transform values, search a slice or sort by key across
-CPU cores.
-
-Create a `Pool` once and reuse it across batches. Chain `filter` and `map`
-without allocating a vector between steps. When you collect the results,
-you get them in input order, even if workers finish out of order.
+iterators to [Rattle](https://github.com/anthropics/rattle). Reuse a `Pool`
+across batches and chain `filter` and `map` without allocating a vector
+between steps. Collected results keep their input order even when workers
+finish out of order.
 
 ## Installation
 
 [Add the library to a Bazel project](docs/install.md#import-the-bazel-library)
-or run the example with Docker. The pinned Linux x86-64 toolchain requires
-AVX2. On Apple silicon it runs under translation. The community macOS port
-is untested.
-
-For `v0.1.0`, use the commands below. To try the latest commit on `main`,
-omit `--branch v0.1.0`.
+or try it with Docker. The pinned Linux x86-64 toolchain requires AVX2.
+It runs under translation on Apple silicon. The community macOS port is untested.
 
 ```sh
 git clone --branch v0.1.0 https://github.com/alexvresearch/rattle-parallel.git
@@ -36,9 +34,10 @@ cd rattle-parallel
 ./run
 ```
 
-`./run` builds examples with `--unproved`. Run `./run prove` to check
-the [AnTT contracts](CONTRIBUTING.md#proof-coverage) for partition bounds,
-search indices and ordered collection.
+Omit `--branch v0.1.0` to try `main`. The example runs with `--unproved`.
+Run `./run prove` to check the [AnTT contracts](CONTRIBUTING.md#proof-coverage)
+for partition bounds, search block endpoints, reverse indices and ordered
+concatenation of worker vectors.
 
 ## Quick start
 
@@ -74,6 +73,18 @@ The example sets the minimum partition size to one so that even six rows
 can be split among workers. For larger inputs, start with `Pool::new(3)`.
 The budget of three includes the calling thread.
 
+## Examples
+
+| Task | Example | Guide |
+| --- | --- | --- |
+| Find the first and last valid sensor alerts | [Sensor readings](examples/search.rt) | [Ordered search](docs/README.md#keep-results-in-order) |
+| Reuse a vector across batches of HTTP requests | [Failed requests](examples/filtered_batches.rt) | [Buffer reuse](docs/README.md#reuse-a-vector-when-the-result-length-changes) |
+| Sort records with equal keys in input order | [Word index](examples/index.rt) | [Stable sorting](API.md#mutable-slices-windows-and-sorting) |
+| Run two computations on the same pool | [Nested joins](examples/fork_join.rt) | [Thread budgets](docs/README.md#set-a-thread-budget) |
+
+Run `./run examples/search.rt` to try the sensor example or browse
+[all examples](examples/).
+
 ## Benchmarks
 
 The table compares serial Rust with four workers in Rayon and Rattle.
@@ -95,6 +106,14 @@ The filter, map and sort pipeline took **4.641 ms** in Rattle and
 and stable sorting. Rayon had lower medians for both maps and for
 compute and sum.
 
+Both comparisons used [Rattle Parallel at 1a5846e](https://github.com/alexvresearch/rattle-parallel/tree/1a5846e7da2bd1399fe7a1394e394d43a33a997c),
+Rust 1.100.1 and Rayon 1.12.0 in Linux x86-64 Docker under Rosetta on an
+Apple M4 Pro. Translation can affect each implementation differently.
+The timers exclude pool setup and input generation.
+
+<details>
+<summary>Reverse search with one, two and four workers</summary>
+
 ### Searching from the end
 
 When a value is absent, `position_last` checks the entire slice. The
@@ -113,28 +132,25 @@ Rattle took less time than Rayon in 18 of 20 rounds with two workers.
 With four, the medians were within 1% and the timing ranges overlapped.
 For this equality check, one Rattle worker had the lowest median.
 
-Both comparisons used Rust 1.100.1 and Rayon 1.12.0 in Linux x86-64 Docker
-under Rosetta on an Apple M4 Pro. Translation can affect each implementation
-differently. The timers exclude pool setup and input generation.
+</details>
 
 [Samples and ranges](benchmarks/blocks.md) · [Run the benchmarks](benchmarks/blocks.md#reproduce) · [More workloads](benchmarks/README.md)
 
-## Examples and documentation
+## Documentation
 
-| Task | Example | Guide |
-| --- | --- | --- |
-| Find the first and last valid sensor alerts | [Sensor readings](examples/search.rt) | [Ordered search](docs/README.md#keep-results-in-order) |
-| Reuse a vector across batches of HTTP requests | [Failed requests](examples/filtered_batches.rt) | [Buffer reuse](docs/README.md#reuse-a-vector-when-the-result-length-changes) |
-| Sort records with equal keys in input order | [Word index](examples/index.rt) | [Stable sorting](API.md#mutable-slices-windows-and-sorting) |
-| Run two computations on the same pool | [Nested joins](examples/fork_join.rt) | [Thread budgets](docs/README.md#set-a-thread-budget) |
+Learn [how to pass data](docs/README.md#choose-how-to-pass-data),
+[combine iterators](API.md#iterators) or
+[group reductions](docs/README.md#choose-the-grouping-for-a-reduction).
+The [machine learning example](https://github.com/alexvresearch/rattle-machine-learning/blob/main/integrations/train.rt)
+uses `Pool::map_range` to train the trees in a random forest in parallel.
 
-See the [user guide](docs/README.md) for choosing operations, the
-[API reference](API.md) for signatures and the [changelog](CHANGELOG.md)
-for the features and limits of `0.1.0`.
+[Changelog](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Project history](docs/history.md)
 
 ## Contributing
 
-See the [contribution guide](CONTRIBUTING.md) for local tests and proof checks.
+Ask [usage questions](https://github.com/alexvresearch/rattle-parallel/discussions),
+[report a bug](https://github.com/alexvresearch/rattle-parallel/issues) or
+read the [contribution guide](CONTRIBUTING.md) for local tests and proof checks.
 
 ## License
 
