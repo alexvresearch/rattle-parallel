@@ -74,12 +74,23 @@ impl Pool {
                 if stop == block {
                     break;
                 }
-                for rank in block..stop {
-                    let i = if order == Search::Last { layout::reverse_index(len, rank) } else { rank };
-                    if let Some(hit) = probe(i, &input[i]) {
-                        let limit = if order == Search::Any { 0 } else { rank };
-                        cutoff.fetch_min(limit, Ordering::Relaxed);
-                        return Some(hit);
+                if order == Search::Last {
+                    // Ranks [block, stop) cover [len - stop, len - block) in reverse.
+                    let lo = len - stop;
+                    for (offset, x) in input[lo..len - block].iter().enumerate().rev() {
+                        let index = lo + offset;
+                        if let Some(hit) = probe(index, x) {
+                            cutoff.fetch_min(layout::reverse_index(len, index), Ordering::Relaxed);
+                            return Some(hit);
+                        }
+                    }
+                } else {
+                    for index in block..stop {
+                        if let Some(hit) = probe(index, &input[index]) {
+                            let limit = if order == Search::Any { 0 } else { index };
+                            cutoff.fetch_min(limit, Ordering::Relaxed);
+                            return Some(hit);
+                        }
                     }
                 }
                 block = stop;
