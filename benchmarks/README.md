@@ -1,6 +1,8 @@
 # Rattle Parallel and Rust Rayon benchmarks
 
-[Serial search fix](serial.md) · [Search latency and filtered vector reuse](search.md) ·
+[Reverse search with Rayon](blocks.md) · [Search loop experiments](traversal.md) · [Serial search fix](serial.md)
+
+[Search latency and filtered vector reuse](search.md) ·
 [Input size and fixed buffers](sizes.md) · [Benchmark protocol](protocol.md)
 
 Rattle had lower four-worker medians for filtering, stable sorting and

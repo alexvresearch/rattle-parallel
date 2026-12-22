@@ -82,12 +82,12 @@ Use `any` or `all` when you only need a yes or no. A predicate can still run
 in another worker after a decisive result.
 
 If a cheap predicate usually matches the first row, try a serial search.
-In the [search comparison](../benchmarks/serial.md), a hit at index zero
-took a median of 0.007 µs with one Rattle worker and 5.448 µs with four.
-For a forward miss on one million items, the medians were 217 µs and
-205 µs, with overlapping ranges. For a reverse miss, one worker took
-197 µs and four took 378 µs. Test with the match positions and predicate
-costs your application sees.
+In the [search comparison](../benchmarks/blocks.md#other-searches),
+a hit at index zero took a median of 0.006 µs with one Rattle worker
+and 5.825 µs with four. A reverse miss on one million items took 203 µs
+with one worker and 267 µs with four. In the [repeated searches](../benchmarks/traversal.md#what-happened-with-one-worker)
+on a warm pool, four workers had the lower median. Test with your own
+predicate, typical match positions and number of calls per batch.
 
 ## Choose the grouping for a reduction
 

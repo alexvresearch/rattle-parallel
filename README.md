@@ -6,7 +6,7 @@
   <strong><a href="docs/README.md">Documentation</a></strong> ·
   <a href="API.md">API reference</a> ·
   <a href="examples/">Examples</a> ·
-  <a href="benchmarks/README.md">Benchmarks</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
   <a href="ROADMAP.md">Roadmap</a> ·
   <a href="docs/history.md">Project history</a>
 </p>
@@ -73,6 +73,30 @@ fn main() {
 The example sets the minimum partition size to one so that even six rows
 can be split among workers. For larger inputs, start with `Pool::new(3)`.
 The budget of three includes the calling thread.
+
+## Benchmarks
+
+When a value is absent, `position_last` checks the entire slice. The
+[updated search](benchmarks/traversal.md) walks each block backward.
+Here’s how it compares with [the previous version](https://github.com/alexvresearch/rattle-parallel/tree/1f0f36ff6a7c851273d90dc133fca589513c9065)
+on one million pseudorandom integers. Times are medians in **microseconds** over
+20 rounds.
+
+| Workers | Rattle before | Rattle now | Rayon |
+| --- | ---: | ---: | ---: |
+| 1 | 206.167 | 202.896 | 557.753 |
+| 2 | 372.751 | 273.668 | 333.897 |
+| 4 | 312.335 | 267.188 | 269.147 |
+
+Rattle took less time than Rayon in 18 of 20 rounds with two workers.
+With four, the medians were within 1% and the timing ranges overlapped.
+For this cheap equality check, one Rattle worker had the lowest median.
+
+The comparison used Rust 1.100.1 and Rayon 1.12.0 in Linux x86-64 Docker
+under Rosetta on an Apple M4 Pro. Translation can affect each implementation
+differently. The timers exclude pool setup and input generation.
+
+[Samples and ranges](benchmarks/blocks.md) · [Run the benchmarks](benchmarks/blocks.md#reproduce) · [More workloads](benchmarks/README.md)
 
 ## Examples and documentation
 
