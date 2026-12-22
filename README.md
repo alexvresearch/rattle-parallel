@@ -11,24 +11,34 @@
   <a href="docs/history.md">Project history</a>
 </p>
 
-**rattle-parallel** is a data parallelism library for [Rattle](https://github.com/anthropics/rattle).
-Use [Rayon](https://docs.rs/rayon/1.12.0/rayon/)-style parallel iterators
-to filter records, transform values and compute totals across CPU cores.
+**rattle-parallel** brings [Rayon](https://docs.rs/rayon/1.12.0/rayon/)-style
+parallel iterators to [Rattle](https://github.com/anthropics/rattle).
+Filter records, transform values, search a slice or sort by key across
+CPU cores.
 
-Create a `Pool` once and reuse it across batches. Chain filters and maps
-without storing intermediate vectors. When you collect results, the pool
-preserves input order even if workers finish out of order.
+Create a `Pool` once and reuse it across batches. Chain `filter` and `map`
+without allocating a vector between steps. When you collect the results,
+you get them in input order, even if workers finish out of order.
 
 ## Installation
 
-[Add the library to a Rattle project](docs/install.md#import-the-bazel-library)
-or try the example with Docker. The container requires Linux x86-64 with AVX2.
+[Add the library to a Bazel project](docs/install.md#import-the-bazel-library)
+or run the example with Docker. The pinned Linux x86-64 toolchain requires
+AVX2. On Apple silicon it runs under translation. The community macOS port
+is untested.
+
+For `v0.1.0`, use the commands below. To try the latest commit on `main`,
+omit `--branch v0.1.0`.
 
 ```sh
-git clone https://github.com/alexvresearch/rattle-parallel.git
+git clone --branch v0.1.0 https://github.com/alexvresearch/rattle-parallel.git
 cd rattle-parallel
 ./run
 ```
+
+`./run` builds examples with `--unproved`. Run `./run prove` to check
+the [AnTT contracts](CONTRIBUTING.md#proof-coverage) for partition bounds,
+search indices and ordered collection.
 
 ## Quick start
 
@@ -64,20 +74,18 @@ The example sets the minimum partition size to one so that even six rows
 can be split among workers. For larger inputs, start with `Pool::new(3)`.
 The budget of three includes the calling thread.
 
-## Documentation
+## Examples and documentation
 
-Start with the [user guide](docs/README.md) or go straight to
-[integer ranges](API.md#integer-ranges), [parallel iterators](API.md#iterators),
-[reductions and scans](API.md#reductions-scans-and-search) or
-[stable sorting](API.md#mutable-slices-windows-and-sorting).
-The examples include a [word index](examples/index.rt),
-[searching sensor readings](examples/search.rt), [reusing a vector across filtered batches](examples/filtered_batches.rt)
-and [nested joins](examples/fork_join.rt).
+| Task | Example | Guide |
+| --- | --- | --- |
+| Find the first and last valid sensor alerts | [Sensor readings](examples/search.rt) | [Ordered search](docs/README.md#keep-results-in-order) |
+| Reuse a vector across batches of HTTP requests | [Failed requests](examples/filtered_batches.rt) | [Buffer reuse](docs/README.md#reuse-a-vector-when-the-result-length-changes) |
+| Sort records with equal keys in input order | [Word index](examples/index.rt) | [Stable sorting](API.md#mutable-slices-windows-and-sorting) |
+| Run two computations on the same pool | [Nested joins](examples/fork_join.rt) | [Thread budgets](docs/README.md#set-a-thread-budget) |
 
-See [proof coverage](CONTRIBUTING.md#proof-coverage) for the AnTT guarantees
-on partition boundaries, search indexing and ordered vector replacement. The
-[Rayon benchmarks](benchmarks/README.md) include serial Rust, worker counts,
-raw samples and reproduction commands.
+See the [user guide](docs/README.md) for choosing operations, the
+[API reference](API.md) for signatures and the [changelog](CHANGELOG.md)
+for the features and limits of `0.1.0`.
 
 ## Contributing
 
