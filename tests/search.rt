@@ -51,7 +51,7 @@ fn serial_reverse_order(pool: &Pool) {
 }
 
 fn parallel_reverse_blocks() {
-    for workers in [2usize, 4] {
+    for workers in [1usize, 2, 4] {
         let pool = Pool::with_min_len(workers, 1);
         let parts = pool.partitions(4096);
         // Uneven partitions that end just before or after a 64-item block.
@@ -65,6 +65,9 @@ fn parallel_reverse_blocks() {
             assert!(visits.iter().all(|n| n.load(Ordering::Relaxed) == 1));
 
             for rank in [0usize, 63, 64, 65, 127, 128, len - 1] {
+                if rank >= len {
+                    continue;
+                }
                 let target = len - 1 - rank;
                 assert_eq!(pool.position_last(&items, |&i| i == 0 || i == target), Some(target));
                 let hit = pool.par_iter(&items)
