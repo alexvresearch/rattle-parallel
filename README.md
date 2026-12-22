@@ -30,12 +30,12 @@ toolchain requires AVX2. It runs under translation on Apple silicon.
 The community macOS port is untested.
 
 ```sh
-git clone --branch v0.1.0 https://github.com/alexvresearch/rattle-parallel.git
+git clone --branch v0.1.1 https://github.com/alexvresearch/rattle-parallel.git
 cd rattle-parallel
 ./run
 ```
 
-Omit `--branch v0.1.0` to try `main`. The example runs with `--unproved`.
+Omit `--branch v0.1.1` to try `main`. The example runs with `--unproved`.
 Run `./run prove` to check the [AnTT contracts](CONTRIBUTING.md#proof-coverage)
 for partition bounds, search block endpoints, reverse indices and ordered
 concatenation of worker vectors.

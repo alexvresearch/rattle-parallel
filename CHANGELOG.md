@@ -2,7 +2,7 @@
 
 [Installation](docs/install.md) · [User guide](docs/README.md) · [Roadmap](ROADMAP.md) · [Project history](docs/history.md)
 
-## Unreleased
+## 0.1.1
 
 - Move the benchmark programs from `benchmarks/` to `benches/`. The library is
   unchanged.
