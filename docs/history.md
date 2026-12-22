@@ -16,5 +16,6 @@ See the [roadmap](../ROADMAP.md) for current limits and planned work.
 11. [Search bounds](https://github.com/alexvresearch/rattle-parallel/commit/92298939780b81c8eba0a40415d64da9e050b7b6) and [vector replacement](https://github.com/alexvresearch/rattle-parallel/commit/a6f5c8bc41cd635805add3759a2a6e23c7e9d497) extended the proofs to search blocks, reverse indexing and gathering into a populated vector.
 12. [Reusable filtered collections](https://github.com/alexvresearch/rattle-parallel/commit/0f58fa29ce0d50e188d5cef60f854566dfb4d16d) let callers reuse the same vector across batches with different numbers of matches.
 13. [Search benchmarks](https://github.com/alexvresearch/rattle-parallel/commit/88bdd0c6751a9d49a7cbc9140ee0b0f7e8bb4491) added a comparison with the earlier search implementation and separate counts of predicate calls.
+14. [Direct serial search](https://github.com/alexvresearch/rattle-parallel/commit/098a03ee6ae5ca395c544414a362cf9119913c14) removed the cooperative loop from unsplit searches. The [follow-up measurements](../benchmarks/serial.md) cover both misses and early hits.
 
 See the [full commit history](https://github.com/alexvresearch/rattle-parallel/commits/main/).
