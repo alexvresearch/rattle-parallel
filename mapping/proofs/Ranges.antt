@@ -1,0 +1,49 @@
+-- Joining the spans' outputs gives one output per index.
+mod Ranges where
+from Rattle.mapping.specs use MapsCount, Spans
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from native.List use length, length-append
+from RattleLemmas.Lists use flat_map
+from RattleLemmas.Proofs.Quantifiers use All-cons, All-nil
+from RattleLemmas.Quantifiers use All, AllZip
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, refl, subst, sym
+
+pub spans-inside : (start stop : ℕ) (spans : List (ℕ × ℕ)) → Spans start stop spans
+    → (start ≤ stop) × All (λ it. (start ≤ it.0) × (it.0 ≤ it.1) × (it.1 ≤ stop)) spans
+spans-inside start stop [] at =
+    (omega only at, All-nil λ it. (start ≤ it.0) × (it.0 ≤ it.1) × (it.1 ≤ stop))
+spans-inside start stop (span ∷ rest) (at, up, later) =
+    let more = spans-inside span.1 stop rest later in
+    let ends = more.0 in
+    (omega only (at, up, ends),
+      All-cons (λ it. (start ≤ it.0) × (it.0 ≤ it.1) × (it.1 ≤ stop)) span rest
+        (omega only at, up, ends)
+        (λ i default inside. let it = more.1 i default inside in
+          let low = it.0 in (omega only (at, up, low), it.1, it.2)))
+
+mod _ {U : Type 0} (post : ℕ → U → Type 0) where
+  pub maps_count-append : (base : ℕ) (front back : List U)
+      → MapsCount post base front → MapsCount post (base + length front) back
+      → MapsCount post base (front ++ back)
+  maps_count-append base [] back _ later = subst (λ it. MapsCount post it back) omega later
+  maps_count-append base (output ∷ rest) back (here, more) later =
+      (here, maps_count-append (base + 1) rest back more
+        (subst (λ it. MapsCount post it back) omega later))
+
+  pub span_blocks : (start stop : ℕ) (spans : List (ℕ × ℕ)) (parts : List (List U))
+      → Spans start stop spans
+      → AllZip (λ span part. (span.0 + length part ≡ span.1) × MapsCount post span.0 part) spans parts
+      → (start + length (flat_map (λ it. it) parts) ≡ stop) × MapsCount post start (flat_map (λ it. it) parts)
+  span_blocks start stop [] [] at _ = (omega only at, tt)
+  span_blocks start stop [] (_ ∷ _) _ none = absurd none
+  span_blocks start stop (_ ∷ _) [] _ none = absurd none
+  span_blocks start stop (span ∷ spans) (part ∷ parts) (at, _, later) ((long, here), rest) =
+      let more = span_blocks span.1 stop spans parts later rest in
+      let total = more.0 in
+      let sum = length-append part (flat_map (λ it. it) parts) in
+      let joins : span.1 ≡ start + length part = omega only (at, long) in
+      (omega only (at, long, total, sum),
+        maps_count-append start part (flat_map (λ it. it) parts)
+          (subst (λ it. MapsCount post it part) at here)
+          (subst (λ it. MapsCount post it (flat_map (λ it. it) parts)) joins more.1))

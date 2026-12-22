@@ -1,4 +1,3 @@
-#![dialect(Rust)]
 
 use layout::{bounds, reverse_index, search_stop};
 

@@ -1,4 +1,3 @@
-#![dialect(Rust)]
 use parallel::{bounds, Pool};
 
 fn main() {

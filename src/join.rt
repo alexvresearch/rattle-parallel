@@ -1,39 +1,30 @@
-use core::sync::TakeOnce;
-use crate::Pool;
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from native.List use drop, get_elem?, length };
 
-enum Output<A, B> {
-    Left(A),
-    Right(B),
-}
+use crate::Pool;
 
 impl Pool {
     /// Run two independent closures on this pool and return both results.
     /// Neither closure may wait for the other to start.
+    #[partial]
     pub fn join<A, B, Left, Right>(&self, left: Left, right: Right) -> (A, B)
     where
-        A: Send,
-        B: Send,
-        Left: FnOnce() -> A + Send,
-        Right: FnOnce() -> B + Send,
+        A: Drop + Send,
+        B: Drop + Send,
+        Left: Drop + FnOnce<0>() -> A + Send,
+        Right: Drop + FnOnce<0>() -> B + Send,
+        requires left_accepts { (work : _) → Left-FnOnce.pre work tt }
+        requires right_accepts { (work : _) → Right-FnOnce.pre work tt }
+        requires first_never_panics { (call : _) (it : _) → Left-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires second_never_panics { (call : _) (it : _) → Right-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires answer_drops { ((call : _) (it : _) → A-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → B-Drop.drop-allows call it panic → ⊥) }
+        requires work_drops { ((call : _) (it : _) → Left-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → Right-Drop.drop-allows call it panic → ⊥) }
+        ensures first { Left-FnOnce.post left tt result.0 }
+        ensures second { Right-FnOnce.post right tt result.1 }
     {
         if self.threads() == 1 {
             return (left(), right());
         }
-        let first = TakeOnce::new(left);
-        let second = TakeOnce::new(right);
-        let mut pair = self.inner.map(&[true, false], |run_left| {
-            if *run_left {
-                Output::Left(first.take().unwrap()())
-            } else {
-                Output::Right(second.take().unwrap()())
-            }
-        });
-        // The worker pool returns results in task order.
-        let b = pair.pop().unwrap();
-        let a = pair.pop().unwrap();
-        match (a, b) {
-            (Output::Left(x), Output::Right(y)) => (x, y),
-            _ => unreachable!(),
-        }
+        owning::join(&self.inner, left, right)
     }
 }

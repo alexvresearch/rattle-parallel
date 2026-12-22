@@ -1,4 +1,3 @@
-#![dialect(Rust)]
 use parallel::{IndexedError, Pool};
 
 fn main() {

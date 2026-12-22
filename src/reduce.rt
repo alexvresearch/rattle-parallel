@@ -1,47 +1,75 @@
+ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from Rattle.core.specs.Traits.Clone use IsEquality };
+ghost { from Rattle.pool.specs.Map use Accepts, Maps };
+ghost { from RattleLemmas.Quantifiers use All, AllZip };
+ghost { from native.List use drop, get_elem?, length };
+ghost { from std.Path use ◌≡◌ };
+
 use crate::Pool;
 
 impl Pool {
     /// Return a partial accumulator for each nonempty partition, in order.
+    #[partial]
     pub fn fold<T, A, Init, Step>(&self, input: &[T], init: Init, step: Step) -> Vec<A>
     where
         T: Sync,
-        A: Send,
-        Init: Fn() -> A + Sync,
-        Step: Fn(A, &T) -> A + Sync,
+        A: Drop + Send,
+        Init: Drop + Fn<0>() -> A + Sync,
+        Step: Drop + Fn<0>(A, &T) -> A + Sync,
+        requires starts { (arguments : _) → Init-Fn.pre init arguments }
+        requires steps { (arguments : _) → Step-Fn.pre step arguments }
+        requires init_never_panics { (call : _) (it : _) (arguments : _) → Init-Fn.call-allows call it arguments panic → ⊥ }
+        requires step_never_panics { (call : _) (it : _) (arguments : _) → Step-Fn.call-allows call it arguments panic → ⊥ }
+        ensures folded { (start : _) (function : _) → mapping_specs.Always (Init-Fn.post init) start → mapping_specs.Steps (Step-Fn.post step) function → (blocks : _) × mapping_specs.Cuts input.now blocks × AllZip (λ block part. part ≡ mapping_specs.folded function start block.1.now) blocks result }
     {
-        self.map_partitions(input, |_, chunk| chunk.iter().fold(init(), &step))
+        mapping::fold(&self.inner, self.partitions(input.len()), input, init, step)
     }
 
     /// Combine in left-to-right partition order. The operator must be associative.
+    #[partial]
     pub fn reduce<T, F>(&self, input: &[T], combine: F) -> Option<T>
     where
-        T: Clone + Send + Sync,
-        F: Fn(T, T) -> T + Sync,
+        T: Drop + Clone + Send + Sync,
+        F: Drop + Fn<0>(T, T) -> T + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre combine arguments }
+        requires combine_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        ensures reduced { (function : _) → IsEquality T-Clone.is_clone → mapping_specs.Operates (F-Fn.post combine) function → mapping_specs.Associative function → result ≡ mapping_specs.reduced function input.now }
     {
-        let parts = self.map_partitions(input, |_, chunk| {
-            chunk[1..].iter().cloned().fold(chunk[0].clone(), &combine)
-        });
-        let mut iter = parts.into_iter();
-        let first = iter.next()?;
-        Some(iter.fold(first, combine))
+        mapping::reduce(&self.inner, self.block_size(input.len()), input, combine)
     }
 
     /// Fuse a transform into an associative reduction with a two-sided identity.
+    #[partial]
     pub fn map_reduce<T, U, Init, Map, Combine>(
         &self, input: &[T], identity: Init, map: Map, combine: Combine,
     ) -> U
     where
         T: Sync,
-        U: Send,
-        Init: Fn() -> U + Sync,
-        Map: Fn(&T) -> U + Sync,
-        Combine: Fn(U, U) -> U + Sync,
+        U: Drop + Send,
+        Init: Drop + Fn<0>() -> U + Sync,
+        Map: Drop + Fn<0>(&T) -> U + Sync,
+        Combine: Drop + Fn<0>(U, U) -> U + Sync,
+        requires starts { (arguments : _) → Init-Fn.pre identity arguments }
+        requires maps { (arguments : _) → Map-Fn.pre map arguments }
+        requires combines { (arguments : _) → Combine-Fn.pre combine arguments }
+        requires identity_never_panics { (call : _) (it : _) (arguments : _) → Init-Fn.call-allows call it arguments panic → ⊥ }
+        requires map_never_panics { (call : _) (it : _) (arguments : _) → Map-Fn.call-allows call it arguments panic → ⊥ }
+        requires combine_never_panics { (call : _) (it : _) (arguments : _) → Combine-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures folded { (start : _) (mapped : _) (function : _) → mapping_specs.Always (Init-Fn.post identity) start → mapping_specs.Applies (Map-Fn.post map) mapped → mapping_specs.Operates (Combine-Fn.post combine) function → mapping_specs.Associative function → mapping_specs.Identity function start → result ≡ mapping_specs.map_folded mapped function start input.now }
     {
-        let parts = self.fold(input, &identity, |state, x| combine(state, map(x)));
-        parts.into_iter().fold(identity(), combine)
+        mapping::map_reduce(&self.inner, self.block_size(input.len()), input, identity, map, combine)
     }
 
-    pub fn count<T: Sync, F: Fn(&T) -> bool + Sync>(&self, input: &[T], f: F) -> usize {
-        self.map_reduce(input, || 0, |x| if f(x) { 1 } else { 0 }, |a, b| a + b)
+    #[partial]
+    pub fn count<T: Sync, F: Drop + Fn<0>(&T) -> bool + Sync>(&self, input: &[T], f: F) -> usize
+        requires accepts { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) f) input.now }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures counted { (function : _) → mapping_specs.Computes (F-Fn.post f) function → result ≡ mapping_specs.count function input.now }
+    {
+        mapping::count(&self.inner, self.block_size(input.len()), input, f)
     }
 }

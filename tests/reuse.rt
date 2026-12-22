@@ -1,4 +1,3 @@
-#![dialect(Rust)]
 use parallel::Pool;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -63,7 +62,9 @@ fn fused_reuse(pool: &Pool) {
 }
 
 fn borrowed_non_clone(pool: &Pool) {
+    #[derive(Drop)]
     struct Row(usize);
+    #[derive(Drop)]
     struct View<'a> { row: &'a Row }
 
     let rows: Vec<_> = (0..131).map(Row).collect();

@@ -38,7 +38,9 @@ if test -n "$baseline"; then
         old=$(mktemp -d .work/bench/baseline.XXXXXX)
         trap 'rm -rf "$old"' EXIT
         git archive "$baseline" src layout/src gather/src | tar -xf - -C "$old"
-        cp run "$old/"
+        # That version has the folders and dialect the 0.1.1 runner expects.
+        git show v0.1.1:run > "$old/run"
+        chmod +x "$old/run"
         mkdir "$old/benches"
         cp benches/search.rt "$old/benches/"
         "$old/run" build-search >&2

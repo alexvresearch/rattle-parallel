@@ -1,0 +1,285 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Runs
+pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
+use Rattle.sorting.crate.needs {𝓁} as goal
+use Rattle.sorting.specs as specs
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use at_most_unless_less
+from Rattle.core.specs.Sequences.Sort use IsStable, Sorts
+from Rattle.core.specs.Traits.Calls use Reaches, at_start, called
+from Rattle.core.specs.Traits.Cmp use IsAtMost, IsSorted, Less, Ordering
+from Rattle.sorting.crate.proofs.Runs use
+    Stable, cut-higher, cut-lower, exchange-parts, exchange-permutes, exchange-stable, exchanged, halves-sorted,
+    joined, sorted-pair, sorts-runs, stable-same, stable-then, two-sorted
+from RattleLemmas.Proofs.Rules use bounds, common_steps
+from RattleOwnership.References use MutValue, RefValue
+from native.List use drop, get_elem?, length, length-drop, length-take_of_le, take, take-append-drop
+from std.Bool use false, true
+from std.List use List, Perm, ◌++◌
+use std.List.Perm
+from std.Logic use Lift, inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- Calls that leave a closure as it was leave it as it started.
+stays : {F Arguments R : Type 0} {post : F → Arguments → R → F → Type 𝓁} {start state : F}
+    → ((it : F) (arguments : Arguments) (result : R) (after : F) → post it arguments result after → after ≡ it)
+    → Reaches post start state → state ≡ start
+stays same at_start = refl
+stays same (called it arguments result after reached gave) = same it arguments result after gave ∙ stays same reached
+
+pub impl-StableSort-T-F-for-Standard-sort-sort_by-requires :
+    goal.impl-StableSort-T-F-for-Standard-sort-sort_by-requires-goal
+impl-StableSort-T-F-for-Standard-sort-sort_by-requires generics known = λ state x y reached _ _.
+    let same = stays (λ _ _ _ _ gave. ap (λ compare. record { compare = compare }) gave.lower.1) reached in
+    rw same (record { lower = known.requires })
+
+pub impl-StableSort-T-F-for-Standard-sort-returns : goal.impl-StableSort-T-F-for-Standard-sort-returns-goal
+impl-StableSort-T-F-for-Standard-sort-returns generics known = record {
+  permutes = subst (Perm known.args.values.old) (sym known.end-values) known.sort_by.ensures.permutes;
+  sorts = λ cmp orders. subst (λ it. Sorts cmp (record { old = known.args.values.old; new = it })) (sym known.end-values)
+    (known.sort_by.ensures.sorts cmp (orders.0, λ it arguments result after reached gave.
+      let same = stays (λ _ _ _ _ gave. ap (λ compare. record { compare = compare }) gave.lower.1) reached in
+      orders.1 arguments.0.now arguments.1.now result (rw same at gave.lower.0)));
+}
+
+pub sort_runs-closure-1-Fn-call-sort-allowed : goal.sort_runs-closure-1-Fn-call-sort-allowed-goal
+sort_runs-closure-1-Fn-call-sort-allowed generics known = λ does. (_, _, _, does)
+
+pub is_after-compare-allowed : goal.is_after-compare-allowed-goal
+is_after-compare-allowed generics known = λ does. (_, _, does)
+
+-- Wherever the search looks, it keeps what it learnt on either side.
+pub crossing-loop-low-preserved : goal.crossing-loop-low-preserved-goal
+crossing-loop-low-preserved generics known =
+    let at = known.loop-low.invariant in
+    let left = known.args.left.now in
+    let right = known.args.right.now in
+    let i = known.i.result in
+    let j = (known.len-split.result - i) - 1 in
+    let x = known.element-left.value in
+    let y = known.element-right.value in
+    let inside : i < known.loop-low.high = omega only (known.i.is, known.loop-low-test.is) in
+    let above : known.loop-low.low ≤ i = omega only known.i.is in
+    let place : i + j + 1 ≡ length left = omega only (inside, at.inside, known.len-split.ensures.value) in
+    elim known.if-is_after.branch [
+      | inl way ↦ record {
+          here = omega only (above, way.low-is, way.high-is);
+          inside = omega only (inside, at.inside, way.high-is);
+          reaches = omega only (at.reaches, way.low-is);
+          cuts = λ cmp orders sorted sorted'.
+            let was = at.cuts cmp orders sorted sorted' in
+            let less : cmp y x ≡ Less =
+              subst (specs.Tells (cmp y x)) way.if-is_after.is (known.is_after.ensures.value cmp orders) in
+            (λ i' j' x' y' found found' ahead after.
+                was.0 i' j' x' y' found found' (omega only (ahead, way.low-is)) (omega only (after, way.low-is)),
+              λ i' j' x' y' found found' after ahead.
+                cut-lower orders.0 left right i j x y sorted sorted' known.element-left.is known.element-right.is place
+                  less i' j' x' y' found found' (omega only (after, way.high-is)) (omega only (ahead, way.high-is)));
+        }
+      | inr way ↦ record {
+          here = omega only (inside, way.low.is, way.low-is, way.high-is);
+          inside = omega only (at.inside, way.high-is);
+          reaches = omega only (at.reaches, above, way.low.is, way.low-is);
+          cuts = λ cmp orders sorted sorted'.
+            let was = at.cuts cmp orders sorted sorted' in
+            let more : cmp y x ≡ Less → ⊥ =
+              subst (specs.Tells (cmp y x)) way.if-is_after.is (known.is_after.ensures.value cmp orders) in
+            (λ i' j' x' y' found found' ahead after.
+                cut-higher orders.0 left right i j x y sorted sorted' known.element-left.is known.element-right.is place
+                  (at_most_unless_less orders.0 x y more) i' j' x' y' found found'
+                  (omega only (ahead, way.low.is, way.low-is)) (omega only (after, way.low.is, way.low-is)),
+              λ i' j' x' y' found found' after ahead.
+                was.1 i' j' x' y' found found' (omega only (after, way.high-is)) (omega only (ahead, way.high-is)));
+        }
+    ]
+
+pub exchange-returns-then-not-is_after-clause-permutes : goal.exchange-returns-then-not-is_after-clause-permutes-goal
+exchange-returns-then-not-is_after-clause-permutes generics known =
+    let cut = known.split_at_mut-left.ensures in
+    let same : known.args.values.new ≡ known.args.values.old =
+      known.end-values ∙ cut.writes_back ∙ joined (known.end-left ∙ cut.front) (known.end-right ∙ cut.rest)
+        ∙ take-append-drop known.args.split known.args.values.old in
+    subst (Perm known.args.values.old) (sym same) (Perm.refl known.args.values.old)
+
+pub exchange-returns-then-not-is_after-clause-ordered : goal.exchange-returns-then-not-is_after-clause-ordered-goal
+exchange-returns-then-not-is_after-clause-ordered generics known = λ cmp orders sorted sorted'.
+    let cut = known.split_at_mut-left.ensures in
+    let old = known.args.values.old in
+    let left = known.split_at_mut-left.result.0.old in
+    let right = known.split_at_mut-left.result.1.old in
+    let now : known.args.values.new ≡ left ++ right =
+      known.end-values ∙ cut.writes_back ∙ joined known.end-left known.end-right in
+    let same : known.args.values.new ≡ old =
+      now ∙ joined cut.front cut.rest ∙ take-append-drop known.args.split old in
+    let long : length left ≡ known.args.split =
+      ap length cut.front ∙ length-take_of_le known.args.split old (omega only known.requires.inside) in
+    let last = known.element-left.value in
+    let first = known.element-right.value in
+    let more : cmp first last ≡ Less → ⊥ =
+      subst (specs.Tells (cmp first last)) known.if-not-is_after.is (known.is_after.ensures.value cmp orders) in
+    (subst (IsSorted cmp) (sym now)
+        (sorted-pair orders.0 left right last first (known.args.split - 1) (omega only (long, known.requires.positive))
+          (subst (IsSorted cmp) (sym cut.front) sorted) (subst (IsSorted cmp) (sym cut.rest) sorted')
+          known.element-left.is known.element-right.is (at_most_unless_less orders.0 last first more)),
+      subst (Stable cmp old) (sym same) (stable-same cmp old))
+
+pub exchange-returns-clause-permutes : goal.exchange-returns-clause-permutes-goal
+exchange-returns-clause-permutes generics known =
+    let cut = known.split_at_mut-left.ensures in
+    let left = known.split_at_mut-left.result.0.old in
+    let right = known.split_at_mut-left.result.1.old in
+    let low = known.crossing-low.result in
+    let moved = known.moved.result in
+    let swap = known.swap_with_slice.ensures.value in
+    let one = known.split_at_mut-late.ensures in
+    let two = known.split_at_mut-early.ensures in
+    let was : left ++ right ≡ known.args.values.old =
+      joined cut.front cut.rest ∙ take-append-drop known.args.split known.args.values.old in
+    let now : known.args.values.new ≡ exchanged left right low moved =
+      known.end-values ∙ cut.writes_back ∙ joined
+        (known.end-left ∙ one.writes_back ∙ joined (known.end-value-field-0 ∙ one.front) (known.end-late ∙ swap.0 ∙ two.front))
+        (known.end-right ∙ two.writes_back ∙ joined (known.end-early ∙ swap.1 ∙ one.rest) (known.end-value-field-1 ∙ two.rest)) in
+    subst (λ it. Perm it known.args.values.new) was
+      (subst (Perm (left ++ right)) (sym now) (exchange-permutes left right low moved))
+
+pub exchange-returns-clause-ordered : goal.exchange-returns-clause-ordered-goal
+exchange-returns-clause-ordered generics known = λ cmp orders sorted sorted'.
+    let cut = known.split_at_mut-left.ensures in
+    let old = known.args.values.old in
+    let left = known.split_at_mut-left.result.0.old in
+    let right = known.split_at_mut-left.result.1.old in
+    let low = known.crossing-low.result in
+    let moved = known.moved.result in
+    let swap = known.swap_with_slice.ensures.value in
+    let one = known.split_at_mut-late.ensures in
+    let two = known.split_at_mut-early.ensures in
+    let was : left ++ right ≡ old = joined cut.front cut.rest ∙ take-append-drop known.args.split old in
+    let now : known.args.values.new ≡ exchanged left right low moved =
+      known.end-values ∙ cut.writes_back ∙ joined
+        (known.end-left ∙ one.writes_back ∙ joined (known.end-value-field-0 ∙ one.front) (known.end-late ∙ swap.0 ∙ two.front))
+        (known.end-right ∙ two.writes_back ∙ joined (known.end-early ∙ swap.1 ∙ one.rest) (known.end-value-field-1 ∙ two.rest)) in
+    let long : length left ≡ known.args.split =
+      ap length cut.front ∙ length-take_of_le known.args.split old (omega only known.requires.inside) in
+    let first = subst (IsSorted cmp) (sym cut.front) sorted in
+    let second = subst (IsSorted cmp) (sym cut.rest) sorted' in
+    let found = known.crossing-low.ensures in
+    let crosses = found.cuts cmp orders first second in
+    let place : low + moved ≡ length left = omega only (found.inside, known.moved.is, long) in
+    let fits : moved ≤ length right = omega only (found.reaches, place) in
+    (subst (λ it. Stable cmp it known.args.values.new) was
+        (subst (Stable cmp (left ++ right)) (sym now) (exchange-stable left right low moved place fits crosses)),
+      λ i j x y ahead after at at'.
+        exchange-parts left right low moved place fits crosses first second i j x y (omega only (ahead, long))
+          (omega only (after, long)) (subst (λ it. get_elem? it i ≡ _) now at) (subst (λ it. get_elem? it j ≡ _) now at'))
+
+pub finish_pair-returns-clause-permutes : goal.finish_pair-returns-clause-permutes-goal
+finish_pair-returns-clause-permutes generics known =
+    subst (Perm known.args.values.old) (sym known.end-values)
+      (elim known.if-exchange.branch [
+        | inl way ↦ subst (Perm known.args.values.old) (sym way.values-is)
+            (Perm.trans known.exchange.ensures.permutes way.sort_runs.ensures.value.1)
+        | inr way ↦ subst (Perm known.args.values.old) (sym way.values-is) known.exchange.ensures.permutes
+      ])
+
+pub finish_pair-returns-clause-sorts : goal.finish_pair-returns-clause-sorts-goal
+finish_pair-returns-clause-sorts generics known = λ cmp orders sorted sorted'.
+    let old = known.args.values.old in
+    let post = specs.Gives (generics.F-Fn.post known.args.compare.now) in
+    let split = known.args.split in
+    let gave = known.exchange.ensures.ordered cmp orders sorted sorted' in
+    let Done : List generics.T.Value → Type 0 = λ it. Sorts cmp (record { old = old; new = it }) in
+    subst Done (sym known.end-values)
+      (elim known.if-exchange.branch [
+        | inl way ↦
+            let apart = subst (specs.Exchanged cmp split (record { old = old; new = known.borrow-exchange.new }))
+              way.if-exchange.is gave in
+            let runs = way.sort_runs.ensures.value in
+            let long = known.borrow-exchange.length in
+            subst Done (sym way.values-is)
+              (halves-sorted post split known.requires.positive cmp orders known.borrow-exchange.new
+                  way.borrow-sort_runs.new runs (omega only (known.requires.inside, long))
+                  (omega only (known.requires.two, long)) apart.1,
+                stable-then cmp old known.borrow-exchange.new way.borrow-sort_runs.new apart.0 (runs.2 cmp orders).0)
+        | inr way ↦ subst Done (sym way.values-is)
+            (subst (specs.Exchanged cmp split (record { old = old; new = known.borrow-exchange.new }))
+              way.if-exchange.is gave)
+      ])
+
+pub sort_by-loop-width-init : goal.sort_by-loop-width-init-goal
+sort_by-loop-width-init generics known = record {
+  wide = omega only known.max-width.ensures.value;
+  long = sym known.len-n.ensures.value;
+  same = Perm.refl known.args.values.old;
+  stable = λ cmp _. stable-same cmp known.args.values.old;
+}
+
+pub sort_by-loop-width-preserved : goal.sort_by-loop-width-preserved-goal
+sort_by-loop-width-preserved generics known =
+    let at = known.loop-width.invariant in
+    let runs = known.sort_runs-2.ensures.value in
+    record {
+      wide = grind default_tactic;
+      long = known.borrow-sort_runs-2.length ∙ at.long;
+      same = Perm.trans at.same runs.1;
+      stable = λ cmp orders.
+        stable-then cmp known.args.values.old known.loop-width.values known.borrow-sort_runs-2.new (at.stable cmp orders)
+          (runs.2 cmp orders).0;
+    }
+
+pub sort_by-returns-then-next-n-clause-permutes : goal.sort_by-returns-then-next-n-clause-permutes-goal
+sort_by-returns-then-next-n-clause-permutes generics known =
+    subst (Perm known.args.values.old) (sym known.end-values)
+      (Perm.trans known.loop-width.invariant.same
+        (Perm.trans known.sort_runs-2.ensures.value.1 known.finish_pair.ensures.permutes))
+
+pub sort_by-returns-then-next-n-clause-sorts : goal.sort_by-returns-then-next-n-clause-sorts-goal
+sort_by-returns-then-next-n-clause-sorts generics known = λ cmp orders.
+    let at = known.loop-width.invariant in
+    let old = known.args.values.old in
+    let post = specs.Gives (generics.F-Fn.post known.args.compare.now) in
+    let runs = known.sort_runs-2.ensures.value in
+    let inside : known.loop-width.width < length known.loop-width.values = omega only (known.loop-width-test.is, at.long) in
+    let two : length known.loop-width.values ≤ known.loop-width.width + known.loop-width.width = grind default_tactic in
+    let halves = two-sorted post known.loop-width.width at.wide cmp orders known.loop-width.values
+      known.borrow-sort_runs-2.new runs inside two in
+    let ends = known.finish_pair.ensures.sorts cmp orders halves.0 halves.1 in
+    subst (λ it. Sorts cmp (record { old = old; new = it })) (sym known.end-values)
+      (ends.0,
+        stable-then cmp old known.loop-width.values known.borrow-finish_pair.new (at.stable cmp orders)
+          (stable-then cmp known.loop-width.values known.borrow-sort_runs-2.new known.borrow-finish_pair.new
+            (runs.2 cmp orders).0 ends.1))
+
+pub sort_by-returns-clause-permutes : goal.sort_by-returns-clause-permutes-goal
+sort_by-returns-clause-permutes generics known =
+    subst (Perm known.args.values.old) (sym known.end-values)
+      (Perm.trans known.loop-width.invariant.same known.sort-2.ensures.permutes)
+
+pub sort_by-returns-clause-sorts : goal.sort_by-returns-clause-sorts-goal
+sort_by-returns-clause-sorts generics known = λ cmp orders.
+    let ends = known.sort-2.ensures.sorts cmp orders in
+    subst (λ it. Sorts cmp (record { old = known.args.values.old; new = it })) (sym known.end-values)
+      (ends.0,
+        stable-then cmp known.args.values.old known.loop-width.values known.borrow-sort-2.new
+          (known.loop-width.invariant.stable cmp orders) ends.1)
+
+pub sort_by-returns-then-n-lt65536-clause-permutes : goal.sort_by-returns-then-n-lt65536-clause-permutes-goal
+sort_by-returns-then-n-lt65536-clause-permutes generics known =
+    subst (Perm known.args.values.old) (sym known.end-values)
+      (Perm.trans known.sort_runs.ensures.value.1 known.sort-then-n-lt65536.ensures.permutes)
+
+pub sort_by-returns-then-n-lt65536-clause-sorts : goal.sort_by-returns-then-n-lt65536-clause-sorts-goal
+sort_by-returns-then-n-lt65536-clause-sorts generics known = λ cmp orders.
+    let ends = known.sort-then-n-lt65536.ensures.sorts cmp orders in
+    subst (λ it. Sorts cmp (record { old = known.args.values.old; new = it })) (sym known.end-values)
+      (ends.0,
+        stable-then cmp known.args.values.old known.borrow-sort_runs.new known.borrow-sort-then-n-lt65536.new
+          (known.sort_runs.ensures.value.2 cmp orders).0 ends.1)
+
+pub sort_runs-returns : goal.sort_runs-returns-goal
+sort_runs-returns generics known =
+    let post = specs.Gives (generics.F-Fn.post known.args.compare.now) in
+    let done = known.for_each_chunk_aside.ensures.value in
+    subst (specs.SortsRuns post known.args.width known.args.values.old) (sym known.end-values)
+      (sorts-runs post known.args.width known.requires.positive known.args.values.old known.borrow-for_each_chunk_aside.new
+        done.0 λ index inside. (done.1 index inside).lower)

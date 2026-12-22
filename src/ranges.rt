@@ -1,37 +1,68 @@
+ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from Prim.Native.Nat use ◌-◌ };
+ghost { from RattleLemmas.Quantifiers use AllZip };
+ghost { from native.List use length };
+ghost { from std.Path use ◌≡◌ };
+
 use crate::Pool;
 use std::ops::Range;
 
 impl Pool {
     /// Map an ascending half-open range without first collecting its indices.
+    #[partial]
     pub fn map_range<U, F>(&self, range: Range<usize>, f: F) -> Vec<U>
     where
-        U: Send,
-        F: Fn(usize) -> U + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(usize) -> U + Sync,
+        requires accepts { (index : _) → F-Fn.pre f index }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures counted { length result ≡ range.end - range.start }
+        ensures ordered { mapping_specs.MapsCount (F-Fn.post f) range.start result }
     {
-        let len = range.end.saturating_sub(range.start);
-        gather::flatten(self.map_blocks(len, |lo, hi| {
-            (range.start + lo..range.start + hi).map(&f).collect()
-        }))
+        // A descending range is empty, so clamp it to one that ascends.
+        let stop = range.end.max(range.start);
+        let size = self.block_size(stop - range.start);
+        mapping::map_range(&self.inner, size, range.start, stop, f)
     }
 
     /// Return one independent accumulator per nonempty range partition.
+    #[partial]
     pub fn fold_range<A, Init, Step>(&self, range: Range<usize>, init: Init, step: Step) -> Vec<A>
     where
-        A: Send,
-        Init: Fn() -> A + Sync,
-        Step: Fn(A, usize) -> A + Sync,
+        A: Drop + Send,
+        Init: Drop + Fn<0>() -> A + Sync,
+        Step: Drop + Fn<0>(A, usize) -> A + Sync,
+        requires starts { (arguments : _) → Init-Fn.pre init arguments }
+        requires steps { (arguments : _) → Step-Fn.pre step arguments }
+        requires init_never_panics { (call : _) (it : _) (arguments : _) → Init-Fn.call-allows call it arguments panic → ⊥ }
+        requires step_never_panics { (call : _) (it : _) (arguments : _) → Step-Fn.call-allows call it arguments panic → ⊥ }
+        ensures folded { (first : _) (function : _) → mapping_specs.Always (Init-Fn.post init) first → mapping_specs.IndexSteps (Step-Fn.post step) function → (stop : _) × (spans : _) × (stop - range.start ≡ range.end - range.start) × mapping_specs.Spans range.start stop spans × AllZip (λ span part. part ≡ mapping_specs.index_folded function first span.0 (span.1 - span.0)) spans result }
     {
-        let len = range.end.saturating_sub(range.start);
-        self.map_blocks(len, |lo, hi| {
-            (range.start + lo..range.start + hi).fold(init(), &step)
-        })
+        let stop = range.end.max(range.start);
+        let parts = self.partitions(stop - range.start);
+        mapping::fold_range(&self.inner, parts, range.start, stop, init, step)
     }
 
     /// Visit each index once. The actions can run in any order.
+    #[partial]
     pub fn for_each_range<F>(&self, range: Range<usize>, f: F)
     where
-        F: Fn(usize) + Sync,
+        F: Drop + Fn<0>(usize) + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
     {
-        self.fold_range(range, || (), |(), index| f(index));
+        let stop = range.end.max(range.start);
+        let parts = self.partitions(stop - range.start);
+        mapping::fold_range(
+            &self.inner,
+            parts,
+            range.start,
+            stop,
+            || panics_only_if { ⊥ } { () },
+            |total, index|
+                requires { (arguments : _) → F-Fn.pre f.now arguments }
+                panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+            { f(index) },
+        );
     }
 }

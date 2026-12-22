@@ -1,14 +1,13 @@
+ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { use Rattle.searching.specs as searching_specs };
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
+ghost { from native.List use drop, get_elem?, length };
+ghost { from std.Path use ◌≡◌ };
+
 use crate::Pool;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Search {
-    First,
-    Last,
-    Any,
-}
-
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Drop)]
 pub struct LengthMismatch {
     pub left: usize,
     pub right: usize,
@@ -16,134 +15,81 @@ pub struct LengthMismatch {
 
 impl Pool {
     /// Supply the global zero-based input index to each callback.
+    #[partial]
     pub fn map_indexed<'a, T, U, F>(&self, input: &'a [T], f: F) -> Vec<U>
     where
         T: Sync,
-        U: Send,
-        F: Fn(usize, &'a T) -> U + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(usize, &'a T) -> U + Sync,
+        requires accepts { (index : _) (item : _) → index < length input.now → F-Fn.pre f (index, item) }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures ordered { mapping_specs.MapsFrom (F-Fn.post f) 0 input.now result }
     {
-        gather::flatten(self.map_partitions(input, |base, items| {
-            items.iter().enumerate().map(|(i, x)| f(base + i, x)).collect()
-        }))
+        mapping::map_indexed(&self.inner, self.block_size(input.len()), input, f)
     }
 
     /// Reject different lengths before invoking the callback.
+    #[partial]
     pub fn zip_map<'a, 'b, A, B, U, F>(
         &self, left: &'a [A], right: &'b [B], f: F,
     ) -> Result<Vec<U>, LengthMismatch>
     where
-        A: Sync,
-        B: Sync,
-        U: Send,
-        F: Fn(&'a A, &'b B) -> U + Sync,
+        A: Drop + Sync,
+        B: Drop + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&'a A, &'b B) -> U + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures ordered { (outputs : _) → result ≡ Ok outputs → mapping_specs.MapsPairs (F-Fn.post f) left.now right.now outputs }
+        ensures decided { length left.now ≡ length right.now → (outputs : _) × result ≡ Ok outputs }
+        ensures refused { (it : _) → result ≡ Err it → (it.left ≡ length left.now) × (it.right ≡ length right.now) }
     {
         if left.len() != right.len() {
             return Err(LengthMismatch { left: left.len(), right: right.len() });
         }
-        Ok(self.map_indexed(left, |i, x| f(x, &right[i])))
-    }
-
-    // Keep the two scans out of line so the compiler can optimize each loop
-    // independently of the caller and of the other traversal.
-    pub(crate) fn search<'a, T: Sync, U, F>(
-        &self, input: &'a [T], order: Search, probe: F,
-    ) -> Option<U>
-    where
-        U: Send,
-        F: Fn(usize, &'a T) -> Option<U> + Sync,
-    {
-        if self.serial(input.len()) {
-            Self::search_serial(input, order, probe)
-        } else {
-            self.search_blocks(input, order, probe)
-        }
-    }
-
-    #[inline(never)]
-    fn search_serial<'a, T: Sync, U, F>(
-        input: &'a [T], order: Search, probe: F,
-    ) -> Option<U>
-    where
-        U: Send,
-        F: Fn(usize, &'a T) -> Option<U> + Sync,
-    {
-        // Reverse the enumerated slice so each item keeps its original index.
-        let mut items = input.iter().enumerate();
-        let visit = |(i, x)| probe(i, x);
-        if order == Search::Last {
-            items.rev().find_map(visit)
-        } else {
-            items.find_map(visit)
-        }
-    }
-
-    // Ranks count from the chosen end of the input. Workers preserve rank order
-    // inside a partition, and map_blocks returns partitions in that same order.
-    #[inline(never)]
-    fn search_blocks<'a, T: Sync, U, F>(
-        &self, input: &'a [T], order: Search, probe: F,
-    ) -> Option<U>
-    where
-        U: Send,
-        F: Fn(usize, &'a T) -> Option<U> + Sync,
-    {
-        let len = input.len();
-        let cutoff = AtomicUsize::new(len);
-        let hits = self.map_blocks(len, |start, end| {
-            let mut block = start;
-            while block < end {
-                // The results travel through map_blocks. A stale cutoff merely
-                // does more work, so a relaxed load once per block suffices.
-                let stop = layout::search_stop(block, end, cutoff.load(Ordering::Relaxed));
-                if stop == block {
-                    break;
-                }
-                if order == Search::Last {
-                    // Ranks [block, stop) cover [len - stop, len - block) in reverse.
-                    let lo = len - stop;
-                    for (offset, x) in input[lo..len - block].iter().enumerate().rev() {
-                        let index = lo + offset;
-                        if let Some(hit) = probe(index, x) {
-                            cutoff.fetch_min(layout::reverse_index(len, index), Ordering::Relaxed);
-                            return Some(hit);
-                        }
-                    }
-                } else {
-                    for index in block..stop {
-                        if let Some(hit) = probe(index, &input[index]) {
-                            let limit = if order == Search::Any { 0 } else { index };
-                            cutoff.fetch_min(limit, Ordering::Relaxed);
-                            return Some(hit);
-                        }
-                    }
-                }
-                block = stop;
-            }
-            None
-        });
-        hits.into_iter().flatten().next()
+        Ok(mapping::zip_map(&self.inner, self.block_size(left.len()), left, right, f))
     }
 
     /// Return the lowest matching index. Later work can stop after a match.
-    pub fn position_first<T: Sync, F: Fn(&T) -> bool + Sync>(
+    #[partial]
+    pub fn position_first<T: Sync, F: Drop + Fn<0>(&T) -> bool + Sync>(
         &self, input: &[T], matches: F,
-    ) -> Option<usize> {
-        self.search(input, Search::First, |i, x| matches(x).then_some(i))
+    ) -> Option<usize>
+        requires accepts { (arguments : _) → F-Fn.pre matches arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { (function : _) → searching_specs.Computes (F-Fn.post matches) function → result ≡ searching_specs.first_index function 0 input.now }
+    {
+        searching::position_first(&self.inner, self.partitions(input.len()), input, matches)
     }
 
     /// Return the highest matching index, searching from the back.
-    pub fn position_last<T: Sync, F: Fn(&T) -> bool + Sync>(
+    #[partial]
+    pub fn position_last<T: Sync, F: Drop + Fn<0>(&T) -> bool + Sync>(
         &self, input: &[T], matches: F,
-    ) -> Option<usize> {
-        self.search(input, Search::Last, |i, x| matches(x).then_some(i))
+    ) -> Option<usize>
+        requires accepts { (arguments : _) → F-Fn.pre matches arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { (function : _) → searching_specs.Computes (F-Fn.post matches) function → result ≡ searching_specs.last_index function 0 input.now }
+    {
+        searching::position_last(&self.inner, self.partitions(input.len()), input, matches)
     }
 
     /// A match anywhere can stop pending work. In-flight callbacks may finish.
-    pub fn any<T: Sync, F: Fn(&T) -> bool + Sync>(&self, input: &[T], f: F) -> bool {
-        self.search(input, Search::Any, |_, x| f(x).then_some(())).is_some()
+    #[partial]
+    pub fn any<T: Sync, F: Drop + Fn<0>(&T) -> bool + Sync>(&self, input: &[T], f: F) -> bool
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { (function : _) → searching_specs.Computes (F-Fn.post f) function → result ≡ searching_specs.any_passes function input.now }
+    {
+        searching::any(&self.inner, self.partitions(input.len()), input, f)
     }
 
-    pub fn all<T: Sync, F: Fn(&T) -> bool + Sync>(&self, input: &[T], f: F) -> bool {
-        !self.any(input, |x| !f(x))
+    #[partial]
+    pub fn all<T: Sync, F: Drop + Fn<0>(&T) -> bool + Sync>(&self, input: &[T], f: F) -> bool
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { (function : _) → searching_specs.Computes (F-Fn.post f) function → result ≡ searching_specs.all_pass function input.now }
+    {
+        searching::all(&self.inner, self.partitions(input.len()), input, f)
     }
 }

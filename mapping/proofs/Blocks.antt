@@ -1,0 +1,217 @@
+-- Filtering each block and joining the results filters the whole input.
+mod Blocks where
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from Rattle.mapping.specs use Kept, MapsFrom, Starts, chosen, count, rejected, selected, sum
+from native.List use length, length-append
+from std.Bool use Bool, false, true
+from RattleGenerated.Prelude use Option, Some, None
+from RattleLemmas.Lists use flat_map
+from Rattle.pool.specs.Lemmas.Lists use All-split
+from RattleLemmas.Proofs.Quantifiers use All-cons, All-nil
+from RattleLemmas.Quantifiers use All, AllZip
+from RattleOwnership.References use RefValue
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc
+from std.Path use ◌≡◌, ap, refl, subst, sym, ◌∙◌
+
+mod _ {T U : Type 0} (post : RefValue T → Option U → Type 0) where
+  -- Values kept earlier stay in front.
+  pub prefix : (front : List U) (inputs : List T) (kept answer : List U)
+      → Kept post inputs kept answer → Kept post inputs (front ++ kept) (front ++ answer)
+  prefix front [] kept answer same = ap (λ it. front ++ it) same
+  prefix front (_ ∷ rest) kept answer (None, gives, later) =
+      (None, gives, prefix front rest kept answer later)
+  prefix front (_ ∷ rest) kept answer (Some value, gives, later) =
+      (Some value, gives,
+        subst (λ it. Kept post rest it (front ++ answer)) (sym (append_assoc front kept [ value ]))
+          (prefix front rest (kept ++ [ value ]) answer later))
+
+  -- A second list of inputs continues from what the first one kept.
+  pub continue : (first second : List T) (kept middle answer : List U)
+      → Kept post first kept middle → Kept post second middle answer
+      → Kept post (first ++ second) kept answer
+  continue [] second kept middle answer same later =
+      subst (λ it. Kept post second it answer) same later
+  continue (_ ∷ rest) second kept middle answer (None, gives, more) later =
+      (None, gives, continue rest second kept middle answer more later)
+  continue (_ ∷ rest) second kept middle answer (Some value, gives, more) later =
+      (Some value, gives, continue rest second (kept ++ [ value ]) middle answer more later)
+
+mod _ {T U : Type 0} (post : RefValue T → Option U → Type 0) {B : Type 0} (items : B → List T) where
+  pub all_blocks : (blocks : List B) (parts : List (List U)) (kept : List U)
+      → AllZip (λ block part. Kept post (items block) [] part) blocks parts
+      → Kept post (flat_map items blocks) kept (kept ++ flat_map (λ it. it) parts)
+  all_blocks [] [] kept _ = append-nil kept
+  all_blocks [] (_ ∷ _) kept none = absurd none
+  all_blocks (_ ∷ _) [] kept none = absurd none
+  all_blocks (block ∷ blocks) (part ∷ parts) kept (here, later) =
+      continue post (items block) (flat_map items blocks) kept (kept ++ part)
+        (kept ++ (part ++ flat_map (λ it. it) parts))
+        (subst (λ it. Kept post (items block) it (kept ++ part)) (append-nil kept)
+          (prefix post kept (items block) [] part here))
+        (subst (λ it. Kept post (flat_map items blocks) (kept ++ part) it)
+          (append_assoc kept part (flat_map (λ it. it) parts))
+          (all_blocks blocks parts (kept ++ part) later))
+
+-- A promise about every input covers the inputs of each block.
+pub all_within : {T B : Type 0} (P : T → Type 0) (items : B → List T) (blocks : List B)
+    → All P (flat_map items blocks) → All (λ block. All P (items block)) blocks
+all_within P items [] _ = All-nil λ block. All P (items block)
+all_within P items (block ∷ blocks) each =
+    let (here, later) = All-split P (items block) (flat_map items blocks) each in
+    All-cons (λ it. All P (items it)) block blocks here (all_within P items blocks later)
+
+pub count-append : {T : Type 0} (test : T → Bool) (front back : List T)
+    → count test (front ++ back) ≡ count test front + count test back
+count-append test [] back = omega
+count-append test (item ∷ rest) back = step (test item) (count-append test rest back)
+  where
+    step : (answer : Bool)
+        → count test (rest ++ back) ≡ count test rest + count test back
+        → elim answer [ true ↦ 1 + count test (rest ++ back) | false ↦ count test (rest ++ back) ]
+          ≡ elim answer [ true ↦ 1 + count test rest | false ↦ count test rest ] + count test back
+    step true later = omega only later
+    step false later = later
+
+mod _ {T B : Type 0} (items : B → List T) where
+  pub count_blocks : (test : T → Bool) (blocks : List B) (parts : List ℕ)
+      → AllZip (λ block part. part ≡ count test (items block)) blocks parts
+      → sum parts ≡ count test (flat_map items blocks)
+  count_blocks test [] [] _ = refl
+  count_blocks test [] (_ ∷ _) none = absurd none
+  count_blocks test (_ ∷ _) [] none = absurd none
+  count_blocks test (block ∷ blocks) (part ∷ parts) (here, later) =
+      omega only (here, count_blocks test blocks parts later,
+        count-append test (items block) (flat_map items blocks))
+
+  pub bound_blocks : (blocks : List B) (parts : List ℕ)
+      → AllZip (λ block part. part ≤ length (items block)) blocks parts
+      → sum parts ≤ length (flat_map items blocks)
+  bound_blocks [] [] _ = omega
+  bound_blocks [] (_ ∷ _) none = absurd none
+  bound_blocks (_ ∷ _) [] none = absurd none
+  bound_blocks (block ∷ blocks) (part ∷ parts) (here, later) =
+      omega only (here, bound_blocks blocks parts later,
+        length-append (items block) (flat_map items blocks))
+
+pub starts-push : {T : Type 0} (base : ℕ) (blocks : List (ℕ × RefValue (List T))) (start : ℕ)
+    (block : RefValue (List T))
+    → Starts base blocks
+    → start ≡ base + length (flat_map (λ it. it.1.now) blocks)
+    → Starts base (blocks ++ [ (start, block) ])
+starts-push base [] start block _ at = (omega only at, tt)
+starts-push base (first ∷ rest) start block (here, later) at =
+    (here, starts-push (base + length first.1.now) rest start block later
+      (omega only (at, length-append first.1.now (flat_map (λ it. it.1.now) rest))))
+
+-- No block reaches past the end of the input.
+pub starts-inside : {T : Type 0} (base : ℕ) (blocks : List (ℕ × RefValue (List T)))
+    → Starts base blocks
+    → All (λ it. it.0 + length it.1.now ≤ base + length (flat_map (λ it. it.1.now) blocks)) blocks
+starts-inside {T} base [] _ =
+    All-nil λ it. it.0 + length it.1.now ≤ base + length (flat_map {A = ℕ × RefValue (List T)} (λ it. it.1.now) [])
+starts-inside base (first ∷ rest) (here, later) =
+    let sum = length-append first.1.now (flat_map (λ it. it.1.now) rest) in
+    let more = starts-inside (base + length first.1.now) rest later in
+    All-cons (λ it. it.0 + length it.1.now ≤ base + length (flat_map (λ it. it.1.now) (first ∷ rest)))
+      first rest (omega only (here, sum))
+      (λ i default inside. omega only (more i default inside, sum))
+
+mod _ {T U : Type 0} (post : ℕ × RefValue T → U → Type 0) where
+  pub maps_from-append : (base : ℕ) (xs xs' : List T) (ys ys' : List U)
+      → MapsFrom post base xs ys
+      → MapsFrom post (base + length xs) xs' ys'
+      → MapsFrom post base (xs ++ xs') (ys ++ ys')
+  maps_from-append base [] xs' [] ys' _ later =
+      subst (λ it. MapsFrom post it xs' ys') omega later
+  maps_from-append base [] xs' (_ ∷ _) ys' none _ = absurd none
+  maps_from-append base (_ ∷ _) xs' [] ys' none _ = absurd none
+  maps_from-append base (x ∷ xs) xs' (y ∷ ys) ys' (here, more) later =
+      (here, maps_from-append (base + 1) xs xs' ys ys' more
+        (subst (λ it. MapsFrom post it xs' ys') omega later))
+
+  pub indexed_blocks : (base : ℕ) (blocks : List (ℕ × RefValue (List T))) (parts : List (List U))
+      → Starts base blocks
+      → AllZip (λ block part. MapsFrom post block.0 block.1.now part) blocks parts
+      → MapsFrom post base (flat_map (λ it. it.1.now) blocks) (flat_map (λ it. it) parts)
+  indexed_blocks base [] [] _ _ = tt
+  indexed_blocks base [] (_ ∷ _) _ none = absurd none
+  indexed_blocks base (_ ∷ _) [] _ none = absurd none
+  indexed_blocks base (block ∷ blocks) (part ∷ parts) (at, starts) (here, later) =
+      maps_from-append base block.1.now (flat_map (λ it. it.1.now) blocks) part (flat_map (λ it. it) parts)
+        (subst (λ it. MapsFrom post it block.1.now part) at here)
+        (indexed_blocks (base + length block.1.now) blocks parts starts later)
+
+pub maps_from-weaken : {T U : Type 0} (post post' : ℕ × RefValue T → U → Type 0)
+    → ((at : ℕ × RefValue T) (output : U) → post at output → post' at output)
+    → (base : ℕ) (inputs : List T) (outputs : List U)
+    → MapsFrom post base inputs outputs → MapsFrom post' base inputs outputs
+maps_from-weaken post post' weaken base [] [] _ = tt
+maps_from-weaken post post' weaken base [] (_ ∷ _) none = absurd none
+maps_from-weaken post post' weaken base (_ ∷ _) [] none = absurd none
+maps_from-weaken post post' weaken base (input ∷ inputs) (output ∷ outputs) (here, later) =
+    (weaken (base, record { now = input }) output here,
+      maps_from-weaken post post' weaken (base + 1) inputs outputs later)
+
+mod _ {T : Type 0} (test : T → Bool) where
+  pub selected-append : (front back : List T)
+      → selected test (front ++ back) ≡ selected test front ++ selected test back
+  selected-append [] back = refl
+  selected-append (item ∷ rest) back = step (test item) (selected-append rest back)
+    where
+      step : (answer : Bool)
+          → selected test (rest ++ back) ≡ selected test rest ++ selected test back
+          → elim answer [ true ↦ item ∷ selected test (rest ++ back) | false ↦ selected test (rest ++ back) ]
+            ≡ elim answer [ true ↦ item ∷ selected test rest | false ↦ selected test rest ] ++ selected test back
+      step true later = ap (λ it. item ∷ it) later
+      step false later = later
+
+  pub rejected-append : (front back : List T)
+      → rejected test (front ++ back) ≡ rejected test front ++ rejected test back
+  rejected-append [] back = refl
+  rejected-append (item ∷ rest) back = step (test item) (rejected-append rest back)
+    where
+      step : (answer : Bool)
+          → rejected test (rest ++ back) ≡ rejected test rest ++ rejected test back
+          → elim answer [ true ↦ rejected test (rest ++ back) | false ↦ item ∷ rejected test (rest ++ back) ]
+            ≡ elim answer [ true ↦ rejected test rest | false ↦ item ∷ rejected test rest ] ++ rejected test back
+      step true later = later
+      step false later = ap (λ it. item ∷ it) later
+
+-- Joining what each block gives is the whole input's answer.
+pub joined_blocks : {T U B P : Type 0} (whole : List T → List U)
+    → (whole [] ≡ [])
+    → ((front back : List T) → whole (front ++ back) ≡ whole front ++ whole back)
+    → (items : B → List T) (outputs : P → List U) (blocks : List B) (parts : List P)
+    → AllZip (λ block part. outputs part ≡ whole (items block)) blocks parts
+    → flat_map outputs parts ≡ whole (flat_map items blocks)
+joined_blocks whole empty split items outputs [] [] _ = sym empty
+joined_blocks whole empty split items outputs [] (_ ∷ _) none = absurd none
+joined_blocks whole empty split items outputs (_ ∷ _) [] none = absurd none
+joined_blocks whole empty split items outputs (block ∷ blocks) (part ∷ parts) (here, later) =
+    ap (λ it. it ++ flat_map outputs parts) here
+      ∙ ap (λ it. whole (items block) ++ it) (joined_blocks whole empty split items outputs blocks parts later)
+      ∙ sym (split (items block) (flat_map items blocks))
+
+-- What a filter still has to do after one answer.
+abbrev Next : {T U : Type 0} → (RefValue T → Option U → Type 0) → List T → List U → List U → Option U → Type 0
+Next post rest kept answer output =
+    elim output [ None ↦ Kept post rest kept answer | Some value ↦ Kept post rest (kept ++ [ value ]) answer ]
+
+-- When each answer is `chosen`, what a filter keeps is what the test selects.
+pub kept-selected : {T : Type 0} (test : T → Bool) (post : RefValue T → Option T → Type 0)
+    → ((input : RefValue T) (output : Option T) → post input output → output ≡ chosen test input.now)
+    → (inputs kept answer : List T)
+    → Kept post inputs kept answer → answer ≡ kept ++ selected test inputs
+kept-selected test post gives [] kept answer same = same ∙ sym (append-nil kept)
+kept-selected {T} test post gives (item ∷ rest) kept answer (output, does, later) =
+    step (test item)
+      (subst (λ it. Next post rest kept answer it)
+        (gives (record { now = item }) output does) later)
+      (λ more it. kept-selected test post gives rest more answer it)
+  where
+    step : (passes : Bool)
+        → Next post rest kept answer (elim passes [ true ↦ Some item | false ↦ None ])
+        → ((more : List T) → Kept post rest more answer → answer ≡ more ++ selected test rest)
+        → answer ≡ kept ++ elim passes [ true ↦ item ∷ selected test rest | false ↦ selected test rest ]
+    step true later next = next (kept ++ [ item ]) later ∙ append_assoc kept [ item ] (selected test rest)
+    step false later next = next kept later

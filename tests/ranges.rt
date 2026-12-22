@@ -1,4 +1,3 @@
-#![dialect(Rust)]
 use parallel::Pool;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

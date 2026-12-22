@@ -1,0 +1,25 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.owning.crate.given {𝓁} as goal
+use Rattle.owning.specs as specs
+from RattleLemmas.Quantifiers use AllZip
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub each : (generics : _) → goal.each-given {0} generics
+each generics = record {
+  loop-item = λ now. (tail : List generics.U.Value)
+    → AllZip (generics.F-Fn.post now.f.now) now.item-iterator tail
+    → AllZip (generics.F-Fn.post now.f.now) now.args.items (now.outputs ++ tail);
+}
+
+abbrev pub cut : (generics : _) → goal.cut-given {0} generics
+cut generics = record {
+  loop-input = λ now. now.input ++ specs.backward (λ slot. slot.0) now.slots ≡ now.args.input;
+}
+
+abbrev pub join_back : (generics : _) → goal.join_back-given {0} generics
+join_back generics = record {
+  loop-slots = λ now. now.output ++ specs.backward (λ slot. slot.1) now.slots
+    ≡ specs.backward (λ slot. slot.1) now.args.slots;
+}

@@ -1,7 +1,7 @@
 # API reference
 
 Import `parallel::Pool`. The [library source](src/lib.rt) gives the exact
-generic bounds. Unless a method says otherwise, the pool borrows the input
+generic bounds and [contracts](CONTRIBUTING.md#proof-coverage). Unless a method says otherwise, the pool borrows the input
 and returns results in slice order. A callback can run on any participating
 thread. Do not depend on the order of its side effects.
 
@@ -45,7 +45,7 @@ input. A reversed or empty range runs no callbacks.
 | `map_into(xs, output, f)` | Overwrite an initialized slice in input order. Return `Ok(())` on success. A length mismatch reports the input and output lengths. |
 | `zip_map_into(left, right, output, f)` | Write one result per pair into an existing slice. Check left against right first, then left against output. |
 | `map_owned(values, f)` | Consume a vector and move each item into its callback. Requires `Send` for inputs. No cloning or shared access to input items. |
-| `flat_map(xs, f)` | Expand each item with an `IntoIterator`. Process inputs in parallel and iterate each expansion locally. Collect in outer and then inner order. |
+| `flat_map(xs, f)` | Expand each item with an `IntoIterator`. Process inputs in parallel and iterate each expansion locally. Collect in outer and then inner order. When work splits, it starts threads for the call. |
 | `map_indexed(xs, f)` | Pass `(index, &item)` to the callback. Indexes start at zero. |
 | `zip_map(left, right, f)` | Transform matching positions. Returns `Err(LengthMismatch { left, right })` with both lengths before any callback if lengths differ. |
 | `filter(xs, keep)` | Clone matching elements into a new vector. |
@@ -90,7 +90,7 @@ chain once. [Example](examples/pipeline.rt)
 | `collect()` | A vector in original relative order. The pipeline may borrow from the input. |
 | `collect_into_vec(output)` | Replace a mutable vector with surviving items in input order. The vector follows the same reuse rules as `filter_map_into`. |
 | `count()` | Number of retained items. |
-| `sum()` | Sum of partition sums using the item type's `Sum` implementation. |
+| `sum()` | Sum of partition sums using the item type's `Sum` implementation. When work splits, it starts threads for the call. |
 | `min()`, `max()` | First minimum or last maximum under `Ord`. Empty pipelines yield `None`. |
 | `reduce_with(combine)` | Combine items in partition order. Empty pipelines yield `None`. |
 | `reduce(identity, combine)` | Same as `reduce_with`, calling `identity()` only when empty. |

@@ -1,0 +1,90 @@
+-- Reducing each block and merging the results reduces the whole input.
+mod Reductions where
+from Rattle.mapping.specs use Associative, Identity, folded, map_folded, merge, reduced
+from RattleGenerated.Prelude use Option, Some, None
+from RattleLemmas.Lists use flat_map
+from RattleLemmas.Quantifiers use AllZip
+from std.List use List, [], ◌∷◌, ◌++◌, append-nil
+from std.Path use ◌≡◌, ◌∙◌, ap, refl, sym
+
+mod _ {T : Type 0} (function : T → T → T) where
+  folded-append : (start : T) (front back : List T)
+      → folded function start (front ++ back) ≡ folded function (folded function start front) back
+  folded-append start [] back = refl
+  folded-append start (item ∷ rest) back = folded-append (function start item) rest back
+
+  mod _ (associative : Associative function) where
+    folded-shift : (a b : T) (rest : List T)
+        → folded function (function a b) rest ≡ function a (folded function b rest)
+    folded-shift a b [] = refl
+    folded-shift a b (item ∷ rest) =
+        ap (λ it. folded function it rest) (associative a b item)
+          ∙ folded-shift a (function b item) rest
+
+    merge-associative : (a b c : Option T)
+        → merge function (merge function a b) c ≡ merge function a (merge function b c)
+    merge-associative None b c = refl
+    merge-associative (Some a) None c = refl
+    merge-associative (Some a) (Some b) None = refl
+    merge-associative (Some a) (Some b) (Some c) = ap (λ it. Some it) (associative a b c)
+
+    reduced-append : (front back : List T)
+        → reduced function (front ++ back) ≡ merge function (reduced function front) (reduced function back)
+    reduced-append [] back = refl
+    reduced-append (first ∷ rest) [] = ap (λ it. Some (folded function first it)) (append-nil rest)
+    reduced-append (first ∷ rest) (item ∷ back) =
+        ap (λ it. Some it) (folded-append first rest (item ∷ back)
+          ∙ folded-shift (folded function first rest) item back)
+
+    merge-none : (a : Option T) → merge function a None ≡ a
+    merge-none None = refl
+    merge-none (Some _) = refl
+
+    pub reduce_blocks : {B : Type 0} (items : B → List T) (total : Option T)
+        (blocks : List B) (parts : List (Option T))
+        → AllZip (λ block part. part ≡ reduced function (items block)) blocks parts
+        → folded (merge function) total parts
+          ≡ merge function total (reduced function (flat_map items blocks))
+    reduce_blocks items total [] [] _ = sym (merge-none total)
+    reduce_blocks items total [] (_ ∷ _) none = absurd none
+    reduce_blocks items total (_ ∷ _) [] none = absurd none
+    reduce_blocks items total (block ∷ blocks) (part ∷ parts) (here, later) =
+        reduce_blocks items (merge function total part) blocks parts later
+          ∙ merge-associative total part (reduced function (flat_map items blocks))
+          ∙ ap (λ it. merge function total (merge function it (reduced function (flat_map items blocks)))) here
+          ∙ ap (merge function total) (sym (reduced-append (items block) (flat_map items blocks)))
+
+-- With a two-sided identity, each block can start afresh.
+mod _ {T U : Type 0} (map : T → U) (combine : U → U → U) (start : U)
+    (associative : Associative combine) (identity : Identity combine start) where
+  map_folded-append : (total : U) (front back : List T)
+      → map_folded map combine total (front ++ back)
+        ≡ map_folded map combine (map_folded map combine total front) back
+  map_folded-append total [] back = refl
+  map_folded-append total (item ∷ rest) back = map_folded-append (combine total (map item)) rest back
+
+  map_folded-shift : (a b : U) (rest : List T)
+      → map_folded map combine (combine a b) rest ≡ combine a (map_folded map combine b rest)
+  map_folded-shift a b [] = refl
+  map_folded-shift a b (item ∷ rest) =
+      ap (λ it. map_folded map combine it rest) (associative a b (map item))
+        ∙ map_folded-shift a (combine b (map item)) rest
+
+  afresh : (total : U) (rest : List T)
+      → map_folded map combine total rest ≡ combine total (map_folded map combine start rest)
+  afresh total rest =
+      ap (λ it. map_folded map combine it rest) (sym (identity total).1)
+        ∙ map_folded-shift total start rest
+
+  pub map_reduce_blocks : {B : Type 0} (items : B → List T) (total : U)
+      (blocks : List B) (parts : List U)
+      → AllZip (λ block part. part ≡ map_folded map combine start (items block)) blocks parts
+      → folded combine total parts ≡ map_folded map combine total (flat_map items blocks)
+  map_reduce_blocks items total [] [] _ = refl
+  map_reduce_blocks items total [] (_ ∷ _) none = absurd none
+  map_reduce_blocks items total (_ ∷ _) [] none = absurd none
+  map_reduce_blocks items total (block ∷ blocks) (part ∷ parts) (here, later) =
+      map_reduce_blocks items (combine total part) blocks parts later
+        ∙ ap (λ it. map_folded map combine it (flat_map items blocks))
+            (ap (combine total) here ∙ sym (afresh total (items block)))
+        ∙ sym (map_folded-append total (items block) (flat_map items blocks))

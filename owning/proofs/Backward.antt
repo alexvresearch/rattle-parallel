@@ -1,0 +1,54 @@
+-- Parts that were cut from the end, joined back in order.
+mod Backward where
+from Rattle.owning.specs use backward
+from RattleGenerated.Prelude use Some
+from RattleLemmas.Quantifiers use AllZip
+from Prim.Native.Nat use ℕ, ◌-◌, suc, zero
+from native.List use get_elem?, length, take
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ◌≡◌, ◌∙◌, ap, refl, sym
+
+pub backward-append : {S T : Type 0} (items : S → List T) (slots : List S) (slot : S)
+    → backward items (slots ++ [ slot ]) ≡ items slot ++ backward items slots
+backward-append items [] slot = sym (append-nil (items slot))
+backward-append items (first ∷ rest) slot =
+    ap (λ it. it ++ items first) (backward-append items rest slot)
+      ∙ append_assoc (items slot) (backward items rest) (items first)
+
+split-at : {S : Type 0} (slots : List S) (at : ℕ) (slot : S)
+    → length slots ≡ suc at → get_elem? slots at ≡ Some slot
+    → slots ≡ take at slots ++ [ slot ]
+split-at [] at slot long _ = absurd (omega only long)
+split-at (first ∷ []) zero slot _ is = cc
+split-at (first ∷ next ∷ rest) zero slot long _ = absurd (omega only long)
+split-at (first ∷ rest) (suc at) slot long is = ap (λ it. first ∷ it) (split-at rest at slot (omega only long) is)
+
+pub split-last : {S : Type 0} (slots : List S) (slot : S)
+    → get_elem? slots (length slots - 1) ≡ Some slot
+    → slots ≡ take (length slots - 1) slots ++ [ slot ]
+split-last [] slot never = cc
+split-last (first ∷ rest) slot is = split-at (first ∷ rest) (length (first ∷ rest) - 1) slot omega is
+
+pub zip-append : {A B : Type 0} (R : A → B → Type 0) (a : List A) (b : List B) (c : List A) (d : List B)
+    → AllZip R a b → AllZip R c d → AllZip R (a ++ c) (b ++ d)
+zip-append R [] [] c d _ later = later
+zip-append R [] (_ ∷ _) c d none _ = absurd none
+zip-append R (_ ∷ _) [] c d none _ = absurd none
+zip-append R (_ ∷ a) (_ ∷ b) c d (here, more) later = (here, zip-append R a b c d more later)
+
+pub backward-zip : {A B S : Type 0} (R : A → B → Type 0) (Gives : S → S → Type 0)
+    (before : S → List A) (after : S → List B)
+    → ((old new : S) → Gives old new → AllZip R (before old) (after new))
+    → (olds news : List S)
+    → AllZip Gives olds news
+    → AllZip R (backward before olds) (backward after news)
+backward-zip R Gives before after each [] [] _ = tt
+backward-zip R Gives before after each [] (_ ∷ _) none = absurd none
+backward-zip R Gives before after each (_ ∷ _) [] none = absurd none
+backward-zip R Gives before after each (old ∷ olds) (new ∷ news) (here, later) =
+    zip-append R (backward before olds) (backward after news) (before old) (after new)
+      (backward-zip R Gives before after each olds news later) (each old new here)
+
+pub nothing : {S : Type 0} (slots : List S) → length slots ≡ 0 → slots ≡ []
+nothing [] _ = refl
+nothing (_ ∷ _) long = absurd (omega only long)

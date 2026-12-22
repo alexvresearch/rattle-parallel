@@ -10,13 +10,13 @@ container, so the Docker daemon does not need a host directory mount.
 | --- | --- |
 | `./run tests/sort.rt` | One program, including assertions about stable ties and uneven splits |
 | `./run test` | All runtime suites, including layout and gather |
-| `./run prove` | AnTT contracts for layout and gather |
-| `./run check` | Runtime suites, all examples, then both proof targets |
+| `./run prove` | AnTT contracts for the whole library |
+| `./run check` | Runtime suites, all examples, then the proofs |
 | `./run benchmark --smoke` | Cross-language result checks on 8,193 elements |
 
 The compiler prints a notice for unproved builds. The runtime suites and
 examples use this mode. Check the exit status of the proof command for the
-component proofs.
+library itself.
 
 ## Change an operation
 
@@ -34,27 +34,33 @@ component proofs.
 
 ## Proof coverage
 
-- [Layout](layout/src/lib.rt) is total. Its contracts specify the endpoints
-  and sizes of balanced partitions, including the remainder, empty input
-  and invalid indices. In [partitioned search](src/indexed.rt), `search_stop`
-  proves the exact next block endpoint, progress while work remains and
-  a maximum width of 64. It stops at the end or the supplied cutoff.
-  `reverse_index` proves the exact index from the right for a valid rank
-  and returns the slice length otherwise. See the
-  [proof](layout/proofs/Lib.antt) and [boundary tests](layout/tests/main.rt).
-- [Gather](gather/src/lib.rt) proves that both `flatten` and
-  `flatten_into` produce the [ordered concatenation](gather/specs/Lib.antt)
-  of the supplied vectors on return. For `flatten_into`, the destination
-  may already contain values. The proof covers its final contents and the
-  declared `Drop` postcondition for each old element. See the
-  [loop invariants](gather/proofs/Invariants.antt) and
-  [replacement tests](gather/tests/main.rt).
+The library is plain Rattle and every target is proved, including the
+public [library target](BUILD.bazel). The proofs rule out bad indices and
+arithmetic overflow in the library's own code. Its contracts also describe
+the results.
 
-The public [library target](BUILD.bazel) is unproved. These component
-proofs rely on the toolchain and upstream dependencies. They assume the
-given cutoff and input vectors. [Search tests](tests/search.rt) check
-serial traversal order and how workers share the cutoff. The serial
-path uses slice iterators and has runtime coverage only.
-[Collection tests](tests/reuse.rt) check filtering, callback counts
-and retained capacity. Scheduling, sorting and end-to-end parallel
-execution also have runtime coverage only.
+| Part | What its contracts say |
+| --- | --- |
+| [Layout](layout/src/lib.rt) | Endpoints and sizes of balanced partitions, search block endpoints and reverse indices |
+| [Gather](gather/src/lib.rt) | Worker vectors joined in order, into a new or an existing vector |
+| [Mapping](mapping/src/lib.rt) | Maps, filters, partitions, counts, folds, reductions, scans and the first failure of `try_map` |
+| [In place](inplace/src/lib.rt) | Chunks, windows, mutable access and writes into existing slices |
+| [Owning](owning/src/lib.rt) | `map_owned` and `join` |
+| [Searching](searching/src/lib.rt) | First and last matches, `any` and `all` |
+| [Sorting](sorting/src/lib.rt) | The result is a permutation in sorted order, and equal items keep their order |
+
+Some contracts depend on the callback. Reductions and scans need an
+associative operator. Searches and filters need a predicate that gives the
+same answer for the same item. Sorts need a total order. Results that clone
+items need clones equal to the originals.
+
+These operations have no contract for their result, and runtime tests cover
+them instead: `sum`, `min`, `max`, `flat_map`, `try_for_each`, the iterator's
+`for_each`, `for_each_range`, and the adapters `map`, `filter` and
+`filter_map` on an iterator. The terminal operations state what a whole
+pipeline returns. How often callbacks run, retained capacity and speed
+also have runtime coverage only.
+
+The proofs rely on the toolchain, its standard library and the compiler's
+worker pool. The tests, examples and benchmarks are plain Rattle too, but
+they are built without proofs.

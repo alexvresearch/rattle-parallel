@@ -1,9 +1,15 @@
-#![dialect(Rust)]
 
 //! Ordered parallel operations on slices with a reusable set of workers.
+ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from Rattle.pool.specs.Map use Accepts, Maps };
+ghost { from RattleLemmas.Quantifiers use All, AllZip };
+
+#[derive(Drop)]
 pub struct Pool {
     inner: pool::Pool,
     min_len: usize,
+    ghost positive: { 0 < min_len },
 }
 
 mod chunks;
@@ -54,44 +60,30 @@ impl Pool {
     }
 
     /// Process a contiguous slice in each job. Results are in partition order.
+    #[partial]
     pub fn map_partitions<'a, T, U, F>(&self, input: &'a [T], f: F) -> Vec<U>
     where
         T: Sync,
-        U: Send,
-        F: Fn(usize, &'a [T]) -> U + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(usize, &'a [T]) -> U + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures cut { (blocks : _) × mapping_specs.Cuts input.now blocks × AllZip (F-Fn.post f) blocks result }
     {
-        self.map_blocks(input.len(), |start, end| f(start, &input[start..end]))
-    }
-
-    fn map_blocks<U, F>(&self, len: usize, f: F) -> Vec<U>
-    where
-        U: Send,
-        F: Fn(usize, usize) -> U + Sync,
-    {
-        let parts = self.partitions(len);
-        if parts == 0 {
-            return Vec::new();
-        }
-        if parts == 1 {
-            return vec![f(0, len)];
-        }
-        let ids: Vec<usize> = (0..parts).collect();
-        self.inner.map(&ids, |i| {
-            let (start, end) = bounds(len, parts, *i);
-            f(start, end)
-        })
+        mapping::map_partitions(&self.inner, self.partitions(input.len()), input, f)
     }
 
     /// Return one result for each input, preserving the order of the slice.
+    #[partial]
     pub fn map<T, U, F>(&self, input: &[T], f: F) -> Vec<U>
     where
         T: Send + Sync,
-        U: Send,
-        F: Fn(&T) -> U + Send + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&T) -> U + Send + Sync,
+        requires accepts { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) f) input.now }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures ordered { Maps (record { pre = F-Fn.pre; post = F-Fn.post }) f input.now result }
     {
-        if self.serial(input.len()) {
-            return input.iter().map(f).collect();
-        }
-        self.inner.map(input, f)
+        mapping::map(&self.inner, self.serial(input.len()), input, f)
     }
 }

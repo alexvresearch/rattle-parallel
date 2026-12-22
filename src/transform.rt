@@ -1,43 +1,53 @@
-use crate::{bounds, Pool};
-use core::sync::TakeOnce;
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from RattleLemmas.Lists use flat_map };
+ghost { from RattleLemmas.Quantifiers use All, AllZip };
+ghost { from native.List use drop, get_elem?, length };
+
+use crate::Pool;
 
 impl Pool {
     /// Consume the vector and move each element into its callback exactly once.
-    pub fn map_owned<T, U, F>(&self, mut input: Vec<T>, f: F) -> Vec<U>
+    #[partial]
+    pub fn map_owned<T, U, F>(&self, input: Vec<T>, f: F) -> Vec<U>
     where
-        T: Send,
-        U: Send,
-        F: Fn(T) -> U + Sync,
+        T: Drop + Send,
+        U: Drop + Send,
+        F: Drop + Fn<0>(T) -> U + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires input_drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        requires output_drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures { AllZip (F-Fn.post f) input result }
     {
-        let len = input.len();
-        let parts = self.partitions(len);
-        if parts <= 1 {
-            return input.into_iter().map(f).collect();
-        }
-
-        // Split from the end so that only the new partition moves each time.
-        let mut jobs = Vec::with_capacity(parts);
-        for i in (1..parts).rev() {
-            let (start, _) = bounds(len, parts, i);
-            jobs.push(TakeOnce::new(input.split_off(start)));
-        }
-        jobs.push(TakeOnce::new(input));
-        jobs.reverse();
-        gather::flatten(self.inner.map(&jobs, |job| {
-            job.take().unwrap().into_iter().map(&f).collect()
-        }))
+        let width = self.block_size(input.len()).max(1);
+        owning::map_owned(&self.inner, width, input, f)
     }
 
     /// Expand each item into a local iterator. Preserve both levels of order.
+    #[partial]
     pub fn flat_map<'a, T, I, F>(&self, input: &'a [T], f: F) -> Vec<I::Item>
     where
         T: Sync,
-        I: IntoIterator,
-        I::Item: Send,
-        F: Fn(&'a T) -> I + Sync,
+        I: Drop + IntoIterator,
+        I::Item: Drop + Send,
+        I::IntoIter: Drop,
+        F: Drop + Fn<0>(&'a T) -> I + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
     {
-        gather::flatten(self.map_partitions(input, |_, items| {
-            items.iter().flat_map(&f).collect()
-        }))
+        gather::flatten(mapping::map_partitions_aside(
+            &self.inner,
+            self.partitions(input.len()),
+            input,
+            |_, items|
+                requires { (arguments : _) → F-Fn.pre f.now arguments }
+                panics_only_if { ⊤ }
+            {
+                let mut output = Vec::new();
+                for item in items {
+                    output.extend(f(item));
+                }
+                output
+            },
+        ))
     }
 }

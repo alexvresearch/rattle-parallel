@@ -1,0 +1,79 @@
+-- Scanning each block from its carried total scans the whole input.
+mod Scans where
+from Rattle.mapping.specs use Associative, MapsPairs, advance, carried, folded, preceding, reduced, running
+from RattleGenerated.Prelude use None, Option, Some
+from RattleLemmas.Lists use flat_map
+from RattleLemmas.Quantifiers use AllZip
+from RattleOwnership.References use RefValue
+from native.List use length
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, ◌∙◌, ap, refl, subst, sym
+
+pub zip-length : {A B : Type 0} {R : A → B → Type 0} (xs : List A) (ys : List B)
+    → AllZip R xs ys → length xs ≡ length ys
+zip-length [] [] _ = refl
+zip-length [] (_ ∷ _) none = absurd none
+zip-length (_ ∷ _) [] none = absurd none
+zip-length (_ ∷ xs) (_ ∷ ys) (_, later) = omega only (zip-length xs ys later)
+
+pub pairs-weaken : {A B U : Type 0} (strong weak : RefValue A × RefValue B → U → Type 0)
+    → ((at : _) (output : U) → strong at output → weak at output)
+    → (lefts : List A) (rights : List B) (outputs : List U)
+    → MapsPairs strong lefts rights outputs → MapsPairs weak lefts rights outputs
+pairs-weaken _ _ _ [] [] [] _ = tt
+pairs-weaken _ _ _ [] [] (_ ∷ _) none = absurd none
+pairs-weaken _ _ _ [] (_ ∷ _) _ none = absurd none
+pairs-weaken _ _ _ (_ ∷ _) [] _ none = absurd none
+pairs-weaken _ _ _ (_ ∷ _) (_ ∷ _) [] none = absurd none
+pairs-weaken strong weak each (_ ∷ lefts) (_ ∷ rights) (output ∷ outputs) (here, later) =
+    (each _ output here, pairs-weaken strong weak each lefts rights outputs later)
+
+mod _ {T : Type 0} (function : T → T → T) where
+  pub running-append : (total : T) (front back : List T)
+      → running function total (front ++ back)
+        ≡ running function total front ++ running function (folded function total front) back
+  running-append total [] back = refl
+  running-append total (item ∷ rest) back =
+      ap (λ it. function total item ∷ it) (running-append (function total item) rest back)
+
+  pub preceding-append : (total : T) (front back : List T)
+      → preceding function total (front ++ back)
+        ≡ preceding function total front ++ preceding function (folded function total front) back
+  preceding-append total [] back = refl
+  preceding-append total (item ∷ rest) back =
+      ap (λ it. total ∷ it) (preceding-append (function total item) rest back)
+
+  mod _ (associative : Associative function) where
+    shift : (a b : T) (rest : List T)
+        → folded function (function a b) rest ≡ function a (folded function b rest)
+    shift a b [] = refl
+    shift a b (item ∷ rest) =
+        ap (λ it. folded function it rest) (associative a b item) ∙ shift a (function b item) rest
+
+    advanced : (total : T) (items : List T)
+        → advance function total (reduced function items) ≡ folded function total items
+    advanced total [] = refl
+    advanced total (first ∷ rest) = sym (shift total first rest)
+
+    mod _ (scan : T → List T → List T)
+        (empty : (total : T) → scan total [] ≡ [])
+        (split : (total : T) (front back : List T)
+          → scan total (front ++ back) ≡ scan total front ++ scan (folded function total front) back)
+        {B : Type 0} (items : B → List T) where
+      pub scanned_blocks : (total : T) (blocks : List B) (totals : List (Option T)) (parts : List (List T))
+          → AllZip (λ block it. it ≡ reduced function (items block)) blocks totals
+          → MapsPairs (λ at part. part ≡ scan at.0.now (items at.1.now)) (carried function total totals) blocks parts
+          → flat_map (λ it. it) parts ≡ scan total (flat_map items blocks)
+      scanned_blocks total [] [] [] _ _ = sym (empty total)
+      scanned_blocks total [] [] (_ ∷ _) _ none = absurd none
+      scanned_blocks total [] (_ ∷ _) _ none _ = absurd none
+      scanned_blocks total (_ ∷ _) [] _ none _ = absurd none
+      scanned_blocks total (_ ∷ _) (_ ∷ _) [] _ none = absurd none
+      scanned_blocks total (block ∷ blocks) (sum ∷ totals) (part ∷ parts) (here, later) (scans, more) =
+          let next : advance function total sum ≡ folded function total (items block) =
+            ap (advance function total) here ∙ advanced total (items block) in
+          ap (λ it. it ++ flat_map (λ it. it) parts) scans
+            ∙ ap (λ it. scan total (items block) ++ it)
+                (scanned_blocks (advance function total sum) blocks totals parts later more
+                  ∙ ap (λ it. scan it (flat_map items blocks)) next)
+            ∙ sym (split total (items block) (flat_map items blocks))

@@ -1,116 +1,116 @@
-use core::sync::TakeOnce;
+ghost { from Rattle.pool.specs.Map use Maps };
+ghost { from RattleGenerated.Prelude use Err, Ok };
+ghost { use Rattle.inplace.specs as inplace_specs };
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from RattleLemmas.Quantifiers use All, AllZip };
+ghost { from native.List use drop, get_elem?, length };
+ghost { from std.Path use ◌≡◌ };
+
 use crate::{LengthMismatch, Pool};
 
 impl Pool {
     /// Evaluate f for each nonempty fixed-width piece. Width must be positive.
+    #[partial]
     pub fn map_chunks<'a, T, U, F>(&self, input: &'a [T], width: usize, f: F) -> Vec<U>
     where
         T: Sync,
-        U: Send,
-        F: Fn(usize, &'a [T]) -> U + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(usize, &'a [T]) -> U + Sync,
+        requires positive { 0 < width }
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { inplace_specs.MapsChunks (F-Fn.post f) width input.now result }
     {
         assert!(width > 0);
-        let jobs: Vec<_> = input.chunks(width).enumerate().collect();
-        self.inner.map(&jobs, |job| f(job.0, job.1))
+        inplace::map_chunks(&self.inner, input, width, f)
     }
 
     /// Only complete windows are visited. Width must be positive.
+    #[partial]
     pub fn map_windows<'a, T, U, F>(&self, input: &'a [T], width: usize, f: F) -> Vec<U>
     where
         T: Sync,
-        U: Send,
-        F: Fn(usize, &'a [T]) -> U + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(usize, &'a [T]) -> U + Sync,
+        requires positive { 0 < width }
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures counted { length result ≡ length input.now + 1 - width }
+        ensures ordered { inplace_specs.MapsWindows (F-Fn.post f) width input.now 0 result }
     {
         assert!(width > 0);
-        if width > input.len() {
-            return Vec::new();
-        }
-        let starts = &input[..input.len() - width + 1];
-        let chunks = self.map_partitions(starts, |offset, segment| {
-            let mut out = Vec::with_capacity(segment.len());
-            for i in offset..offset + segment.len() {
-                out.push(f(i, &input[i..i + width]));
-            }
-            out
-        });
-        gather::flatten(chunks)
+        let count = input.len().saturating_sub(width - 1);
+        inplace::map_windows(&self.inner, self.block_size(count), input, width, f)
     }
 
     /// Give each callback exclusive access to a disjoint piece of the slice.
+    #[partial]
     pub fn for_each_chunk_mut<T, F>(&self, input: &mut [T], width: usize, f: F)
     where
         T: Send,
-        F: Fn(usize, &mut [T]) + Sync,
+        F: Drop + Fn<0>(usize, &mut [T]) + Sync,
+        requires positive { 0 < width }
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { inplace_specs.EachChunk (λ index before after. F-Fn.post f (index, record { old = before; new = after }) tt) width input.old input.new }
     {
         assert!(width > 0);
-        if self.threads() == 1 || input.len() <= width {
-            for (i, chunk) in input.chunks_mut(width).enumerate() {
-                f(i, chunk);
-            }
-            return;
-        }
-        let jobs: Vec<_> = input.chunks_mut(width).enumerate().map(TakeOnce::new).collect();
-        self.inner.map(&jobs, |job| {
-            let (i, chunk) = job.take().unwrap();
-            f(i, chunk);
-        });
+        inplace::for_each_chunk_mut(&self.inner, self.threads() == 1, input, width, f);
     }
 
-    pub fn for_each_mut<T: Send, F: Fn(&mut T) + Sync>(&self, input: &mut [T], f: F) {
-        self.visit_mut(input, |_, item| f(item));
+    #[partial]
+    pub fn for_each_mut<T: Send, F: Drop + Fn<0>(&mut T) + Sync>(&self, input: &mut [T], f: F)
+        requires accepts { (item : _) → F-Fn.pre f item }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { AllZip (λ before after. F-Fn.post f (record { old = before; new = after }) tt) input.old input.new }
+    {
+        inplace::for_each_mut(&self.inner, self.block_size(input.len()).max(1), input, f);
     }
 
     /// Write directly to an equal-length output. A mismatch reports the
     /// input and output lengths before calling f or changing any value.
+    #[partial]
     pub fn map_into<'a, T, U, F>(
         &self, input: &'a [T], output: &mut [U], f: F,
     ) -> Result<(), LengthMismatch>
     where
         T: Sync,
-        U: Send,
-        F: Fn(&'a T) -> U + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> U + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures ordered { result ≡ Ok tt → Maps (record { pre = F-Fn.pre; post = F-Fn.post }) f input.now output.new }
+        ensures decided { length input.now ≡ length output.old → result ≡ Ok tt }
+        ensures refused { (it : _) → result ≡ Err it → (it.left ≡ length input.now) × (it.right ≡ length output.old) × (output.new ≡ output.old) }
     {
-        self.fill_output(input.len(), output, |i| f(&input[i]))
+        match inplace::map_into(&self.inner, self.block_size(input.len()).max(1), input, output, f) {
+            Ok(()) => Ok(()),
+            Err((left, right)) => Err(LengthMismatch { left, right }),
+        }
     }
 
     /// Write paired results directly to output. Check left against right
     /// first, then left against output. Both checks precede any writes.
+    #[partial]
     pub fn zip_map_into<'a, 'b, A, B, U, F>(
         &self, left: &'a [A], right: &'b [B], output: &mut [U], f: F,
     ) -> Result<(), LengthMismatch>
     where
-        A: Sync,
-        B: Sync,
-        U: Send,
-        F: Fn(&'a A, &'b B) -> U + Sync,
+        A: Drop + Sync,
+        B: Drop + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&'a A, &'b B) -> U + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures ordered { result ≡ Ok tt → inplace_specs.MapsPairs (F-Fn.post f) left.now right.now output.new }
+        ensures decided { length left.now ≡ length right.now → length left.now ≡ length output.old → result ≡ Ok tt }
+        ensures refused { (it : _) → result ≡ Err it → output.new ≡ output.old }
     {
-        if left.len() != right.len() {
-            return Err(LengthMismatch { left: left.len(), right: right.len() });
+        match inplace::zip_map_into(&self.inner, self.block_size(left.len()).max(1), left, right, output, f) {
+            Ok(()) => Ok(()),
+            Err((left, right)) => Err(LengthMismatch { left, right }),
         }
-        self.fill_output(left.len(), output, |i| f(&left[i], &right[i]))
-    }
-
-    fn fill_output<U: Send, F: Fn(usize) -> U + Sync>(
-        &self, len: usize, output: &mut [U], value: F,
-    ) -> Result<(), LengthMismatch> {
-        if len != output.len() {
-            return Err(LengthMismatch { left: len, right: output.len() });
-        }
-        self.visit_mut(output, |i, slot| *slot = value(i));
-        Ok(())
-    }
-
-    fn visit_mut<T: Send, F: Fn(usize, &mut T) + Sync>(&self, input: &mut [T], f: F) {
-        let parts = self.partitions(input.len());
-        if parts == 0 {
-            return;
-        }
-        let width = input.len().div_ceil(parts);
-        self.for_each_chunk_mut(input, width, |index, chunk| {
-            let start = index * width;
-            for (i, item) in chunk.iter_mut().enumerate() {
-                f(start + i, item);
-            }
-        });
     }
 }

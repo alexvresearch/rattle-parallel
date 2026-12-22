@@ -1,7 +1,8 @@
-#![dialect(Rust)]
 use parallel::{LengthMismatch, Pool};
 
+#[derive(Drop)]
 struct Input(usize);
+#[derive(Drop)]
 struct Output(usize);
 
 fn main() {

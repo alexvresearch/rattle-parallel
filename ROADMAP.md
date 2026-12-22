@@ -14,7 +14,7 @@ and exposes its own API. There is no drop-in compatibility guarantee.
 | Output buffers | [Fixed-size transforms](examples/buffers.rt) overwrite slices. [Filtered collections](examples/filtered_batches.rt) replace a vector's contents and can reuse its capacity. | Fixed-size transforms require one initialized slot per input. Parallel filters still allocate temporary vectors. |
 | Scheduling | Reusable pools, grain control, partitions and nested `join` | The pool controls scheduling. Closures must tolerate serial execution. |
 | Ordering | Indexed transforms, exact zip, stable partition, sort, prefix scans and earliest error | Serial search scans directly. Parallel search checks the shared cutoff between blocks of up to 64 items. Fallible transforms stop only within a failing partition. |
-| Verification | [AnTT proofs](CONTRIBUTING.md#proof-coverage) for partition bounds, search block endpoints, reverse indexing and ordered vector replacement | Sharing the cutoff, evaluating callbacks and retaining capacity have runtime tests. |
+| Verification | [AnTT proofs](CONTRIBUTING.md#proof-coverage) for the whole library, with contracts for the results of maps, filters, searches, scans, reductions and sorts | `sum`, `min`, `max`, `flat_map` and the actions without results have runtime tests. |
 | Performance | [Collection workloads](benches/README.md), [input sizes](benches/sizes.md) and [search and filter timings](benches/search.md) against serial Rust and Rayon. See the [serial](benches/serial.md) and [parallel](benches/traversal.md) search experiments. | Current results use Linux x86-64 translation on Apple silicon. |
 
 ## Next
@@ -23,6 +23,7 @@ and exposes its own API. There is no drop-in compatibility guarantee.
   Account for both worker vectors and the final destination.
 - Measure native x86-64 performance and skewed task sizes. Investigate the
   four-worker map and compute-and-sum results.
+- Reduce the fixed cost of `sum` and `flat_map` on mid-sized inputs.
 
 ## Later
 
@@ -30,8 +31,7 @@ and exposes its own API. There is no drop-in compatibility guarantee.
   support to include lazy expansion, more source types and collection targets.
 - Explore scoped tasks beyond binary joins. Define what happens when a
   nested task fails before exposing a spawning API.
-- Prove how the items in each partition relate to the original input,
-  so the ordered gather proof can cover the final sequence of mapped results.
+- Add result contracts for `sum`, `min`, `max` and `flat_map`.
 
 ## Project history
 

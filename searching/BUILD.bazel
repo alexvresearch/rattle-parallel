@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "searching",
+    logic = "@rattle//compiler:front_logic",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle//compiler/lemmas/goals:goal_lemmas",
+        "//layout:layout",
+        "@rattle//compiler/pool",
+        "@rattle//library/std",
+    ],
+)

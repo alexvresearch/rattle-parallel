@@ -1,0 +1,91 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, suc, zero
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, false, true
+from RattleGenerated.Prelude use None, Option, Some
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- The first value that the calls give, trying `count` positions from `at` up.
+abbrev pub Finds : {U : Type 0} → (ℕ → Option U → Type 0) → ℕ → ℕ → Option U → Type 0
+Finds _ _ zero answer = answer ≡ None
+Finds {U} post at (suc count) answer =
+    (output : Option U) × post at output ×
+      elim output [ None ↦ Finds post (at + 1) count answer | Some value ↦ answer ≡ Some value ]
+
+-- What trying the positions from `start` shows. A hit answers for everything
+-- from there. Without one, the positions from `stop` on decide.
+abbrev pub Tried : {U : Type 0} → (ℕ → Option U → Type 0) → ℕ → ℕ → ℕ → Option U → Type 0
+Tried {U} post total start stop None =
+    (answer : Option U) → Finds post stop (total - stop) answer → Finds post start (total - start) answer
+Tried post total start _ (Some value) = Finds post start (total - start) (Some value)
+
+abbrev pub Each : {A : Type 0} → (A → Type 0) → List A → Type 0
+Each _ [] = Unit
+Each P (item ∷ rest) = P item × Each P rest
+
+-- A worker's report: where it started, where it ended and any hit.
+abbrev pub Report : {U : Type 0} → (ℕ → Option U → Type 0) → ℕ → ℕ × ℕ × Option U → Type 0
+Report post total report = (report.1 ≤ total) × Tried post total report.0 report.1 report.2
+
+abbrev pub picked : Bool → ℕ → Option ℕ
+picked passes at = elim passes [ true ↦ Some at | false ↦ None ]
+
+-- The index of the first item that passes, counting from `at`.
+abbrev pub first_index : {T : Type 0} → (T → Bool) → ℕ → List T → Option ℕ
+first_index _ _ [] = None
+first_index test at (item ∷ rest) =
+    elim (test item) [ true ↦ Some at | false ↦ first_index test (at + 1) rest ]
+
+abbrev pub any_passes : {T : Type 0} → (T → Bool) → List T → Bool
+any_passes _ [] = false
+any_passes test (item ∷ rest) = elim (test item) [ true ↦ true | false ↦ any_passes test rest ]
+
+abbrev pub all_pass : {T : Type 0} → (T → Bool) → List T → Bool
+all_pass _ [] = true
+all_pass test (item ∷ rest) = elim (test item) [ true ↦ all_pass test rest | false ↦ false ]
+
+-- Every answer that the callback may give is the function's.
+abbrev pub Computes : {T U : Type 0} → (RefValue T → U → Type 0) → (T → U) → Type 0
+Computes {T} {U} post function =
+    (input : RefValue T) (output : U) → post input output → output ≡ function input.now
+
+-- Yes means some position gives a hit. No means every position gives None.
+abbrev pub Hits : {U : Type 0} → (ℕ → Option U → Type 0) → ℕ → Bool → Type 0
+Hits {U} post total true = (at : ℕ) × (value : U) × (at < total) × post at (Some value)
+Hits post total false = Finds post 0 total None
+
+abbrev pub has_hit : {U : Type 0} → ℕ × ℕ × Option U → Bool
+has_hit report = elim report.2 [ None ↦ false | Some _ ↦ true ]
+
+-- The index of the last item that passes, counting from `at`.
+abbrev pub last_index : {T : Type 0} → (T → Bool) → ℕ → List T → Option ℕ
+last_index _ _ [] = None
+last_index test at (item ∷ rest) =
+    elim (last_index test (at + 1) rest) [ None ↦ picked (test item) at | Some found ↦ Some found ]
+
+abbrev pub fails : {T : Type 0} → (T → Bool) → T → Bool
+fails test item = elim (test item) [ true ↦ false | false ↦ true ]
+
+-- Every answer that a callback taking its argument by value may give is the function's.
+abbrev pub Returns : {T U : Type 0} → (T → U → Type 0) → (T → U) → Type 0
+Returns {T} {U} post function = (input : T) (output : U) → post input output → output ≡ function input
+
+-- One input's output, when it has one and the output passes.
+abbrev pub passing : {T U : Type 0} → (T → Option U) → (U → Bool) → T → Option U
+passing kept test item =
+    elim (kept item) [ None ↦ None | Some value ↦ elim (test value) [ true ↦ Some value | false ↦ None ] ]
+
+abbrev pub first_hit : {T U : Type 0} → (T → Option U) → List T → Option U
+first_hit _ [] = None
+first_hit hit (item ∷ rest) = elim (hit item) [ None ↦ first_hit hit rest | Some value ↦ Some value ]
+
+abbrev pub last_hit : {T U : Type 0} → (T → Option U) → List T → Option U
+last_hit _ [] = None
+last_hit hit (item ∷ rest) = elim (last_hit hit rest) [ None ↦ hit item | Some value ↦ Some value ]
+
+-- An input with no output passes nothing and fails nothing.
+abbrev pub some_passes : {T U : Type 0} → (T → Option U) → (U → Bool) → T → Bool
+some_passes kept test item = elim (kept item) [ None ↦ false | Some value ↦ test value ]
+
+abbrev pub none_fails : {T U : Type 0} → (T → Option U) → (U → Bool) → T → Bool
+none_fails kept test item = elim (kept item) [ None ↦ true | Some value ↦ test value ]

@@ -1,0 +1,89 @@
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Some
+from RattleLemmas.Quantifiers use All
+from RattleOwnership.References use MutValue, RefValue
+from native.List use drop, get_elem?, length, take
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌↔◌
+from std.Path use ◌≡◌
+
+-- A part of a slice: its index among the parts, where it starts, and what it
+-- holds before and after.
+abbrev pub Piece : Type 0 → Type 0
+Piece T = ℕ × ℕ × MutValue (List T)
+
+-- The pieces are the slice cut every `width` items, with none left out.
+abbrev pub Cuts : {T : Type 0} → ℕ → ℕ → ℕ → List (Piece T) → List T → List T → Type 0
+Cuts _ _ _ [] before after = (before ≡ []) × (after ≡ [])
+Cuts width index start (piece ∷ rest) before after =
+    (piece.0 ≡ index) × (piece.1 ≡ start) × (0 < length before)
+    × (piece.2.old ≡ take width before) × (piece.2.new ≡ take width after)
+    × Cuts width (index + 1) (start + length piece.2.old) rest (drop width before) (drop width after)
+
+-- Every piece ends as what the work may leave for it.
+abbrev pub Ran : {T : Type 0} → (ℕ → ℕ → List T → List T → Type 0) → ℕ → ℕ → ℕ → List T → List T → Type 0
+Ran {T} gives width index start before after =
+    (pieces : List (Piece T)) × Cuts width index start pieces before after
+    × All (λ piece. gives piece.0 piece.1 piece.2.old piece.2.new) pieces
+
+-- The part of a list that starts at `index * width`.
+abbrev pub chunk : {T : Type 0} → ℕ → ℕ → List T → List T
+chunk width index items = take width (drop (index * width) items)
+
+-- The length stays, and the callback may turn each chunk into the one that is
+-- there afterwards.
+abbrev pub EachChunk : {T : Type 0} → (ℕ → List T → List T → Type 0) → ℕ → List T → List T → Type 0
+EachChunk gives width before after =
+    (length after ≡ length before)
+    × ((index : ℕ) → index * width < length before
+        → gives index (chunk width index before) (chunk width index after))
+
+-- The callback may turn each item into the one that is there afterwards. The
+-- index counts up from `base`.
+abbrev pub Visits : {T : Type 0} → (ℕ → T → T → Type 0) → ℕ → List T → List T → Type 0
+Visits _ _ [] [] = Unit
+Visits _ _ [] (_ ∷ _) = ⊥
+Visits _ _ (_ ∷ _) [] = ⊥
+Visits gives base (before ∷ befores) (after ∷ afters) =
+    gives base before after × Visits gives (base + 1) befores afters
+
+-- One output per pair, in order. Each is what the callback may return.
+abbrev pub MapsPairs : {A B U : Type 0} → (RefValue A × RefValue B → U → Type 0)
+    → List A → List B → List U → Type 0
+MapsPairs _ [] [] [] = Unit
+MapsPairs _ [] [] (_ ∷ _) = ⊥
+MapsPairs _ [] (_ ∷ _) _ = ⊥
+MapsPairs _ (_ ∷ _) [] _ = ⊥
+MapsPairs _ (_ ∷ _) (_ ∷ _) [] = ⊥
+MapsPairs post (left ∷ lefts) (right ∷ rights) (output ∷ outputs) =
+    post (record { now = left }, record { now = right }) output × MapsPairs post lefts rights outputs
+
+-- The numbered chunks are the slice cut every `width` items.
+abbrev pub Chunks : {T : Type 0} → ℕ → ℕ → List (ℕ × RefValue (List T)) → List T → Type 0
+Chunks _ _ [] items = items ≡ []
+Chunks width index (first ∷ rest) items =
+    (first.0 ≡ index) × (0 < length items) × (first.1.now ≡ take width items)
+    × Chunks width (index + 1) rest (drop width items)
+
+-- There is one output for each chunk that starts inside the input, and it is
+-- what the callback may return for that chunk and its index.
+abbrev pub MapsChunks : {T U : Type 0} → (ℕ × RefValue (List T) → U → Type 0) → ℕ → List T → List U → Type 0
+MapsChunks {U} post width items outputs =
+    ((index : ℕ) → (index < length outputs) ↔ (index * width < length items))
+    × ((index : ℕ) (output : U) → get_elem? outputs index ≡ Some output
+        → post (index, record { now = chunk width index items }) output)
+
+-- Each output is what the callback may return for its index, from `base` up.
+abbrev pub MapsCount : {U : Type 0} → (ℕ → U → Type 0) → ℕ → List U → Type 0
+MapsCount _ _ [] = Unit
+MapsCount post base (output ∷ outputs) = post base output × MapsCount post (base + 1) outputs
+
+-- Each output is what the callback may return for the `width` items from its index on.
+abbrev pub MapsWindows : {T U : Type 0} → (ℕ × RefValue (List T) → U → Type 0) → ℕ → List T → ℕ → List U → Type 0
+MapsWindows post width items =
+    MapsCount (λ at output. post (at, record { now = take width (drop at items) }) output)
+
+-- The spans run from `start` to `stop` without a gap or an overlap.
+abbrev pub Spans : ℕ → ℕ → List (ℕ × ℕ) → Type 0
+Spans start stop [] = start ≡ stop
+Spans start stop (span ∷ rest) = (span.0 ≡ start) × (span.0 ≤ span.1) × Spans span.1 stop rest

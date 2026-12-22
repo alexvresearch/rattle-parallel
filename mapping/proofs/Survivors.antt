@@ -1,0 +1,42 @@
+-- What a skipping callback keeps, block by block.
+mod Survivors where
+from Rattle.mapping.specs use count, is_kept, survivors
+from RattleGenerated.Prelude use None, Option, Some
+from RattleLemmas.Lists use flat_map
+from Prim.Native.Nat use ◌+◌
+from native.List use length
+from std.Bool use false, true
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, ◌∙◌, ap, refl, sym
+
+mod _ {T U : Type 0} (kept : T → Option U) where
+  survivors-append : (front back : List T)
+      → survivors kept (front ++ back) ≡ survivors kept front ++ survivors kept back
+  survivors-append [] back = refl
+  survivors-append (item ∷ rest) back = step (kept item) (survivors-append rest back)
+    where
+      step : (answer : Option U)
+          → survivors kept (rest ++ back) ≡ survivors kept rest ++ survivors kept back
+          → elim answer [ None ↦ survivors kept (rest ++ back) | Some value ↦ value ∷ survivors kept (rest ++ back) ]
+            ≡ elim answer [ None ↦ survivors kept rest | Some value ↦ value ∷ survivors kept rest ] ++ survivors kept back
+      step None later = later
+      step (Some value) later = ap (λ it. value ∷ it) later
+
+  pub survivors-blocks : {B : Type 0} (items : B → List T) (blocks : List B)
+      → flat_map (λ block. survivors kept (items block)) blocks ≡ survivors kept (flat_map items blocks)
+  survivors-blocks items [] = refl
+  survivors-blocks items (block ∷ rest) =
+      ap (λ it. survivors kept (items block) ++ it) (survivors-blocks items rest)
+        ∙ sym (survivors-append (items block) (flat_map items rest))
+
+  pub survivors-count : (inputs : List T)
+      → count (λ item. is_kept (kept item)) inputs ≡ length (survivors kept inputs)
+  survivors-count [] = refl
+  survivors-count (item ∷ rest) = step (kept item) (survivors-count rest)
+    where
+      step : (answer : Option U)
+          → count (λ item. is_kept (kept item)) rest ≡ length (survivors kept rest)
+          → elim (is_kept answer) [ true ↦ 1 + count (λ item. is_kept (kept item)) rest | false ↦ count (λ item. is_kept (kept item)) rest ]
+            ≡ length (elim answer [ None ↦ survivors kept rest | Some value ↦ value ∷ survivors kept rest ])
+      step None later = later
+      step (Some value) later = omega only later

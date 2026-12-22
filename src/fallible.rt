@@ -1,7 +1,12 @@
+ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from RattleGenerated.Prelude use Err, Ok };
+ghost { from std.List use [] };
+ghost { from std.Path use ◌≡◌ };
+
 use crate::Pool;
 
 /// A callback failure paired with its zero-based position in the original input.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Drop)]
 pub struct IndexedError<E> {
     pub index: usize,
     pub error: E,
@@ -10,39 +15,40 @@ pub struct IndexedError<E> {
 impl Pool {
     /// Return the earliest input error, regardless of worker completion order.
     /// Other partitions can still run after an error.
+    #[partial]
     pub fn try_map<'a, T, U, E, F>(
         &self, input: &'a [T], f: F,
     ) -> Result<Vec<U>, IndexedError<E>>
     where
         T: Sync,
-        U: Send,
-        E: Send,
-        F: Fn(&'a T) -> Result<U, E> + Sync,
+        U: Drop + Send,
+        E: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> Result<U, E> + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures tried { (answer : _) × mapping_specs.Tries (F-Fn.post f) 0 input.now [] answer × ((values : _) → result ≡ Ok values → answer ≡ Ok values) × ((failure : _) → result ≡ Err failure → answer ≡ Err (failure.index, failure.error)) }
     {
-        let results = self.map_partitions(input, |base, part| {
-            let mut output = Vec::with_capacity(part.len());
-            for (i, item) in part.iter().enumerate() {
-                match f(item) {
-                    Ok(value) => output.push(value),
-                    Err(error) => return Err(IndexedError { index: base + i, error }),
-                }
-            }
-            Ok(output)
-        });
-        let mut chunks = Vec::with_capacity(results.len());
-        for result in results {
-            chunks.push(result?);
+        match mapping::try_map(&self.inner, self.block_size(input.len()), input, f) {
+            Ok(values) => Ok(values),
+            Err((index, error)) => Err(IndexedError { index, error }),
         }
-        Ok(gather::flatten(chunks))
     }
 
     /// Run a fallible action with the same failure ordering as try_map.
+    #[partial]
     pub fn try_for_each<T, E, F>(&self, input: &[T], f: F) -> Result<(), IndexedError<E>>
     where
         T: Sync,
-        E: Send,
-        F: Fn(&T) -> Result<(), E> + Sync,
+        E: Drop + Send,
+        F: Drop + Fn<0>(&T) -> Result<(), E> + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
     {
-        self.try_map(input, f).map(|_| ())
+        match self.try_map(input, f) {
+            Ok(_) => Ok(()),
+            Err(failure) => Err(failure),
+        }
     }
 }

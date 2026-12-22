@@ -1,0 +1,52 @@
+from RattleGenerated.Prelude use None, ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.searching.crate.given {𝓁} as goal
+use Rattle.searching.specs as specs
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub try_block : (generics : _) → goal.try_block-given {0} generics
+try_block generics = record {
+  loop-at = λ now. record {
+    inside : now.at ≤ now.stop;
+    tried : specs.Tried (generics.F-Fn.post now.probe.now) now.total now.args.start now.at None;
+  };
+}
+
+abbrev pub try_until : (generics : _) → goal.try_until-given {0} generics
+try_until generics = record {
+  loop-at = λ now. record {
+    inside : now.at ≤ now.stop;
+    tried : specs.Tried (generics.F-Fn.post now.probe.now) now.total now.args.start now.at None;
+  };
+}
+
+abbrev pub settle : (generics : _) → goal.settle-given {0} generics
+settle generics = record {
+  loop-report = λ now. record {
+    inside : now.at ≤ now.total;
+    tried : specs.Tried (generics.F-Fn.post now.probe.now) now.total 0 now.at None;
+    left : specs.Each (specs.Report (generics.F-Fn.post now.probe.now) now.total) now.report-iterator;
+  };
+}
+
+abbrev pub any_hit : (generics : _) → goal.any_hit-given {0} generics
+any_hit generics = record {
+  loop-report = λ now. specs.any_passes specs.has_hit now.report-iterator ≡ specs.any_passes specs.has_hit now.reports.now;
+}
+
+abbrev pub position_each : (generics : _) → goal.position_each-given {0} generics
+position_each generics = record {
+  loop-input = λ now. record {
+    here : now.at + length now.input-iterator ≡ length now.inputs.now;
+    same : (function : _) → specs.Computes (generics.F-Fn.post now.matches.now) function
+      → specs.first_index function now.at now.input-iterator ≡ specs.first_index function 0 now.inputs.now;
+  };
+}
+
+abbrev pub any_each : (generics : _) → goal.any_each-given {0} generics
+any_each generics = record {
+  loop-input = λ now. (function : _) → specs.Computes (generics.F-Fn.post now.matches.now) function
+    → specs.any_passes function now.input-iterator ≡ specs.any_passes function now.inputs.now;
+}

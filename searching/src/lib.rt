@@ -1,0 +1,425 @@
+//! Searches that stop early, with contracts for the hit they return.
+
+ghost { from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from native.List use get_elem?, length };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Path use ◌≡◌ };
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Try the positions from `start` up to `stop`. Return where it ended and any hit.
+#[inline(always)]
+#[partial]
+fn try_block<U: Drop, F: Drop + Fn<0>(usize) -> Option<U>>(total: usize, start: usize, stop: usize, probe: &F) -> (usize, Option<U>)
+    requires inside { (start ≤ stop) × (stop ≤ total) }
+    requires accepts { (at : _) → at < total → F-Fn.pre probe.now at }
+    ensures ended { result.0 ≤ stop }
+    ensures finished { result.1 ≡ None → result.0 ≡ stop }
+    ensures tried { specs.Tried (F-Fn.post probe.now) total start result.0 result.1 }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    for at in start..stop {
+        if let Some(hit) = probe(at) {
+            return (at, Some(hit));
+        }
+    }
+    (stop, None)
+}
+
+/// Try the positions from `start` up to `stop`, a block at a time, until a hit
+/// or until another worker's hit makes the rest pointless.
+#[partial]
+fn try_until<U: Drop, F: Drop + Fn<0>(usize) -> Option<U>>(
+    total: usize,
+    start: usize,
+    stop: usize,
+    cutoff: &AtomicUsize,
+    any: bool,
+    probe: &F,
+) -> (usize, usize, Option<U>)
+    requires inside { (start ≤ stop) × (stop ≤ total) }
+    requires accepts { (at : _) → at < total → F-Fn.pre probe.now at }
+    ensures { specs.Report (F-Fn.post probe.now) total result }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    let mut at = start;
+    while at < stop {
+        // A stale cutoff only costs extra work, so a relaxed load suffices.
+        let next = layout::search_stop(at, stop, cutoff.load(Ordering::Relaxed));
+        if next == at {
+            break;
+        }
+        let (end, hit) = try_block(total, at, next, probe);
+        if hit.is_some() {
+            cutoff.fetch_min(if any { 0 } else { end }, Ordering::Relaxed);
+            return (start, end, hit);
+        }
+        at = end;
+    }
+    (start, at, None)
+}
+
+/// Find the first hit from the workers' reports. Follow them while each starts
+/// where the last one ended, then try whatever they leave open.
+#[partial]
+#[never_panics]
+fn settle<U: Drop, F: Drop + Fn<0>(usize) -> Option<U>>(total: usize, reports: Vec<(usize, usize, Option<U>)>, probe: &F) -> Option<U>
+    requires accepts { (at : _) → at < total → F-Fn.pre probe.now at }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires reported { specs.Each (specs.Report (F-Fn.post probe.now) total) reports }
+    ensures { specs.Finds (F-Fn.post probe.now) 0 total result }
+{
+    let mut at = 0usize;
+    for report in reports {
+        let (start, end, hit) = report;
+        if start != at {
+            break;
+        }
+        if hit.is_some() {
+            return hit;
+        }
+        at = end;
+    }
+    try_block(total, at, total, probe).1
+}
+
+/// Collect every worker's report. With `any`, one hit stops all of them.
+#[partial]
+#[never_panics]
+fn reports<U: Send + Drop, F: Drop + Fn<0>(usize) -> Option<U> + Sync>(
+    workers: &pool::Pool,
+    parts: usize,
+    total: usize,
+    any: bool,
+    probe: &F,
+) -> Vec<(usize, usize, Option<U>)>
+    requires accepts { (at : _) → at < total → F-Fn.pre probe.now at }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { specs.Each (specs.Report (F-Fn.post probe.now) total) result }
+{
+    let cutoff = AtomicUsize::new(total);
+    let ids: Vec<usize> = (0..parts).collect();
+    workers.map(
+        &ids,
+        |id|
+            requires { (at : _) → at < total.now → F-Fn.pre probe.now at }
+            ensures { specs.Report (F-Fn.post probe.now) total.now result }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        {
+            let (start, stop) = layout::bounds(total, parts, *id);
+            try_until(total, start, stop, &cutoff, any, probe)
+        },
+    )
+}
+
+/// Return the hit at the lowest of `total` positions. Workers skip positions
+/// past a hit that is already known.
+#[partial]
+#[never_panics]
+pub fn first<U: Send + Drop, F: Drop + Fn<0>(usize) -> Option<U> + Sync>(workers: &pool::Pool, parts: usize, total: usize, probe: F) -> Option<U>
+    requires accepts { (at : _) → at < total → F-Fn.pre probe at }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { specs.Finds (F-Fn.post probe) 0 total result }
+{
+    if parts <= 1 {
+        return try_block(total, 0, total, &probe).1;
+    }
+    settle(total, reports(workers, parts, total, false, &probe), &probe)
+}
+
+/// Whether some report has a hit.
+#[partial]
+#[never_panics]
+fn any_hit<U: Drop>(reports: &[(usize, usize, Option<U>)]) -> bool
+    ensures { result ≡ specs.any_passes specs.has_hit reports.now }
+{
+    for report in reports {
+        if report.2.is_some() {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether any of `total` positions gives a hit. One hit stops every worker.
+#[partial]
+#[never_panics]
+pub fn hits<U: Send + Drop, F: Drop + Fn<0>(usize) -> Option<U> + Sync>(workers: &pool::Pool, parts: usize, total: usize, probe: F) -> bool
+    requires accepts { (at : _) → at < total → F-Fn.pre probe at }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { specs.Hits (F-Fn.post probe) total result }
+{
+    if parts <= 1 {
+        return try_block(total, 0, total, &probe).1.is_some();
+    }
+    let reports = reports(workers, parts, total, true, &probe);
+    if any_hit(&reports) {
+        return true;
+    }
+    settle(total, reports, &probe).is_some()
+}
+
+/// Find the first passing item on this thread.
+#[partial]
+#[never_panics]
+fn position_each<'a, T, F: Drop + Fn<0>(&'a T) -> bool>(inputs: &'a [T], matches: &F) -> Option<usize>
+    requires accepts { (arguments : _) → F-Fn.pre matches.now arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { (function : _) → specs.Computes (F-Fn.post matches.now) function → result ≡ specs.first_index function 0 inputs.now }
+{
+    let mut at = 0usize;
+    for input in inputs {
+        if matches(input) {
+            return Some(at);
+        }
+        at += 1;
+    }
+    None
+}
+
+/// Whether any item passes, on this thread.
+#[partial]
+#[never_panics]
+fn any_each<'a, T, F: Drop + Fn<0>(&'a T) -> bool>(inputs: &'a [T], matches: &F) -> bool
+    requires accepts { (arguments : _) → F-Fn.pre matches.now arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { (function : _) → specs.Computes (F-Fn.post matches.now) function → result ≡ specs.any_passes function inputs.now }
+{
+    for input in inputs {
+        if matches(input) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Return the lowest index whose item passes.
+#[partial]
+#[never_panics]
+pub fn position_first<'a, T: Sync, F: Drop + Fn<0>(&'a T) -> bool + Sync>(workers: &pool::Pool, parts: usize, inputs: &'a [T], matches: F) -> Option<usize>
+    requires accepts { (arguments : _) → F-Fn.pre matches arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { (function : _) → specs.Computes (F-Fn.post matches) function → result ≡ specs.first_index function 0 inputs.now }
+{
+    if parts <= 1 {
+        return position_each(inputs, &matches);
+    }
+    first(
+        workers,
+        parts,
+        inputs.len(),
+        |at|
+            requires inside { at < length inputs.now }
+            requires accepts { (arguments : _) → F-Fn.pre matches.now arguments }
+            ensures { (function : _) → specs.Computes (F-Fn.post matches.now) function → (item : _) → get_elem? inputs.now at ≡ Some item → result ≡ specs.picked (function item) at }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { if matches(&inputs[at]) { Some(at) } else { None } },
+    )
+}
+
+/// Return the highest index whose item passes, searching from the end.
+#[partial]
+#[never_panics]
+pub fn position_last<'a, T: Sync, F: Drop + Fn<0>(&'a T) -> bool + Sync>(workers: &pool::Pool, parts: usize, inputs: &'a [T], matches: F) -> Option<usize>
+    requires accepts { (arguments : _) → F-Fn.pre matches arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { (function : _) → specs.Computes (F-Fn.post matches) function → result ≡ specs.last_index function 0 inputs.now }
+{
+    first(
+        workers,
+        parts,
+        inputs.len(),
+        |rank|
+            requires inside { rank < length inputs.now }
+            requires accepts { (arguments : _) → F-Fn.pre matches.now arguments }
+            ensures { (function : _) → specs.Computes (F-Fn.post matches.now) function → (item : _) → get_elem? inputs.now (length inputs.now - 1 - rank) ≡ Some item → result ≡ specs.picked (function item) (length inputs.now - 1 - rank) }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        {
+            let at = layout::reverse_index(inputs.len(), rank);
+            if matches(&inputs[at]) { Some(at) } else { None }
+        },
+    )
+}
+
+/// Whether any item passes.
+#[partial]
+#[never_panics]
+pub fn any<'a, T: Sync, F: Drop + Fn<0>(&'a T) -> bool + Sync>(workers: &pool::Pool, parts: usize, inputs: &'a [T], matches: F) -> bool
+    requires accepts { (arguments : _) → F-Fn.pre matches arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { (function : _) → specs.Computes (F-Fn.post matches) function → result ≡ specs.any_passes function inputs.now }
+{
+    if parts <= 1 {
+        return any_each(inputs, &matches);
+    }
+    hits(
+        workers,
+        parts,
+        inputs.len(),
+        |at|
+            requires inside { at < length inputs.now }
+            requires accepts { (arguments : _) → F-Fn.pre matches.now arguments }
+            ensures { (function : _) → specs.Computes (F-Fn.post matches.now) function → (item : _) → get_elem? inputs.now at ≡ Some item → result ≡ specs.picked (function item) at }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { if matches(&inputs[at]) { Some(at) } else { None } },
+    )
+}
+
+/// Whether every item passes.
+#[partial]
+#[never_panics]
+pub fn all<'a, T: Sync, F: Drop + Fn<0>(&'a T) -> bool + Sync>(workers: &pool::Pool, parts: usize, inputs: &'a [T], matches: F) -> bool
+    requires accepts { (arguments : _) → F-Fn.pre matches arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { (function : _) → specs.Computes (F-Fn.post matches) function → result ≡ specs.all_pass function inputs.now }
+{
+    !any(
+        workers,
+        parts,
+        inputs,
+        |item|
+            requires { (arguments : _) → F-Fn.pre matches.now arguments }
+            ensures { (function : _) → specs.Computes (F-Fn.post matches.now) function → result ≡ specs.fails function item.now }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { !matches(item) },
+    )
+}
+
+/// The first output that passes, skipping inputs with no output.
+#[partial]
+#[never_panics]
+pub fn find_kept<'a, T: Sync, U: Send + Drop, F: Drop + Fn<0>(&'a T) -> Option<U> + Sync, G: Drop + Fn<0>(&U) -> bool + Sync>(
+    workers: &pool::Pool, parts: usize, inputs: &'a [T], step: F, matches: G,
+) -> Option<U>
+    requires accepts { (arguments : _) → F-Fn.pre step arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires tests { (arguments : _) → G-Fn.pre matches arguments }
+    requires test_never_panics { (call : _) (it : _) (arguments : _) → G-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures { (kept : _) (test : _) → specs.Computes (F-Fn.post step) kept → specs.Computes (G-Fn.post matches) test → result ≡ specs.first_hit (specs.passing kept test) inputs.now }
+{
+    first(
+        workers,
+        parts,
+        inputs.len(),
+        |at| -> Option<U>
+            requires inside { at < length inputs.now }
+            requires accepts { (arguments : _) → F-Fn.pre step.now arguments }
+            requires tests { (arguments : _) → G-Fn.pre matches.now arguments }
+            ensures { (kept : _) (test : _) → specs.Computes (F-Fn.post step.now) kept → specs.Computes (G-Fn.post matches.now) test → (item : _) → get_elem? inputs.now (at) ≡ Some item → result ≡ specs.passing kept test item }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × (arguments : _) × G-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        {
+            match step(&inputs[at]) {
+                Some(value) => if matches(&value) { Some(value) } else { None },
+                None => None,
+            }
+        },
+    )
+}
+
+/// The last output that passes, searching from the end.
+#[partial]
+#[never_panics]
+pub fn find_kept_last<'a, T: Sync, U: Send + Drop, F: Drop + Fn<0>(&'a T) -> Option<U> + Sync, G: Drop + Fn<0>(&U) -> bool + Sync>(
+    workers: &pool::Pool, parts: usize, inputs: &'a [T], step: F, matches: G,
+) -> Option<U>
+    requires accepts { (arguments : _) → F-Fn.pre step arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires tests { (arguments : _) → G-Fn.pre matches arguments }
+    requires test_never_panics { (call : _) (it : _) (arguments : _) → G-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures { (kept : _) (test : _) → specs.Computes (F-Fn.post step) kept → specs.Computes (G-Fn.post matches) test → result ≡ specs.last_hit (specs.passing kept test) inputs.now }
+{
+    first(
+        workers,
+        parts,
+        inputs.len(),
+        |rank| -> Option<U>
+            requires inside { rank < length inputs.now }
+            requires accepts { (arguments : _) → F-Fn.pre step.now arguments }
+            requires tests { (arguments : _) → G-Fn.pre matches.now arguments }
+            ensures { (kept : _) (test : _) → specs.Computes (F-Fn.post step.now) kept → specs.Computes (G-Fn.post matches.now) test → (item : _) → get_elem? inputs.now (length inputs.now - 1 - rank) ≡ Some item → result ≡ specs.passing kept test item }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × (arguments : _) × G-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        {
+            let at = layout::reverse_index(inputs.len(), rank);
+            match step(&inputs[at]) {
+                Some(value) => if matches(&value) { Some(value) } else { None },
+                None => None,
+            }
+        },
+    )
+}
+
+/// Whether any output passes.
+#[partial]
+#[never_panics]
+pub fn any_kept<'a, T: Sync, U: Drop, F: Drop + Fn<0>(&'a T) -> Option<U> + Sync, G: Drop + Fn<0>(U) -> bool + Sync>(
+    workers: &pool::Pool, parts: usize, inputs: &'a [T], step: F, matches: G,
+) -> bool
+    requires accepts { (arguments : _) → F-Fn.pre step arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires tests { (arguments : _) → G-Fn.pre matches arguments }
+    requires test_never_panics { (call : _) (it : _) (arguments : _) → G-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { (kept : _) (test : _) → specs.Computes (F-Fn.post step) kept → specs.Returns (G-Fn.post matches) test → result ≡ specs.any_passes (specs.some_passes kept test) inputs.now }
+{
+    any(
+        workers,
+        parts,
+        inputs,
+        |input|
+            requires accepts { (arguments : _) → F-Fn.pre step.now arguments }
+            requires tests { (arguments : _) → G-Fn.pre matches.now arguments }
+            ensures { (kept : _) (test : _) → specs.Computes (F-Fn.post step.now) kept → specs.Returns (G-Fn.post matches.now) test → result ≡ specs.some_passes kept test input.now }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × (arguments : _) × G-Fn.call-allows this-call it arguments panic)
+            }
+        {
+            match step(input) {
+                Some(value) => matches(value),
+                None => false,
+            }
+        },
+    )
+}
+
+/// Whether every output passes.
+#[partial]
+#[never_panics]
+pub fn all_kept<'a, T: Sync, U: Drop, F: Drop + Fn<0>(&'a T) -> Option<U> + Sync, G: Drop + Fn<0>(U) -> bool + Sync>(
+    workers: &pool::Pool, parts: usize, inputs: &'a [T], step: F, matches: G,
+) -> bool
+    requires accepts { (arguments : _) → F-Fn.pre step arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires tests { (arguments : _) → G-Fn.pre matches arguments }
+    requires test_never_panics { (call : _) (it : _) (arguments : _) → G-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { (kept : _) (test : _) → specs.Computes (F-Fn.post step) kept → specs.Returns (G-Fn.post matches) test → result ≡ specs.all_pass (specs.none_fails kept test) inputs.now }
+{
+    all(
+        workers,
+        parts,
+        inputs,
+        |input|
+            requires accepts { (arguments : _) → F-Fn.pre step.now arguments }
+            requires tests { (arguments : _) → G-Fn.pre matches.now arguments }
+            ensures { (kept : _) (test : _) → specs.Computes (F-Fn.post step.now) kept → specs.Returns (G-Fn.post matches.now) test → result ≡ specs.none_fails kept test input.now }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × (arguments : _) × G-Fn.call-allows this-call it arguments panic)
+            }
+        {
+            match step(input) {
+                Some(value) => matches(value),
+                None => true,
+            }
+        },
+    )
+}

@@ -1,0 +1,83 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.inplace.crate.given {𝓁} as goal
+use Rattle.inplace.specs as specs
+from Rattle.std.contracts use
+    sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden, sync-keyed_mutex-KeyedMutex-read-Hidden
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from RattleLemmas.Quantifiers use All
+from native.List use length
+from RattleLemmas.Lists use flat_map
+from std.List use List, map, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub run_here : (generics : _) → goal.run_here-given {0} generics
+run_here generics = record {
+  loop-rest = λ now. record {
+    here : now.start + length now.rest.old ≡ length now.args.input.old;
+    few : now.index ≤ now.start;
+    done : specs.Ran (generics.W-Work.gives now.work.now) now.width now.index now.start now.rest.old now.rest.new
+      → specs.Ran (generics.W-Work.gives now.work.now) now.width 0 0 now.args.input.old now.args.input.new;
+  };
+}
+
+abbrev pub split :
+    ⦃mutex : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
+    ⦃kept : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄ (generics : _)
+    → goal.split-given {0} generics
+split generics = record {
+  loop-rest = λ now. record {
+    here : now.start + length now.rest.old ≡ length now.args.input.old;
+    few : now.index ≤ now.start;
+    same : All (λ job. job.first.work.now ≡ now.work.now) now.jobs;
+    done : (tail : _) → specs.Cuts now.width now.index now.start tail now.rest.old now.rest.new
+      → specs.Cuts now.width 0 0 (map (λ job. (job.first.index, job.first.start, job.first.whole.1)) now.jobs ++ tail)
+          now.args.input.old now.args.input.new;
+  };
+}
+
+abbrev pub visit_each : (generics : _) → goal.visit_each-given {0} generics
+visit_each generics = record {
+  loop-item = λ now. record {
+    here : now.index + length now.item-iterator.rest.old ≤ now.end;
+    done : specs.Visits (λ at old new. generics.F-Fn.post now.f.now (at, record { old = old; new = new }) tt)
+        now.index now.item-iterator.rest.old now.item-iterator.rest.new
+      → specs.Visits (λ at old new. generics.F-Fn.post now.f.now (at, record { old = old; new = new }) tt)
+        now.args.start now.args.part.old now.args.part.new;
+  };
+}
+
+abbrev pub chunks : (generics : _) → goal.chunks-given {0} generics
+chunks generics = record {
+  loop-rest = λ now. record {
+    few : now.index + length now.rest.now ≤ length now.args.input.now;
+    done : (tail : _) → specs.Chunks now.width now.index tail now.rest.now
+      → specs.Chunks now.width 0 (now.chunks ++ tail) now.args.input.now;
+  };
+}
+
+abbrev pub windows_each : (generics : _) → goal.windows_each-given {0} generics
+windows_each generics = record {
+  loop-index = λ now. record {
+    sum : now.args.start + length now.outputs ≡ now.index;
+    inside : now.index ≤ now.stop;
+    done : (tail : _) → specs.MapsWindows (generics.F-Fn.post now.f.now) now.width now.input.now now.index tail
+      → specs.MapsWindows (generics.F-Fn.post now.f.now) now.width now.input.now now.args.start (now.outputs ++ tail);
+  };
+}
+
+abbrev pub spans : goal.spans-given {0}
+spans = record {
+  loop-at = λ now. record {
+    inside : now.at ≤ now.stop;
+    done : (tail : _) → specs.Spans now.at now.stop tail → specs.Spans 0 now.stop (now.spans ++ tail);
+  };
+}
+
+abbrev pub total : (generics : _) → goal.total-given {0} generics
+total generics = record { loop-part = λ now. Unit }
+
+abbrev pub join : (generics : _) → goal.join-given {0} generics
+join generics = record {
+  loop-part = λ now. now.all ++ flat_map (λ part. part) now.part-iterator ≡ flat_map (λ part. part) now.args.parts;
+}

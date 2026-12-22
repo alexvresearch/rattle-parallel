@@ -1,0 +1,182 @@
+-- What the outputs of each job say about the whole input.
+mod Outputs where
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, min
+from Rattle.inplace.specs use Chunks, MapsChunks, MapsCount, MapsPairs, Spans, Visits, chunk
+from RattleGenerated.Prelude use None, Some
+from RattleLemmas.Lists use flat_map
+from RattleLemmas.Proofs.Quantifiers use All-cons, All-nil
+from RattleLemmas.Quantifiers use All, AllZip
+from RattleOwnership.References use RefValue
+from native.List use
+    drop, drop-drop, drop_of_length-le, get_elem?, length, length-append, length-drop, take, take_of_length-le
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌↔◌, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub drop-next : {T : Type 0} (index : ℕ) (whole : List T) (item : T) (rest : List T)
+    → drop index whole ≡ item ∷ rest → drop (index + 1) whole ≡ rest
+drop-next zero [] item rest at = cc
+drop-next zero (_ ∷ _) item rest at = cc
+drop-next (suc index) [] item rest at = cc
+drop-next (suc index) (first ∷ whole) item rest at =
+    let moved : suc (index + 1) ≡ suc index + 1 = omega in
+    subst (λ it. drop it (first ∷ whole) ≡ rest) moved (drop-next index whole item rest at)
+
+pub found-at : {T : Type 0} (index : ℕ) (whole : List T) (item found : T) (rest : List T)
+    → get_elem? whole index ≡ Some found → drop index whole ≡ item ∷ rest → found ≡ item
+found-at zero [] item found rest is at = cc
+found-at zero (_ ∷ _) item found rest is at = cc
+found-at (suc index) [] item found rest is at = cc
+found-at (suc index) (_ ∷ whole) item found rest is at = found-at index whole item found rest is at
+
+pub visits-zip : {T : Type 0} (gives : T → T → Type 0) (base : ℕ) (before after : List T)
+    → Visits (λ _ old new. gives old new) base before after → AllZip gives before after
+visits-zip gives base [] [] _ = tt
+visits-zip gives base [] (_ ∷ _) none = absurd none
+visits-zip gives base (_ ∷ _) [] none = absurd none
+visits-zip gives base (_ ∷ before) (_ ∷ after) (here, later) =
+    (here, visits-zip gives (base + 1) before after later)
+
+pub visits-weaken : {T : Type 0} (gives gives' : ℕ → T → T → Type 0)
+    → ((at : ℕ) (old new : T) → gives at old new → gives' at old new)
+    → (base : ℕ) (before after : List T) → Visits gives base before after → Visits gives' base before after
+visits-weaken gives gives' weaken base [] [] _ = tt
+visits-weaken gives gives' weaken base [] (_ ∷ _) none = absurd none
+visits-weaken gives gives' weaken base (_ ∷ _) [] none = absurd none
+visits-weaken gives gives' weaken base (old ∷ before) (new ∷ after) (here, later) =
+    (weaken base old new here, visits-weaken gives gives' weaken (base + 1) before after later)
+
+mod _ {T U : Type 0} (post : T → U → Type 0) (whole : List T) where
+  -- Visiting the outputs by index reads the inputs in step.
+  pub visits-maps : (base : ℕ) (inputs : List T) (before after : List U)
+      → drop base whole ≡ inputs
+      → length inputs ≡ length before
+      → Visits (λ at _ new. (input : T) (rest : List T) → drop at whole ≡ input ∷ rest → post input new)
+          base before after
+      → AllZip post inputs after
+  visits-maps base [] [] [] _ _ _ = tt
+  visits-maps base [] [] (_ ∷ _) _ _ none = absurd none
+  visits-maps base [] (_ ∷ _) _ _ same _ = absurd (omega only same)
+  visits-maps base (_ ∷ _) [] _ _ same _ = absurd (omega only same)
+  visits-maps base (_ ∷ _) (_ ∷ _) [] _ _ none = absurd none
+  visits-maps base (input ∷ inputs) (_ ∷ before) (_ ∷ after) at same (here, later) =
+      (here input inputs at,
+        visits-maps (base + 1) inputs before after (drop-next base whole input inputs at) (omega only same) later)
+
+mod _ {A B U : Type 0} (post : RefValue A × RefValue B → U → Type 0) (left : List A) (right : List B) where
+  pub visits-pairs : (base : ℕ) (lefts : List A) (rights : List B) (before after : List U)
+      → drop base left ≡ lefts → drop base right ≡ rights
+      → length lefts ≡ length rights → length lefts ≡ length before
+      → Visits (λ at _ new. (one : A) (ones : List A) (other : B) (others : List B)
+            → drop at left ≡ one ∷ ones → drop at right ≡ other ∷ others
+            → post (record { now = one }, record { now = other }) new) base before after
+      → MapsPairs post lefts rights after
+  visits-pairs base [] [] [] [] _ _ _ _ _ = tt
+  visits-pairs base [] [] [] (_ ∷ _) _ _ _ _ none = absurd none
+  visits-pairs base [] [] (_ ∷ _) _ _ _ _ same _ = absurd (omega only same)
+  visits-pairs base [] (_ ∷ _) _ _ _ _ same _ _ = absurd (omega only same)
+  visits-pairs base (_ ∷ _) [] _ _ _ _ same _ _ = absurd (omega only same)
+  visits-pairs base (_ ∷ _) (_ ∷ _) [] _ _ _ _ same _ = absurd (omega only same)
+  visits-pairs base (_ ∷ _) (_ ∷ _) (_ ∷ _) [] _ _ _ _ none = absurd none
+  visits-pairs base (one ∷ ones) (other ∷ others) (_ ∷ before) (_ ∷ after) at at' same same' (here, later) =
+      (here one ones other others at at',
+        visits-pairs (base + 1) ones others before after (drop-next base left one ones at)
+          (drop-next base right other others at') (omega only same) (omega only same') later)
+
+pub chunk-first : {T : Type 0} (width : ℕ) (items : List T) → take width items ≡ chunk width 0 items
+chunk-first width items =
+    let start : 0 ≡ zero * width = omega in
+    ap (λ at. take width (drop at items)) start
+
+pub chunk-next : {T : Type 0} (width index : ℕ) (items : List T)
+    → chunk width index (drop width items) ≡ chunk width (suc index) items
+chunk-next width index items =
+    let there : width + index * width ≡ suc index * width = omega in
+    ap (take width) (drop-drop (index * width) width items ∙ ap (λ at. drop at items) there)
+
+mod _ {T U : Type 0} (post : ℕ × RefValue (List T) → U → Type 0) (width : ℕ) where
+  pub chunks-count : (base : ℕ) (jobs : List (ℕ × RefValue (List T))) (items : List T) (outputs : List U)
+      → 0 < width → Chunks width base jobs items → AllZip (λ job output. post job output) jobs outputs
+      → (index : ℕ) → (index < length outputs) ↔ (index * width < length items)
+  chunks-count base [] items [] wide none _ index =
+      (λ few. absurd (omega only few), λ few. absurd (omega only (few, ap length none)))
+  chunks-count base [] items (_ ∷ _) _ _ none _ = absurd none
+  chunks-count base (_ ∷ _) items [] _ _ none _ = absurd none
+  chunks-count base (_ ∷ _) items (_ ∷ _) wide (_, some, _, _) _ zero =
+      let start : zero * width ≡ 0 = omega in
+      (λ _. omega only (some, start), λ _. omega)
+  chunks-count base (_ ∷ jobs) items (_ ∷ outputs) wide (_, some, _, cuts) (_, later) (suc index) =
+      let more : suc index * width ≡ width + index * width = omega in
+      let shorter = length-drop width items in
+      let rest = chunks-count (base + 1) jobs (drop width items) outputs wide cuts later index in
+      (λ few. let there = rest.0 (omega only few) in omega only (there, shorter, more),
+        λ few. let there = rest.1 (omega only (few, shorter, more)) in omega only there)
+
+  pub chunks-each : (base : ℕ) (jobs : List (ℕ × RefValue (List T))) (items : List T) (outputs : List U)
+      → Chunks width base jobs items → AllZip (λ job output. post job output) jobs outputs
+      → (index : ℕ) (output : U) → get_elem? outputs index ≡ Some output
+      → post (base + index, record { now = chunk width index items }) output
+  chunks-each base [] items [] _ _ _ _ is = absurd (cc only is)
+  chunks-each base [] items (_ ∷ _) _ none _ _ _ = absurd none
+  chunks-each base (_ ∷ _) items [] _ none _ _ _ = absurd none
+  chunks-each base (job ∷ _) items (first ∷ _) (at, _, holds, _) (here, _) zero output is =
+      let place : job.0 ≡ base + 0 = omega only at in
+      let same : first ≡ output = cc only is in
+      subst (λ it. post (base + 0, record { now = chunk width 0 items }) it) same
+        (subst (λ it. post (base + 0, record { now = it }) first) (holds ∙ chunk-first width items)
+          (subst (λ it. post (it, record { now = job.1.now }) first) place here))
+  chunks-each base (_ ∷ jobs) items (_ ∷ outputs) (_, _, _, cuts) (_, later) (suc index) output is =
+      let place : base + 1 + index ≡ base + suc index = omega in
+      subst (λ it. post (base + suc index, record { now = it }) output) (chunk-next width index items)
+        (subst (λ it. post (it, record { now = chunk width index (drop width items) }) output) place
+          (chunks-each (base + 1) jobs (drop width items) outputs cuts later index output is))
+
+pub spans-inside : (start stop : ℕ) (spans : List (ℕ × ℕ)) → Spans start stop spans
+    → (start ≤ stop) × All (λ it. (it.0 ≤ it.1) × (it.1 ≤ stop)) spans
+spans-inside start stop [] at = (omega only at, All-nil λ it. (it.0 ≤ it.1) × (it.1 ≤ stop))
+spans-inside start stop (span ∷ rest) (at, up, later) =
+    let more = spans-inside span.1 stop rest later in
+    let ends = more.0 in
+    (omega only (at, up, ends),
+      All-cons (λ it. (it.0 ≤ it.1) × (it.1 ≤ stop)) span rest (up, ends) more.1)
+
+mod _ {U : Type 0} (post : ℕ → U → Type 0) where
+  maps_count-append : (base : ℕ) (front back : List U)
+      → MapsCount post base front → MapsCount post (base + length front) back
+      → MapsCount post base (front ++ back)
+  maps_count-append base [] back _ later = subst (λ it. MapsCount post it back) omega later
+  maps_count-append base (_ ∷ rest) back (here, more) later =
+      (here, maps_count-append (base + 1) rest back more
+        (subst (λ it. MapsCount post it back) omega later))
+
+  pub span_blocks : (start stop : ℕ) (spans : List (ℕ × ℕ)) (parts : List (List U))
+      → Spans start stop spans
+      → AllZip (λ span part. (span.0 + length part ≡ span.1) × MapsCount post span.0 part) spans parts
+      → (start + length (flat_map (λ it. it) parts) ≡ stop) × MapsCount post start (flat_map (λ it. it) parts)
+  span_blocks start stop [] [] at _ = (omega only at, tt)
+  span_blocks start stop [] (_ ∷ _) _ none = absurd none
+  span_blocks start stop (_ ∷ _) [] _ none = absurd none
+  span_blocks start stop (span ∷ spans) (part ∷ parts) (at, _, later) ((long, here), rest) =
+      let more = span_blocks span.1 stop spans parts later rest in
+      let total = more.0 in
+      let sum = length-append part (flat_map (λ it. it) parts) in
+      let joins : span.1 ≡ start + length part = omega only (at, long) in
+      (omega only (at, long, total, sum),
+        maps_count-append start part (flat_map (λ it. it) parts)
+          (subst (λ it. MapsCount post it part) at here)
+          (subst (λ it. MapsCount post it (flat_map (λ it. it) parts)) joins more.1))
+
+-- Cutting at the width, or at the end if that comes first, takes and drops the width.
+pub cut-least : {T : Type 0} (width len : ℕ) (items : List T) → len ≡ min (length items) width
+    → (take len items ≡ take width items) × (drop len items ≡ drop width items)
+cut-least width len items least =
+    let sides : (width ≤ length items) ⊎ (length items ≤ width) = omega in
+    elim sides [
+      | inl long ↦
+          let at : len ≡ width = omega only (least, long) in
+          (ap (λ n. take n items) at, ap (λ n. drop n items) at)
+      | inr short ↦
+          let at : length items ≤ len = omega only (least, short) in
+          (take_of_length-le items {i = len} at ∙ sym (take_of_length-le items {i = width} short),
+            drop_of_length-le items {i = len} at ∙ sym (drop_of_length-le items {i = width} short))
+    ]

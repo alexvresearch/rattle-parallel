@@ -1,0 +1,414 @@
+-- Joining sorted runs, and cutting two of them so that each half can be sorted
+-- by itself.
+mod Runs where
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Traits.Cmp use at_most_itself, at_most_trans, less_of_at_most, less_then_at_most
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front, at_take
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Sequences.Sort use IsStable, Sorts
+from Rattle.core.specs.Traits.Cmp use Equal, Greater, IsAtMost, IsSorted, IsTotalOrder, Less, Ordering
+from Rattle.sorting.specs use Crosses, Orders, SortsRun, SortsRuns, run
+from native.Bool use ltb
+from native.List use
+    Perm-length-eq, drop, drop-drop, get_elem?, length, length-append, length-drop, length-take_of_le, take, take-append-drop,
+    take_of_length-le
+from std.Bool use cond
+from std.List use List, Perm, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+use std.List.Perm
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub no-items : {T : Type 0} (items : List T) → length items ≡ 0 → items ≡ []
+no-items [] _ = refl
+no-items (_ ∷ _) none = absurd (omega only none)
+
+pub at-dropped : {T : Type 0} (n : ℕ) (items : List T) (i : ℕ) → get_elem? (drop n items) i ≡ get_elem? items (n + i)
+at-dropped zero items i =
+    let same : i ≡ zero + i = omega in
+    ap (get_elem? items) same
+at-dropped (suc n) [] i = refl
+at-dropped (suc n) (item ∷ items) i =
+    let next : suc (n + i) ≡ suc n + i = omega in
+    at-dropped n items i ∙ ap (get_elem? (item ∷ items)) next
+
+below-or-from : (i n : ℕ) → (i < n) ⊎ (n ≤ i)
+below-or-from i n = omega
+
+mod _ {T : Type 0} (cmp : T → T → Ordering) where
+  abbrev pub Stable : List T → List T → Type 0
+  Stable before after = IsStable cmp (record { old = before; new = after })
+
+  pub stable-same : (items : List T) → Stable items items
+  stable-same items = (λ i. i, λ _ _ found. found, λ _ _ _ _ earlier _ _ _. earlier)
+
+  pub stable-then : (a b c : List T) → Stable a b → Stable b c → Stable a c
+  stable-then a b c (first, was, keeps) (second, was', keeps') =
+      (λ i. first (second i), λ i x found. was (second i) x (was' i x found),
+        λ i j x y earlier at at' tie.
+          keeps (second i) (second j) x y (keeps' i j x y earlier at at' tie) (was' i x at) (was' j y at') tie)
+
+  pub stable-beside : (a b a' b' : List T) → length a' ≡ length a → Stable a a' → Stable b b'
+      → Stable (a ++ b) (a' ++ b')
+  stable-beside a b a' b' same (first, was, keeps) (second, was', keeps') = (source, comes, ordered)
+    where
+      source : ℕ → ℕ
+      source i = cond (ltb i (length a)) (first i) (length a + second (i - length a))
+      low : (i : ℕ) → i < length a
+          → cond (ltb i (length a)) (first i) (length a + second (i - length a)) ≡ first i
+      low i few = grind only few
+      high : (i : ℕ) → length a ≤ i
+          → cond (ltb i (length a)) (first i) (length a + second (i - length a)) ≡ length a + second (i - length a)
+      high i many = grind only many
+      in-front : (i : ℕ) (x : T) → i < length a → HasAt (a' ++ b') i x → HasAt a' i x
+      in-front i x few found = sym (at_front a' b' i (omega only (few, same))) ∙ found
+      in-back : (i : ℕ) (x : T) → length a ≤ i → HasAt (a' ++ b') i x → HasAt b' (i - length a) x
+      in-back i x many found = sym (at_back a' b' i (i - length a) (omega only (many, same))) ∙ found
+      comes : (i : ℕ) (x : T) → HasAt (a' ++ b') i x
+          → HasAt (a ++ b) (cond (ltb i (length a)) (first i) (length a + second (i - length a))) x
+      comes i x found = elim (below-or-from i (length a)) [
+        | inl few ↦
+            let there = was i x (in-front i x few found) in
+            subst (λ at. HasAt (a ++ b) at x) (sym (low i few))
+              (at_front a b (first i) (at_bound a (first i) there) ∙ there)
+        | inr many ↦
+            let there = was' (i - length a) x (in-back i x many found) in
+            subst (λ at. HasAt (a ++ b) at x) (sym (high i many))
+              (at_back a b (length a + second (i - length a)) (second (i - length a)) refl ∙ there)
+      ]
+      ordered : (i j : ℕ) (x y : T) → i < j → HasAt (a' ++ b') i x → HasAt (a' ++ b') j y → cmp x y ≡ Equal
+          → cond (ltb i (length a)) (first i) (length a + second (i - length a))
+            < cond (ltb j (length a)) (first j) (length a + second (j - length a))
+      ordered i j x y earlier at at' tie = elim (below-or-from i (length a)) [
+        | inl few ↦ elim (below-or-from j (length a)) [
+          | inl few' ↦
+              let step = keeps i j x y earlier (in-front i x few at) (in-front j y few' at') tie in
+              omega only (step, low i few, low j few')
+          | inr many ↦
+              let inside = at_bound a (first i) (was i x (in-front i x few at)) in
+              omega only (inside, low i few, high j many)
+          ]
+        | inr many ↦
+            let many' : length a ≤ j = omega only (earlier, many) in
+            let step = keeps' (i - length a) (j - length a) x y (omega only (earlier, many))
+              (in-back i x many at) (in-back j y many' at') tie in
+            omega only (step, high i many, high j many')
+      ]
+
+  -- Two blocks may change places if no two of their items are equal.
+  pub stable-swapped : (b c : List T)
+      → ((i j : ℕ) (x y : T) → HasAt b i x → HasAt c j y → cmp y x ≡ Less)
+      → Stable (b ++ c) (c ++ b)
+  stable-swapped b c less = (source, comes, ordered)
+    where
+      source : ℕ → ℕ
+      source i = cond (ltb i (length c)) (length b + i) (i - length c)
+      low : (i : ℕ) → i < length c → cond (ltb i (length c)) (length b + i) (i - length c) ≡ length b + i
+      low i few = grind only few
+      high : (i : ℕ) → length c ≤ i → cond (ltb i (length c)) (length b + i) (i - length c) ≡ i - length c
+      high i many = grind only many
+      in-front : (i : ℕ) (x : T) → i < length c → HasAt (c ++ b) i x → HasAt c i x
+      in-front i x few found = sym (at_front c b i few) ∙ found
+      in-back : (i : ℕ) (x : T) → length c ≤ i → HasAt (c ++ b) i x → HasAt b (i - length c) x
+      in-back i x many found = sym (at_back c b i (i - length c) (omega only many)) ∙ found
+      comes : (i : ℕ) (x : T) → HasAt (c ++ b) i x
+          → HasAt (b ++ c) (cond (ltb i (length c)) (length b + i) (i - length c)) x
+      comes i x found = elim (below-or-from i (length c)) [
+        | inl few ↦
+            subst (λ at. HasAt (b ++ c) at x) (sym (low i few))
+              (at_back b c (length b + i) i refl ∙ in-front i x few found)
+        | inr many ↦
+            let there = in-back i x many found in
+            subst (λ at. HasAt (b ++ c) at x) (sym (high i many))
+              (at_front b c (i - length c) (at_bound b (i - length c) there) ∙ there)
+      ]
+      ordered : (i j : ℕ) (x y : T) → i < j → HasAt (c ++ b) i x → HasAt (c ++ b) j y → cmp x y ≡ Equal
+          → cond (ltb i (length c)) (length b + i) (i - length c)
+            < cond (ltb j (length c)) (length b + j) (j - length c)
+      ordered i j x y earlier at at' tie = elim (below-or-from i (length c)) [
+        | inl few ↦ elim (below-or-from j (length c)) [
+          | inl few' ↦ omega only (earlier, low i few, low j few')
+          | inr many ↦
+              let first = less (j - length c) i y x (in-back j y many at') (in-front i x few at) in
+              absurd (cc only (first, tie))
+          ]
+        | inr many ↦
+            let many' : length c ≤ j = omega only (earlier, many) in
+            omega only (earlier, many, high i many, high j many')
+      ]
+
+mod _ {T : Type 0} {cmp : T → T → Ordering} (total : IsTotalOrder cmp) where
+  -- In a sorted list, an item is at most each one from its own place on.
+  pub sorted-from : (items : List T) → IsSorted cmp items → (i j : ℕ) (x y : T) → i ≤ j
+      → HasAt items i x → HasAt items j y → IsAtMost cmp x y
+  sorted-from items sorted i j x y before at at' =
+      let sides : (i < j) ⊎ (i ≡ j) = omega only before in
+      elim sides [
+        | inl earlier ↦ sorted i j x y earlier at at'
+        | inr same ↦
+            let there : HasAt items j x = subst (λ it. HasAt items it x) same at in
+            let one : x ≡ y = cc only (there, at') in
+            subst (IsAtMost cmp x) one (at_most_itself total x)
+      ]
+
+  -- Two sorted runs are in order if the second starts no lower than the first ends.
+  pub sorted-pair : (left right : List T) (last first : T) (end : ℕ) → end + 1 ≡ length left
+      → IsSorted cmp left → IsSorted cmp right → HasAt left end last → HasAt right 0 first
+      → IsAtMost cmp last first → IsSorted cmp (left ++ right)
+  sorted-pair left right last first end is-end sorted sorted' at-last at-first meets i j x y earlier at at' =
+      elim (below-or-from i (length left)) [
+        | inl few ↦
+            let here = sym (at_front left right i few) ∙ at in
+            elim (below-or-from j (length left)) [
+              | inl few' ↦ sorted i j x y earlier here (sym (at_front left right j few') ∙ at')
+              | inr many ↦
+                  let there = sym (at_back left right j (j - length left) (omega only many)) ∙ at' in
+                  at_most_trans total x last y
+                    (sorted-from left sorted i end x last (omega only (few, is-end)) here at-last)
+                    (at_most_trans total last first y meets
+                      (sorted-from right sorted' 0 (j - length left) first y omega at-first there))
+            ]
+        | inr many ↦
+            sorted' (i - length left) (j - length left) x y (omega only (earlier, many))
+              (sym (at_back left right i (i - length left) (omega only many)) ∙ at)
+              (sym (at_back left right j (j - length left) (omega only (earlier, many))) ∙ at')
+      ]
+
+  -- One step of the binary search for the cut.
+  pub cut-lower : (left right : List T) (i j : ℕ) (x y : T) → IsSorted cmp left → IsSorted cmp right
+      → HasAt left i x → HasAt right j y → i + j + 1 ≡ length left → cmp y x ≡ Less
+      → (i' j' : ℕ) (x' y' : T) → HasAt left i' x' → HasAt right j' y' → i ≤ i' → i + j' < length left
+      → cmp y' x' ≡ Less
+  cut-lower left right i j x y sorted sorted' at at' place less i' j' x' y' found found' after ahead =
+      less_of_at_most total y' y x'
+        (sorted-from right sorted' j' j y' y (omega only (place, ahead)) found' at')
+        (less_then_at_most total y x x' less (sorted-from left sorted i i' x x' after at found))
+
+  pub cut-higher : (left right : List T) (i j : ℕ) (x y : T) → IsSorted cmp left → IsSorted cmp right
+      → HasAt left i x → HasAt right j y → i + j + 1 ≡ length left → IsAtMost cmp x y
+      → (i' j' : ℕ) (x' y' : T) → HasAt left i' x' → HasAt right j' y' → i' < i + 1 → length left ≤ i + 1 + j'
+      → IsAtMost cmp x' y'
+  cut-higher left right i j x y sorted sorted' at at' place below i' j' x' y' found found' ahead after =
+      at_most_trans total x' x y' (sorted-from left sorted i' i x' x (omega only ahead) found at)
+        (at_most_trans total x y y' below
+          (sorted-from right sorted' j j' y y' (omega only (place, after)) at' found'))
+
+-- What an exchange leaves.
+abbrev pub exchanged : {T : Type 0} → List T → List T → ℕ → ℕ → List T
+exchanged left right low moved = (take low left ++ take moved right) ++ (drop low left ++ drop moved right)
+
+regroup : {T : Type 0} (a b c d : List T) → (a ++ b) ++ (c ++ d) ≡ a ++ ((b ++ c) ++ d)
+regroup a b c d = append_assoc a b (c ++ d) ∙ ap (λ it. a ++ it) (sym (append_assoc b c d))
+
+passed : {T : Type 0} (b : List T) (x : T) (c : List T) → Perm (b ++ x ∷ c) (x ∷ (b ++ c))
+passed [] x c = Perm.refl (x ∷ c)
+passed (y ∷ b) x c = Perm.trans (Perm.cons y (passed b x c)) (Perm.swap x y (b ++ c))
+
+swapped : {T : Type 0} (b c : List T) → Perm (b ++ c) (c ++ b)
+swapped b [] = subst (λ it. Perm it b) (sym (append-nil b)) (Perm.refl b)
+swapped b (x ∷ c) = Perm.trans (passed b x c) (Perm.cons x (swapped b c))
+
+pub exchange-permutes : {T : Type 0} (left right : List T) (low moved : ℕ)
+    → Perm (left ++ right) (exchanged left right low moved)
+exchange-permutes left right low moved =
+    let a = take low left in
+    let b = drop low left in
+    let c = take moved right in
+    let d = drop moved right in
+    let start : (a ++ b) ++ (c ++ d) ≡ left ++ right =
+      ap (λ it. it ++ (c ++ d)) (take-append-drop low left) ∙ ap (λ it. left ++ it) (take-append-drop moved right) in
+    subst (λ it. Perm it (exchanged left right low moved)) start
+      (subst (λ it. Perm it (exchanged left right low moved)) (sym (regroup a b c d))
+        (subst (λ it. Perm (a ++ ((b ++ c) ++ d)) it) (sym (regroup a c b d))
+          (Perm.append_left a (Perm.append_right d (swapped b c)))))
+
+mod _ {T : Type 0} {cmp : T → T → Ordering} (left right : List T) (low moved : ℕ)
+    (place : low + moved ≡ length left) (fits : moved ≤ length right) (crosses : Crosses cmp left right low) where
+  cut-long : length (take low left) ≡ low
+  cut-long = length-take_of_le low left (omega only place)
+  moved-long : length (take moved right) ≡ moved
+  moved-long = length-take_of_le moved right fits
+  late-long : length (drop low left) ≡ moved
+  late-long =
+      let long = length-drop low left in
+      omega only (long, place)
+
+  pub exchange-stable : Stable cmp (left ++ right) (exchanged left right low moved)
+  exchange-stable =
+      let a = take low left in
+      let b = drop low left in
+      let c = take moved right in
+      let d = drop moved right in
+      let start : (a ++ b) ++ (c ++ d) ≡ left ++ right =
+        ap (λ it. it ++ (c ++ d)) (take-append-drop low left) ∙ ap (λ it. left ++ it) (take-append-drop moved right) in
+      let less : (i j : ℕ) (x y : T) → HasAt b i x → HasAt c j y → cmp y x ≡ Less = λ i j x y at at'.
+        let ahead : j < moved = omega only (at_bound c j at', moved-long) in
+        crosses.1 (low + i) j x y (sym (at-dropped low left i) ∙ at) (sym (at_take right moved j ahead) ∙ at')
+          omega (omega only (ahead, place)) in
+      let sizes : length (c ++ b) ≡ length (b ++ c) =
+        omega only (length-append c b, length-append b c) in
+      let inner = stable-beside cmp a ((b ++ c) ++ d) a ((c ++ b) ++ d) refl (stable-same cmp a)
+        (stable-beside cmp (b ++ c) d (c ++ b) d sizes (stable-swapped cmp b c less) (stable-same cmp d)) in
+      subst (λ it. Stable cmp it (exchanged left right low moved)) start
+        (subst (λ it. Stable cmp it (exchanged left right low moved)) (sym (regroup a b c d))
+          (subst (λ it. Stable cmp (a ++ ((b ++ c) ++ d)) it) (sym (regroup a c b d)) inner))
+
+  pub exchange-parts : IsSorted cmp left → IsSorted cmp right
+      → (i j : ℕ) (x y : T) → i < length left → length left ≤ j
+      → HasAt (exchanged left right low moved) i x → HasAt (exchanged left right low moved) j y
+      → IsAtMost cmp x y
+  exchange-parts sorted sorted' i j x y ahead after at at' =
+      let a = take low left in
+      let b = drop low left in
+      let c = take moved right in
+      let d = drop moved right in
+      let long : length (a ++ c) ≡ length left =
+        length-append a c ∙ omega only (cut-long, moved-long, place) in
+      let front : HasAt (a ++ c) i x = sym (at_front (a ++ c) (b ++ d) i (omega only (ahead, long))) ∙ at in
+      let back : HasAt (b ++ d) (j - length left) y =
+        sym (at_back (a ++ c) (b ++ d) j (j - length left) (omega only (after, long))) ∙ at' in
+      let j' = j - length left in
+      elim (below-or-from i low) [
+        | inl few ↦
+            let here : HasAt left i x =
+              sym (at_take left low i few) ∙ (sym (at_front a c i (omega only (few, cut-long))) ∙ front) in
+            elim (below-or-from j' moved) [
+              | inl few' ↦
+                  let there : HasAt left (low + j') y = sym (at-dropped low left j')
+                    ∙ (sym (at_front b d j' (omega only (few', late-long))) ∙ back) in
+                  sorted i (low + j') x y (omega only few) here there
+              | inr many ↦
+                  let there : HasAt right (moved + (j' - moved)) y = sym (at-dropped moved right (j' - moved))
+                    ∙ (sym (at_back b d j' (j' - moved) (omega only (many, late-long))) ∙ back) in
+                  crosses.0 i (moved + (j' - moved)) x y here there few (omega only place)
+            ]
+        | inr past ↦
+            let within : i - low < moved = omega only (ahead, past, place) in
+            let here : HasAt right (i - low) x = sym (at_take right moved (i - low) within)
+              ∙ (sym (at_back a c i (i - low) (omega only (past, cut-long))) ∙ front) in
+            elim (below-or-from j' moved) [
+              | inl few' ↦
+                  let there : HasAt left (low + j') y = sym (at-dropped low left j')
+                    ∙ (sym (at_front b d j' (omega only (few', late-long))) ∙ back) in
+                  let less = crosses.1 (low + j') (i - low) y x there here omega (omega only (ahead, past)) in
+                  λ greater. cc only (less, greater)
+              | inr many ↦
+                  let there : HasAt right (moved + (j' - moved)) y = sym (at-dropped moved right (j' - moved))
+                    ∙ (sym (at_back b d j' (j' - moved) (omega only (many, late-long))) ∙ back) in
+                  sorted' (i - low) (moved + (j' - moved)) x y (omega only within) here there
+            ]
+      ]
+
+pub run-first : {T : Type 0} (width : ℕ) (items : List T) → run width 0 items ≡ take width items
+run-first width items =
+    let start : zero * width ≡ 0 = omega in
+    ap (λ at. take width (drop at items)) start
+
+pub run-next : {T : Type 0} (width index : ℕ) (items : List T)
+    → run width index (drop width items) ≡ run width (suc index) items
+run-next width index items =
+    let there : width + index * width ≡ suc index * width = omega in
+    ap (take width) (drop-drop (index * width) width items ∙ ap (λ at. drop at items) there)
+
+mod _ {T : Type 0} (post : T → T → Ordering → Type 0) (width : ℕ) (wide : 0 < width) where
+  abbrev Joined : List T → List T → Type 0
+  Joined before after = Perm before after × ((cmp : T → T → Ordering) → Orders post cmp → Stable cmp before after)
+
+  -- `fuel` bounds how many runs there are.
+  join-runs : (fuel : ℕ) (before after : List T) → length before ≤ fuel → length after ≡ length before
+      → ((index : ℕ) → index * width < length before → SortsRun post (run width index before) (run width index after))
+      → Joined before after
+  join-runs fuel [] after _ same _ =
+      subst (λ it. Joined [] it) (sym (no-items after same)) (Perm.refl [], λ cmp _. stable-same cmp [])
+  join-runs zero (_ ∷ _) after few _ _ = absurd (omega only few)
+  join-runs (suc fuel) (item ∷ items) after few same each =
+      let before = item ∷ items in
+      let first : SortsRun post (take width before) (take width after) =
+        subst (λ it. SortsRun post it (take width after)) (run-first width before)
+          (subst (λ it. SortsRun post (run width 0 before) it) (run-first width after) (each 0 omega)) in
+      let shorter = length-drop width before in
+      let shorter' = length-drop width after in
+      let later = join-runs fuel (drop width before) (drop width after) (omega only (few, shorter, wide))
+        (shorter' ∙ omega only same ∙ sym shorter)
+        (λ index inside.
+          let more : suc index * width ≡ width + index * width = omega in
+          subst (λ it. SortsRun post it (run width index (drop width after))) (sym (run-next width index before))
+            (subst (λ it. SortsRun post (run width (suc index) before) it) (sym (run-next width index after))
+              (each (suc index) (omega only (inside, shorter, more))))) in
+      let long : length (take width after) ≡ length (take width before) = sym (Perm-length-eq first.0) in
+      subst (λ it. Joined it after) (take-append-drop width before)
+        (subst (λ it. Joined (take width before ++ drop width before) it) (take-append-drop width after)
+          (Perm.append first.0 later.0,
+            λ cmp orders. stable-beside cmp (take width before) (drop width before) (take width after)
+              (drop width after) long (first.1 cmp orders).1 (later.1 cmp orders)))
+
+  pub sorts-runs : (before after : List T) → length after ≡ length before
+      → ((index : ℕ) → index * width < length before → SortsRun post (run width index before) (run width index after))
+      → SortsRuns post width before after
+  sorts-runs before after same each =
+      let joined = join-runs (length before) before after omega same each in
+      (same, joined.0, λ cmp orders. (joined.1 cmp orders, λ index inside. (each index inside).1 cmp orders))
+
+  -- After an exchange, sorting the two halves sorts the whole.
+  pub halves-sorted : (cmp : T → T → Ordering) → Orders post cmp
+      → (before after : List T) → SortsRuns post width before after
+      → width < length before → length before ≤ width + width
+      → ((i j : ℕ) (x y : T) → i < width → width ≤ j → HasAt before i x → HasAt before j y → IsAtMost cmp x y)
+      → IsSorted cmp after
+  halves-sorted cmp orders before after (same, _, sorts) inside two apart i j x y earlier at at' =
+      let runs = (sorts cmp orders).1 in
+      let zero-width : 0 * width ≡ 0 = omega in
+      let one-width : 1 * width ≡ width = omega in
+      let one = runs 0 (omega only (inside, zero-width)) in
+      let two' = runs 1 (omega only (inside, one-width)) in
+      let ending : j < width + width = omega only (at_bound after j at', same, two) in
+      let place : (k : ℕ) → width ≤ k → width + (k - width) ≡ k = λ k many. omega only many in
+      let front : (k : ℕ) (z : T) → k < width → HasAt after k z → HasAt (run width 0 after) k z = λ k z few found.
+        subst (λ it. HasAt it k z) (sym (run-first width after)) (at_take after width k few ∙ found) in
+      let back : (k : ℕ) (z : T) → width ≤ k → k < width + width → HasAt after k z
+            → HasAt (run width 1 after) (k - width) z = λ k z many few found.
+        subst (λ it. HasAt it (k - width) z) (run-next width 0 after ∙ refl)
+          (subst (λ it. HasAt it (k - width) z) (sym (run-first width (drop width after)))
+            (at_take (drop width after) width (k - width) (omega only (many, few))
+              ∙ (at-dropped width after (k - width) ∙ (ap (get_elem? after) (place k many) ∙ found)))) in
+      elim (below-or-from j width) [
+        | inl few ↦ one.0 i j x y earlier (front i x (omega only (earlier, few)) at) (front j y few at')
+        | inr many ↦ elim (below-or-from i width) [
+          | inr many' ↦ two'.0 (i - width) (j - width) x y (omega only (earlier, many'))
+              (back i x many' (omega only (earlier, ending)) at) (back j y many ending at')
+          | inl few ↦
+              let was = one.1.1 i x (front i x few at) in
+              let was' = two'.1.1 (j - width) y (back j y many ending at') in
+              let k = one.1.0 i in
+              let k' = two'.1.0 (j - width) in
+              let was-short : HasAt (take width before) k x = subst (λ it. HasAt it k x) (run-first width before) was in
+              let k-few : k < width =
+                omega only (at_bound (take width before) k was-short, length-take_of_le width before (omega only inside)) in
+              let was-late : HasAt (take width (drop width before)) k' y =
+                subst (λ it. HasAt it k' y) (run-first width (drop width before))
+                  (subst (λ it. HasAt it k' y) (sym (run-next width 0 before)) was') in
+              let whole : take width (drop width before) ≡ drop width before =
+                take_of_length-le (drop width before) {i = width} (omega only (length-drop width before, two)) in
+              apart k (width + k') x y k-few omega (sym (at_take before width k k-few) ∙ was-short)
+                (sym (at-dropped width before k') ∙ subst (λ it. HasAt it k' y) whole was-late)
+        ]
+      ]
+
+  pub two-sorted : (cmp : T → T → Ordering) → Orders post cmp
+      → (before after : List T) → SortsRuns post width before after
+      → width < length before → length before ≤ width + width
+      → IsSorted cmp (take width after) × IsSorted cmp (drop width after)
+  two-sorted cmp orders before after (same, _, sorts) inside two =
+      let runs = (sorts cmp orders).1 in
+      let zero-width : 0 * width ≡ 0 = omega in
+      let one-width : 1 * width ≡ width = omega in
+      let one = runs 0 (omega only (inside, zero-width)) in
+      let two' = runs 1 (omega only (inside, one-width)) in
+      let shorter = length-drop width after in
+      let whole : take width (drop width after) ≡ drop width after =
+        take_of_length-le (drop width after) {i = width} (omega only (shorter, same, two)) in
+      (subst (IsSorted cmp) (run-first width after) one.0,
+        subst (IsSorted cmp) whole (subst (IsSorted cmp) (run-first width (drop width after))
+          (subst (IsSorted cmp) (sym (run-next width 0 after)) two'.0)))
+
+pub joined : {T : Type 0} {a a' b b' : List T} → a ≡ a' → b ≡ b' → a ++ b ≡ a' ++ b'
+joined {a' = a'} {b = b} first second = ap (λ it. it ++ b) first ∙ ap (λ it. a' ++ it) second

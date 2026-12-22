@@ -18,5 +18,6 @@ See the [roadmap](../ROADMAP.md) for current limits and planned work.
 13. [Search benchmarks](https://github.com/alexvresearch/rattle-parallel/commit/88bdd0c6751a9d49a7cbc9140ee0b0f7e8bb4491) added a comparison with the earlier search implementation and separate counts of predicate calls.
 14. [Direct serial search](https://github.com/alexvresearch/rattle-parallel/commit/098a03ee6ae5ca395c544414a362cf9119913c14) removed the cooperative loop from unsplit searches. The [follow-up measurements](../benches/serial.md) cover both misses and early hits.
 15. [Reverse block traversal](https://github.com/alexvresearch/rattle-parallel/commit/bde2eee626402b04e278f9aedcd862117410b03c) and [separate search loops](https://github.com/alexvresearch/rattle-parallel/commit/1a5846e7da2bd1399fe7a1394e394d43a33a997c) reduced the cost of parallel reverse misses. The [experiments](../benches/traversal.md) compare traversal, cutoff reads and partition counts.
+16. [Plain Rattle and full proofs](https://github.com/alexvresearch/rattle-parallel/releases/tag/v0.2.0) moved the library off the Rust dialect and proved the public target.
 
 See the [full commit history](https://github.com/alexvresearch/rattle-parallel/commits/main/).

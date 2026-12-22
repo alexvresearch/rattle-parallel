@@ -1,0 +1,99 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Backward
+pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
+from Rattle.owning.crate.proofs.Backward use nothing, backward-append, backward-zip, split-last
+use Rattle.owning.specs as specs
+use Rattle.goal_lemmas.specs.Loops as loops
+use Rattle.owning.crate.needs {𝓁} as goal
+from RattleLemmas.Proofs.Quantifiers use AllZip-take_next
+from RattleLemmas.Proofs.Rules use bounds, common_steps
+from RattleGenerated.Prelude use Err, None, Ok, Option
+from Rattle.alloc.specs.Lemmas.Global use never_panics
+from Rattle.core.specs.Traits.Clone use IsEquality
+from std.Logic use Lift, inl, inr
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌≤◌, suc
+from RattleOwnership.References use RefValue
+from native.List use drop, length
+from RattleLemmas.Lists use flat_map
+from RattleLemmas.Quantifiers use All, AllZip
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Path use ◌≡◌, ◌∙◌, ap, refl, subst, sym
+
+pub each-f-allowed : goal.each-f-allowed-goal
+each-f-allowed generics known = λ does. inl (_, _, does)
+
+pub each-loop-item-preserved : goal.each-loop-item-preserved-goal
+each-loop-item-preserved generics known = λ tail later.
+    let post = generics.F-Fn.post known.args.f.now in
+    let steps : known.loop-item.item-iterator ≡ known.in-Some.field-0 ∷ known.borrow-next.new = grind_qf in
+    let moved : known.loop-item.outputs ++ (known.f.result ∷ tail) ≡ known.borrow-push.new ++ tail =
+      grind (default_tactic, common_steps, append_assoc) in
+    subst (λ it. AllZip post known.args.items it) moved
+      (known.loop-item.invariant (known.f.result ∷ tail) (rw steps (known.f.ensures.value, later)))
+
+pub each-returns : goal.each-returns-goal
+each-returns generics known =
+    let ended : known.loop-item.item-iterator ≡ [] = grind default_tactic in
+    subst (λ it. AllZip (generics.F-Fn.post known.args.f.now) known.args.items it)
+      (append-nil known.loop-item.outputs) (known.loop-item.invariant [] (rw ended tt))
+
+pub cut-loop-input-preserved : goal.cut-loop-input-preserved-goal
+cut-loop-input-preserved generics known =
+    let old = known.loop-input.input in
+    let parts = known.loop-input.slots in
+    let whole : known.borrow-split_off.new ++ known.split_off.result ≡ old = grind (default_tactic, common_steps) in
+    ap (λ it. known.borrow-split_off.new ++ specs.backward (λ slot. slot.0) it) known.push.ensures.value
+      ∙ ap (λ it. known.borrow-split_off.new ++ it)
+          (backward-append (λ slot. slot.0) parts (known.split_off.result, known.new.result))
+      ∙ sym (append_assoc known.borrow-split_off.new known.split_off.result (specs.backward (λ slot. slot.0) parts))
+      ∙ ap (λ it. it ++ specs.backward (λ slot. slot.0) parts) whole
+      ∙ known.loop-input.invariant
+
+pub cut-returns : goal.cut-returns-goal
+cut-returns generics known =
+    ap (specs.backward (λ slot. slot.0)) known.push-2.ensures.value
+      ∙ backward-append (λ slot. slot.0) known.loop-input.slots (known.loop-input.input, known.new-2.result)
+      ∙ known.loop-input.invariant
+
+pub cut-loop-input-init : goal.cut-loop-input-init-goal
+cut-loop-input-init generics known =
+    ap (λ it. known.args.input ++ specs.backward (λ slot. slot.0) it) known.new-slots.ensures.value
+      ∙ append-nil known.args.input
+
+pub join_back-loop-slots-preserved : goal.join_back-loop-slots-preserved-goal
+join_back-loop-slots-preserved generics known =
+    let slots = known.loop-slots.slots in
+    let slot = known.in-Some.field-0 in
+    let output = known.loop-slots.output in
+    let rest = known.borrow-pop.new in
+    let whole : slots ≡ rest ++ [ slot ] =
+      split-last slots slot (sym known.pop.ensures.last ∙ known.in-Some.is)
+        ∙ ap (λ it. it ++ [ slot ]) (sym known.pop.ensures.rest) in
+    ap (λ it. it ++ specs.backward (λ slot. slot.1) rest) known.append.ensures.elements
+      ∙ append_assoc output slot.1 (specs.backward (λ slot. slot.1) rest)
+      ∙ ap (λ it. output ++ it) (sym (backward-append (λ slot. slot.1) rest slot))
+      ∙ ap (λ it. output ++ specs.backward (λ slot. slot.1) it) (sym whole)
+      ∙ known.loop-slots.invariant
+
+pub join_back-returns : goal.join_back-returns-goal
+join_back-returns generics known =
+    let ended : length known.loop-slots.slots ≡ 0 = known.pop.ensures.some known.in-None.is in
+    let none = nothing known.loop-slots.slots ended in
+    sym (append-nil known.loop-slots.output)
+      ∙ sym (ap (λ it. known.loop-slots.output ++ specs.backward (λ slot. slot.1) it) none)
+      ∙ known.loop-slots.invariant
+
+pub map_owned-returns : goal.map_owned-returns-goal
+map_owned-returns generics known =
+    let post = generics.F-Fn.post known.args.f in
+    let Slot = List generics.T.Value × List generics.U.Value in
+    let Gives : Slot → Slot → Type 0 = λ old new. Lift (AllZip post old.0 new.1) in
+    let slots : known.deref_mut.result.old ≡ known.cut-slots.result = grind_qf in
+    let kept : known.deref_mut.result.new ≡ known.borrow-deref_mut.new = grind_qf in
+    let ran = backward-zip post Gives (λ slot. slot.0) (λ slot. slot.1) (λ _ _ does. does.lower)
+      known.deref_mut.result.old known.deref_mut.result.new known.for_each_mut.ensures.value in
+    let from = ap (specs.backward (λ slot. slot.0)) slots ∙ known.cut-slots.ensures.value in
+    let to = ap (specs.backward (λ slot. slot.1)) kept ∙ sym known.join_back.ensures.value in
+    subst (λ it. AllZip post it known.join_back.result) from
+      (subst (λ it. AllZip post (specs.backward (λ slot. slot.0) known.deref_mut.result.old) it) to ran)

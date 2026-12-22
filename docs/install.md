@@ -6,7 +6,7 @@ Use Git, tar and Docker with Linux x86-64 and AVX2 support. On Apple silicon
 the Linux container runs under translation. The community macOS port is untested.
 
 ```sh
-git clone --branch v0.1.1 https://github.com/alexvresearch/rattle-parallel.git
+git clone --branch v0.2.0 https://github.com/alexvresearch/rattle-parallel.git
 cd rattle-parallel
 ./run examples/pipeline.rt
 ```
@@ -47,7 +47,7 @@ In `sample/MODULE.bazel`, declare the local library.
 module(name = "sample")
 
 bazel_dep(name = "rattle")
-bazel_dep(name = "rattle_parallel", version = "0.1.1")
+bazel_dep(name = "rattle_parallel", version = "0.2.0")
 local_path_override(
     module_name = "rattle_parallel",
     path = "../rattle-parallel",
@@ -82,6 +82,16 @@ Check that the output is `166661666700000`. The module name is
 `rattle_parallel`, the target is `@rattle_parallel//:parallel`, and the
 import in a Rattle file is `use parallel::Pool;`.
 
-The application and the pool use `proved = False`. The [layout and gather components](../CONTRIBUTING.md#proof-coverage)
-have separate proof targets. Run `./run prove`
-in the library checkout to check both.
+The sample application uses `proved = False`. The library itself is proved.
+Run `./run prove` in the library checkout to check it.
+
+## Call the library from proved code
+
+To build your own target with proofs, meet the `requires` clauses in the
+[source](../src). Most operations ask that callbacks accept every item and
+never panic. The sorts, `sum` and `flat_map` allow panics. Chunk and window
+widths must be positive. Without proofs, nothing checks the callback
+clauses. A zero width still fails an assertion.
+
+A type you store in results needs `Drop`. In plain Rattle, add
+`#[derive(Drop)]` to it.

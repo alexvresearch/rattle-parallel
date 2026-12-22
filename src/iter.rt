@@ -1,8 +1,17 @@
+ghost { use Rattle.searching.specs as searching_specs };
+ghost { from RattleGenerated.Prelude use None, Some };
+ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from native.List use length };
+ghost { from Prim.Native.Nat use ◌<◌ };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.List use [] };
+ghost { from std.Path use ◌≡◌ };
+
 use crate::Pool;
-use crate::indexed::Search;
 
 /// A lazy slice pipeline. Each input produces either one output or none.
 /// Adapters compose a single callback. Only terminal operations schedule work.
+#[derive(Drop)]
 pub struct ParIter<'p, 'a, T, F> {
     pool: &'p Pool,
     input: &'a [T],
@@ -14,164 +23,362 @@ impl Pool {
     pub fn par_iter<'p, 'a, T: Sync>(
         &'p self,
         input: &'a [T],
-    ) -> ParIter<'p, 'a, T, impl Fn(&'a T) -> Option<&'a T> + Sync> {
+    ) -> ParIter<'p, 'a, T, impl Drop + Fn<0>(&'a T) -> Option<&'a T> + Sync> {
         ParIter { pool: self, input, step: |x| Some(x) }
     }
 }
 
-impl<'p, 'a, T: Sync, U, F> ParIter<'p, 'a, T, F>
+impl<'p, 'a, T: Sync, U: Drop, F> ParIter<'p, 'a, T, F>
 where
-    F: Fn(&'a T) -> Option<U> + Sync,
+    F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
 {
     /// Transform each surviving item without collecting an intermediate vector.
-    pub fn map<V, G>(self, f: G) -> ParIter<'p, 'a, T, impl Fn(&'a T) -> Option<V> + Sync>
+    pub fn map<V, G>(self, f: G) -> ParIter<'p, 'a, T, impl Drop + Fn<0>(&'a T) -> Option<V> + Sync>
     where
-        G: Fn(U) -> V + Sync,
-    {
-        self.filter_map(move |item| Some(f(item)))
-    }
-
-    /// Borrow each item to test it. Immediately after par_iter the argument is &&T.
-    pub fn filter<G>(self, keep: G) -> ParIter<'p, 'a, T, impl Fn(&'a T) -> Option<U> + Sync>
-    where
-        G: Fn(&U) -> bool + Sync,
-    {
-        self.filter_map(move |item| if keep(&item) { Some(item) } else { None })
-    }
-
-    /// Skip None outputs, including in all later stages.
-    pub fn filter_map<V, G>(self, f: G) -> ParIter<'p, 'a, T, impl Fn(&'a T) -> Option<V> + Sync>
-    where
-        G: Fn(U) -> Option<V> + Sync,
+        G: Drop + Fn<0>(U) -> V + Sync,
     {
         let step = self.step;
         ParIter {
             pool: self.pool,
             input: self.input,
-            step: move |x| step(x).and_then(&f),
+            step: move |x|
+                requires accepts { (arguments : _) → F-Fn.pre step arguments }
+                requires tests { (arguments : _) → G-Fn.pre f arguments }
+            {
+                match step(x) {
+                    Some(item) => Some(f(item)),
+                    None => None,
+                }
+            },
+        }
+    }
+
+    /// Borrow each item to test it. Immediately after par_iter the argument is &&T.
+    pub fn filter<G>(self, keep: G) -> ParIter<'p, 'a, T, impl Drop + Fn<0>(&'a T) -> Option<U> + Sync>
+    where
+        G: Drop + Fn<0>(&U) -> bool + Sync,
+    {
+        let step = self.step;
+        ParIter {
+            pool: self.pool,
+            input: self.input,
+            step: move |x|
+                requires accepts { (arguments : _) → F-Fn.pre step arguments }
+                requires tests { (arguments : _) → G-Fn.pre keep arguments }
+            {
+                match step(x) {
+                    Some(item) => if keep(&item) { Some(item) } else { None },
+                    None => None,
+                }
+            },
+        }
+    }
+
+    /// Skip None outputs, including in all later stages.
+    pub fn filter_map<V, G>(self, f: G) -> ParIter<'p, 'a, T, impl Drop + Fn<0>(&'a T) -> Option<V> + Sync>
+    where
+        G: Drop + Fn<0>(U) -> Option<V> + Sync,
+    {
+        let step = self.step;
+        ParIter {
+            pool: self.pool,
+            input: self.input,
+            step: move |x|
+                requires accepts { (arguments : _) → F-Fn.pre step arguments }
+                requires tests { (arguments : _) → G-Fn.pre f arguments }
+            {
+                match step(x) {
+                    Some(item) => f(item),
+                    None => None,
+                }
+            },
         }
     }
 
     /// Materialize outputs in input order.
+    #[partial]
     pub fn collect(self) -> Vec<U>
     where
-        U: Send,
+        U: Drop + Send,
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { mapping_specs.Kept (F-Fn.post self.step) self.input.now [] result }
     {
         self.pool.filter_map(self.input, self.step)
     }
 
-    /// Replace the output in input order, reusing its capacity across pipelines.
-    pub fn collect_into_vec(self, output: &mut Vec<U>)
+    /// Add partition totals in input order. Rounding depends on grouping.
+    #[partial]
+    pub fn sum(self) -> U
     where
-        U: Send,
+        U: Drop + Send + std::iter::Sum<U>,
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+    {
+        let (pool, input, step) = (self.pool, self.input, self.step);
+        mapping::map_partitions_aside(
+            &pool.inner,
+            pool.partitions(input.len()),
+            input,
+            |_, items|
+                requires { (arguments : _) → F-Fn.pre step.now arguments }
+                panics_only_if { ⊤ }
+            { Outputs { rest: items.iter(), step: &step }.sum::<U>() },
+        ).into_iter().sum()
+    }
+}
+
+/// What a pipeline makes of some inputs, one at a time.
+#[derive_where(Drop)]
+#[keyed_by(Fn)]
+struct Outputs<'s, 'a, T, U, F: Fn<0>(&'a T) -> Option<U>> {
+    rest: std::slice::Iter<'a, T>,
+    step: &'s F,
+    ghost accepts: { (arguments : _) → F-Fn.pre step.now arguments },
+}
+
+impl<'s, 'a, T, U, F: Fn<0>(&'a T) -> Option<U>> Iterator for Outputs<'s, 'a, T, U, F> {
+    type Item = U;
+
+    #[partial]
+    fn next(&mut self) -> Option<U> {
+        loop {
+            let input = self.rest.next()?;
+            if let Some(output) = (self.step)(input) {
+                return Some(output);
+            }
+        }
+    }
+}
+
+impl<'p, 'a, T: Sync, F> ParIter<'p, 'a, T, F> {
+    /// Replace the output in input order, reusing its capacity across pipelines.
+    #[partial]
+    pub fn collect_into_vec<U>(self, output: &mut Vec<U>)
+    where
+        U: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures { mapping_specs.Kept (F-Fn.post self.step) self.input.now [] output.new }
     {
         self.pool.filter_map_into(self.input, output, self.step);
     }
 
     /// Count outputs with one counter per partition.
-    pub fn count(self) -> usize {
-        let step = self.step;
-        self.pool.map_partitions(self.input, |_, items| {
-            items.iter().filter_map(&step).count()
-        }).into_iter().sum()
+    #[partial]
+    pub fn count<U>(self) -> usize
+    where
+        U: Drop,
+        F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures { (kept : _) → mapping_specs.Computes (F-Fn.post self.step) kept → result ≡ length (mapping_specs.survivors kept self.input.now) }
+    {
+        let size = self.pool.block_size(self.input.len());
+        mapping::count_some(&self.pool.inner, size, self.input, self.step)
     }
 
     /// Combine outputs in partition order. Use an associative operation.
     /// Returns None if the pipeline produces no items.
-    pub fn reduce_with<G>(self, combine: G) -> Option<U>
+    #[partial]
+    pub fn reduce_with<U, G>(self, combine: G) -> Option<U>
     where
-        U: Send,
-        G: Fn(U, U) -> U + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+        G: Drop + Fn<0>(U, U) -> U + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires tests { (arguments : _) → G-Fn.pre combine arguments }
+        requires test_never_panics { (call : _) (it : _) (arguments : _) → G-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { (kept : _) (function : _) → mapping_specs.Computes (F-Fn.post self.step) kept → mapping_specs.Operates (G-Fn.post combine) function → mapping_specs.Associative function → result ≡ mapping_specs.reduced function (mapping_specs.survivors kept self.input.now) }
     {
-        let step = self.step;
-        let partials = self.pool.map_partitions(self.input, |_, items| {
-            items.iter().filter_map(&step).reduce(&combine)
-        });
-        partials.into_iter().flatten().reduce(combine)
-    }
-
-    /// Return identity() for an empty pipeline, otherwise combine as in reduce_with.
-    pub fn reduce<I, G>(self, identity: I, combine: G) -> U
-    where
-        U: Send,
-        I: FnOnce() -> U,
-        G: Fn(U, U) -> U + Sync,
-    {
-        self.reduce_with(combine).unwrap_or_else(identity)
-    }
-
-    /// Add partition totals in input order. Rounding depends on grouping.
-    pub fn sum(self) -> U
-    where
-        U: Send + std::iter::Sum<U>,
-    {
-        let step = self.step;
-        self.pool.map_partitions(self.input, |_, items| {
-            items.iter().filter_map(&step).sum::<U>()
-        }).into_iter().sum()
-    }
-
-    pub fn min(self) -> Option<U>
-    where
-        U: Send + Ord,
-    {
-        self.reduce_with(|a, b| if a <= b { a } else { b })
-    }
-
-    pub fn max(self) -> Option<U>
-    where
-        U: Send + Ord,
-    {
-        self.reduce_with(|a, b| if a > b { a } else { b })
+        let size = self.pool.block_size(self.input.len());
+        mapping::reduce_some(&self.pool.inner, size, self.input, self.step, combine)
     }
 
     /// Return the earliest match. Later partitions can stop without finishing.
-    pub fn find_first<G>(self, matches: G) -> Option<U>
+    #[partial]
+    pub fn find_first<U, G>(self, matches: G) -> Option<U>
     where
-        U: Send,
-        G: Fn(&U) -> bool + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+        G: Drop + Fn<0>(&U) -> bool + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires tests { (arguments : _) → G-Fn.pre matches arguments }
+        requires test_never_panics { (call : _) (it : _) (arguments : _) → G-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { (kept : _) (test : _) → mapping_specs.Computes (F-Fn.post self.step) kept → searching_specs.Computes (G-Fn.post matches) test → result ≡ searching_specs.first_hit (searching_specs.passing kept test) self.input.now }
     {
-        let step = self.step;
-        self.pool.search(self.input, Search::First, |_, x| step(x).filter(&matches))
+        let (pool, input) = (self.pool, self.input);
+        searching::find_kept(&pool.inner, pool.partitions(input.len()), input, self.step, matches)
     }
 
     /// Return the latest match. Each partition scans the pipeline in reverse.
-    pub fn find_last<G>(self, matches: G) -> Option<U>
+    #[partial]
+    pub fn find_last<U, G>(self, matches: G) -> Option<U>
     where
-        U: Send,
-        G: Fn(&U) -> bool + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+        G: Drop + Fn<0>(&U) -> bool + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires tests { (arguments : _) → G-Fn.pre matches arguments }
+        requires test_never_panics { (call : _) (it : _) (arguments : _) → G-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { (kept : _) (test : _) → mapping_specs.Computes (F-Fn.post self.step) kept → searching_specs.Computes (G-Fn.post matches) test → result ≡ searching_specs.last_hit (searching_specs.passing kept test) self.input.now }
     {
-        let step = self.step;
-        self.pool.search(self.input, Search::Last, |_, x| step(x).filter(&matches))
+        let (pool, input) = (self.pool, self.input);
+        searching::find_kept_last(&pool.inner, pool.partitions(input.len()), input, self.step, matches)
     }
 
     /// Check surviving items until a match signals the other workers to stop.
-    pub fn any<G>(self, matches: G) -> bool
+    #[partial]
+    pub fn any<U, G>(self, matches: G) -> bool
     where
-        G: Fn(U) -> bool + Sync,
+        U: Drop,
+        F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+        G: Drop + Fn<0>(U) -> bool + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires tests { (arguments : _) → G-Fn.pre matches arguments }
+        requires test_never_panics { (call : _) (it : _) (arguments : _) → G-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { (kept : _) (test : _) → mapping_specs.Computes (F-Fn.post self.step) kept → searching_specs.Returns (G-Fn.post matches) test → result ≡ searching_specs.any_passes (searching_specs.some_passes kept test) self.input.now }
     {
-        let step = self.step;
-        self.pool.search(self.input, Search::Any, |_, x| {
-            step(x).is_some_and(&matches).then_some(())
-        }).is_some()
+        let (pool, input) = (self.pool, self.input);
+        searching::any_kept(&pool.inner, pool.partitions(input.len()), input, self.step, matches)
     }
 
-    /// An empty pipeline passes. Other workers may finish in-flight callbacks.
-    pub fn all<G>(self, matches: G) -> bool
+    /// Return identity() for an empty pipeline, otherwise combine as in reduce_with.
+    #[partial]
+    pub fn reduce<U, I, G>(self, identity: I, combine: G) -> U
     where
-        G: Fn(U) -> bool + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+        I: Drop + FnOnce<0>() -> U,
+        G: Drop + Fn<0>(U, U) -> U + Sync,
+        requires starts { (arguments : _) → I-FnOnce.pre identity arguments }
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires tests { (arguments : _) → G-Fn.pre combine arguments }
+        requires test_never_panics { (call : _) (it : _) (arguments : _) → G-Fn.call-allows call it arguments panic → ⊥ }
+        ensures {
+            (kept : _) (function : _) → mapping_specs.Computes (F-Fn.post self.step) kept → mapping_specs.Operates (G-Fn.post combine) function → mapping_specs.Associative function
+              → elim (mapping_specs.reduced function (mapping_specs.survivors kept self.input.now)) [ Some total ↦ result ≡ total | None ↦ I-FnOnce.post identity tt result ]
+        }
     {
-        !self.any(|item| !matches(item))
+        match self.reduce_with(combine) {
+            Some(total) => total,
+            None => identity(),
+        }
     }
 
     /// Run f on every output. Side effects may occur in any order.
-    pub fn for_each<G>(self, f: G)
+    #[partial]
+    pub fn for_each<U, G>(self, f: G)
     where
-        G: Fn(U) + Sync,
+        U: Drop,
+        F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+        G: Drop + Fn<0>(U) + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires tests { (arguments : _) → G-Fn.pre f arguments }
+        requires test_never_panics { (call : _) (it : _) (arguments : _) → G-Fn.call-allows call it arguments panic → ⊥ }
     {
-        let step = self.step;
-        self.pool.map_partitions(self.input, |_, items| {
-            items.iter().filter_map(&step).for_each(&f);
-        });
+        let (pool, input, step) = (self.pool, self.input, self.step);
+        mapping::map_partitions(
+            &pool.inner,
+            pool.partitions(input.len()),
+            input,
+            |_, items|
+                requires accepts { (arguments : _) → F-Fn.pre step.now arguments }
+                requires tests { (arguments : _) → G-Fn.pre f.now arguments }
+                panics_only_if {
+                    ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                      ⊎ ((it : _) × (arguments : _) × G-Fn.call-allows this-call it arguments panic)
+                      ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+                }
+            {
+                for x in items {
+                    if let Some(item) = step(x) {
+                        f(item);
+                    }
+                }
+            },
+        );
+    }
+
+    /// An empty pipeline passes. Other workers may finish in-flight callbacks.
+    #[partial]
+    pub fn all<U, G>(self, matches: G) -> bool
+    where
+        U: Drop,
+        F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+        G: Drop + Fn<0>(U) -> bool + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires tests { (arguments : _) → G-Fn.pre matches arguments }
+        requires test_never_panics { (call : _) (it : _) (arguments : _) → G-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { (kept : _) (test : _) → mapping_specs.Computes (F-Fn.post self.step) kept → searching_specs.Returns (G-Fn.post matches) test → result ≡ searching_specs.all_pass (searching_specs.none_fails kept test) self.input.now }
+    {
+        let (pool, input) = (self.pool, self.input);
+        searching::all_kept(&pool.inner, pool.partitions(input.len()), input, self.step, matches)
+    }
+
+    /// The smallest output. The earliest wins a tie.
+    #[partial]
+    pub fn min<U: Ord + Send + Drop>(self) -> Option<U>
+    where
+        F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires compare_never_panics { (call : _) (it : _) (other : _) → U-Ord.cmp-allows call it other panic → ⊥ }
+    {
+        let size = self.pool.block_size(self.input.len());
+        mapping::reduce_some(
+            &self.pool.inner,
+            size,
+            self.input,
+            self.step,
+            |a, b|
+                panics_only_if {
+                    ((it : _) × (other : _) × U-Ord.cmp-allows this-call it other panic)
+                      ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+                }
+            { if a.cmp(&b) == std::cmp::Ordering::Greater { b } else { a } },
+        )
+    }
+
+    /// The largest output. The latest wins a tie.
+    #[partial]
+    pub fn max<U: Ord + Send + Drop>(self) -> Option<U>
+    where
+        F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires compare_never_panics { (call : _) (it : _) (other : _) → U-Ord.cmp-allows call it other panic → ⊥ }
+    {
+        let size = self.pool.block_size(self.input.len());
+        mapping::reduce_some(
+            &self.pool.inner,
+            size,
+            self.input,
+            self.step,
+            |a, b|
+                panics_only_if {
+                    ((it : _) × (other : _) × U-Ord.cmp-allows this-call it other panic)
+                      ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+                }
+            { if a.cmp(&b) == std::cmp::Ordering::Greater { a } else { b } },
+        )
     }
 }

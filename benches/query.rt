@@ -1,4 +1,3 @@
-#![dialect(Rust)]
 use parallel::Pool;
 use std::time::Instant;
 
@@ -71,6 +70,9 @@ fn main() {
     let size = args[2].parse::<usize>().unwrap();
     let rounds = args[3].parse::<usize>().unwrap();
     let seed = args[5].parse::<u64>().unwrap();
+    // The arithmetic below fits in 64 bits up to these limits.
+    assert!(size > 0 && size <= 1 << 31);
+    assert!(seed < 1 << 31);
     let mut state = seed + 1;
     let mut data = Vec::with_capacity(size);
     assert!(args[6] == "regular" || args[6] == "random");

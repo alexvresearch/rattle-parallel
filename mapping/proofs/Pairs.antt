@@ -1,0 +1,42 @@
+-- Indexing the second slice at each position of the first visits the pairs.
+mod Pairs where
+from Rattle.mapping.specs use MapsFrom, MapsPairs
+from RattleGenerated.Prelude use Some
+from RattleOwnership.References use RefValue
+from Prim.Native.Nat use ℕ, ◌+◌, suc, zero
+from native.List use drop, get_elem?, length
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌, refl, subst, sym
+
+drop-next : {T : Type 0} (index : ℕ) (whole : List T) (item : T) (rest : List T)
+    → drop index whole ≡ item ∷ rest → drop (index + 1) whole ≡ rest
+drop-next zero [] item rest at = cc
+drop-next zero (_ ∷ _) item rest at = cc
+drop-next (suc index) [] item rest at = cc
+drop-next (suc index) (first ∷ whole) item rest at =
+    let moved : suc (index + 1) ≡ suc index + 1 = omega in
+    subst (λ it. drop it (first ∷ whole) ≡ rest) moved (drop-next index whole item rest at)
+
+pub found-at : {T : Type 0} (index : ℕ) (whole : List T) (item found : T) (rest : List T)
+    → get_elem? whole index ≡ Some found → drop index whole ≡ item ∷ rest → found ≡ item
+found-at zero [] item found rest is at = cc
+found-at zero (_ ∷ _) item found rest is at = cc
+found-at (suc index) [] item found rest is at = cc
+found-at (suc index) (_ ∷ whole) item found rest is at = found-at index whole item found rest is at
+
+mod _ {A B U : Type 0} (post : RefValue A × RefValue B → U → Type 0) (whole : List B) where
+  pub maps_pairs : (base : ℕ) (lefts : List A) (rights : List B) (outputs : List U)
+      → drop base whole ≡ rights
+      → length lefts ≡ length rights
+      → MapsFrom (λ at output. (other : B) (rest : List B) → drop at.0 whole ≡ other ∷ rest
+          → post (at.1, record { now = other }) output) base lefts outputs
+      → MapsPairs post lefts rights outputs
+  maps_pairs base [] [] [] _ _ _ = tt
+  maps_pairs base [] [] (_ ∷ _) _ _ none = absurd none
+  maps_pairs base [] (_ ∷ _) _ _ same _ = absurd (omega only same)
+  maps_pairs base (_ ∷ _) [] _ _ same _ = absurd (omega only same)
+  maps_pairs base (_ ∷ _) (_ ∷ _) [] _ _ none = absurd none
+  maps_pairs base (_ ∷ lefts) (right ∷ rights) (_ ∷ outputs) at same (here, later) =
+      (here right rights at,
+        maps_pairs (base + 1) lefts rights outputs (drop-next base whole right rights at)
+          (omega only same) later)

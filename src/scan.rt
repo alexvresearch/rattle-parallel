@@ -1,65 +1,40 @@
+ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from Rattle.core.specs.Traits.Clone use IsEquality };
+ghost { from native.List use drop, get_elem?, length };
+ghost { from std.Path use ◌≡◌ };
+
 use crate::Pool;
 
 impl Pool {
     /// Prefixes through each item, for an associative operation with an identity.
+    #[partial]
     pub fn scan_inclusive<T, F>(&self, input: &[T], identity: T, combine: F) -> Vec<T>
     where
-        T: Send + Sync + Clone,
-        F: Fn(T, T) -> T + Sync,
+        T: Drop + Send + Sync + Clone,
+        F: Drop + Fn<0>(T, T) -> T + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre combine arguments }
+        requires combine_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        ensures { (function : _) → IsEquality T-Clone.is_clone → mapping_specs.Operates (F-Fn.post combine) function → mapping_specs.Associative function → result ≡ mapping_specs.scanned function input.now }
     {
-        let mut output = input.to_vec();
-        self.prefixes(&mut output, identity, combine);
-        output
+        drop(identity);
+        mapping::scan_inclusive(&self.inner, self.block_size(input.len()), input, combine)
     }
 
     /// Prefixes before each item. An empty input produces an empty vector.
+    #[partial]
     pub fn scan_exclusive<T, F>(&self, input: &[T], identity: T, combine: F) -> Vec<T>
     where
-        T: Send + Sync + Clone,
-        F: Fn(T, T) -> T + Sync,
+        T: Drop + Send + Sync + Clone,
+        F: Drop + Fn<0>(T, T) -> T + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre combine arguments }
+        requires combine_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        ensures { (function : _) → IsEquality T-Clone.is_clone → mapping_specs.Operates (F-Fn.post combine) function → mapping_specs.Associative function → result ≡ mapping_specs.preceding function identity input.now }
     {
-        let mut output = Vec::with_capacity(input.len());
-        if !input.is_empty() {
-            output.push(identity.clone());
-            output.extend_from_slice(&input[..input.len() - 1]);
-            self.prefixes(&mut output, identity, combine);
-        }
-        output
-    }
-
-    fn prefixes<T, F>(&self, output: &mut [T], identity: T, combine: F)
-    where
-        T: Send + Sync + Clone,
-        F: Fn(T, T) -> T + Sync,
-    {
-        if output.is_empty() {
-            return;
-        }
-        let width = output.len().div_ceil(self.partitions(output.len()));
-        self.for_each_chunk_mut(output, width, |_, chunk| {
-            for i in 1..chunk.len() {
-                chunk[i] = combine(chunk[i - 1].clone(), chunk[i].clone());
-            }
-        });
-        if width == output.len() {
-            return;
-        }
-
-        // Carry only the last value of each completed block into the next.
-        let mut carries = vec![identity];
-        for chunk in output.chunks(width) {
-            if carries.len() >= output.len().div_ceil(width) {
-                break;
-            }
-            let prefix = combine(carries.last().unwrap().clone(), chunk.last().unwrap().clone());
-            carries.push(prefix);
-        }
-        self.for_each_chunk_mut(output, width, |i, chunk| {
-            if i != 0 {
-                for x in chunk {
-                    *x = combine(carries[i].clone(), x.clone());
-                }
-            }
-        });
+        mapping::scan_exclusive(&self.inner, self.block_size(input.len()), &identity, input, combine)
     }
 }

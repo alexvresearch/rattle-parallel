@@ -1,0 +1,1294 @@
+//! Ordered maps on the worker pool, with contracts for the values they return.
+
+ghost { from Rattle.pool.specs.Map use Accepts, Maps };
+ghost { from RattleLemmas.Lists use flat_map };
+ghost { from RattleLemmas.Quantifiers use All, AllZip };
+ghost { from RattleOwnership.References use RefValue };
+ghost { from Prim.Native.Nat use ◌-◌ };
+ghost { from native.List use length, drop };
+ghost { from Prim.Native.Nat use ◌+◌, ◌<◌, ◌≤◌ };
+ghost { from RattleGenerated.Prelude use None };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.List use [], ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+ghost { from Rattle.core.specs.Traits.Clone use IsEquality };
+
+/// Call `f` once per input on this thread and return the outputs in order.
+fn map_each<T, U: Drop, F: Drop + Fn<0>(&T) -> U>(inputs: &[T], f: &F) -> Vec<U>
+    requires { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) f.now) inputs.now }
+    ensures ordered { Maps (record { pre = F-Fn.pre; post = F-Fn.post }) f.now inputs.now result }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    let mut outputs = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        outputs.push(f(input));
+    }
+    outputs
+}
+
+/// Call `f` once per input on any thread and return the outputs in input order.
+///
+/// `serial` keeps the loop on the calling thread. Both paths have the same contract.
+#[partial]
+#[never_panics]
+pub fn map<T: Send + Sync, U: Send + Drop, F: Drop + Fn<0>(&T) -> U + Send + Sync>(
+    workers: &pool::Pool,
+    serial: bool,
+    inputs: &[T],
+    f: F,
+) -> Vec<U>
+    requires accepts { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) f) inputs.now }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures ordered { Maps (record { pre = F-Fn.pre; post = F-Fn.post }) f inputs.now result }
+{
+    if serial {
+        return map_each(inputs, &f);
+    }
+    workers.map(inputs, f)
+}
+
+/// Call `f` once per input and append the values it returns, in input order.
+fn keep_into<'a, T, U: Drop, F: Drop + Fn<0>(&'a T) -> Option<U>>(inputs: &'a [T], f: &F, kept: &mut Vec<U>)
+    requires { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) f.now) inputs.now }
+    ensures kept { specs.Kept (F-Fn.post f.now) inputs.now kept.old kept.new }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    for input in inputs {
+        if let Some(value) = f(input) {
+            kept.push(value);
+        }
+    }
+}
+
+/// Like `keep_into` with a new vector. A local vector keeps this loop fast.
+fn keep_some<'a, T, U: Drop, F: Drop + Fn<0>(&'a T) -> Option<U>>(inputs: &'a [T], f: &F) -> Vec<U>
+    requires { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) f.now) inputs.now }
+    ensures kept { specs.Kept (F-Fn.post f.now) inputs.now [] result }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    let mut kept = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        if let Some(value) = f(input) {
+            kept.push(value);
+        }
+    }
+    kept
+}
+
+/// Cut a slice into blocks of `size` items. The last block may be shorter.
+#[never_panics]
+fn blocks<'a, T>(inputs: &'a [T], size: usize) -> Vec<&'a [T]>
+    ensures whole { flat_map (λ block. block.now) result ≡ inputs.now }
+{
+    let mut blocks = Vec::new();
+    let mut rest = inputs;
+    while !rest.is_empty() {
+        let (front, back) = rest.split_at(rest.len().min(size.max(1)));
+        blocks.push(front);
+        rest = back;
+    }
+    blocks
+}
+
+/// Combined length, for reserving memory.
+#[never_panics]
+fn total<U>(parts: &[Vec<U>]) -> usize {
+    let mut total = 0usize;
+    for part in parts {
+        total = total.saturating_add(part.len());
+    }
+    total
+}
+
+/// Move the parts to the end of `all`, in order.
+#[never_panics]
+fn append_all<U: Drop>(parts: Vec<Vec<U>>, all: &mut Vec<U>)
+    ensures ordered { all.new ≡ all.old ++ flat_map (λ part. part) parts }
+{
+    for mut part in parts {
+        all.append(&mut part);
+    }
+}
+
+/// Move the parts into one vector in order. Reserve their combined length once.
+#[never_panics]
+fn join<U: Drop>(parts: Vec<Vec<U>>) -> Vec<U>
+    ensures ordered { result ≡ flat_map (λ part. part) parts }
+{
+    let mut all = Vec::with_capacity(total(&parts));
+    append_all(parts, &mut all);
+    all
+}
+
+/// Filter each block on any thread. The parts are in input order.
+#[partial]
+#[never_panics]
+fn kept_parts<'a, T: Sync, U: Send + Drop, F: Drop + Fn<0>(&'a T) -> Option<U> + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &'a [T],
+    f: &F,
+) -> Vec<Vec<U>>
+    requires accepts { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) f.now) inputs.now }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures kept { specs.Kept (F-Fn.post f.now) inputs.now [] (flat_map (λ part. part) result) }
+{
+    let blocks = blocks(inputs, size);
+    workers.map(
+        &blocks,
+        |block|
+            requires { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) f.now) block.now.now }
+            ensures { specs.Kept (F-Fn.post f.now) block.now.now [] result }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { keep_some(block, f) },
+    )
+}
+
+/// Call `f` once per input on any thread and keep the values it returns, in
+/// input order. Each thread takes blocks of up to `size` inputs.
+#[partial]
+#[never_panics]
+pub fn filter_map<'a, T: Sync, U: Send + Drop, F: Drop + Fn<0>(&'a T) -> Option<U> + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &'a [T],
+    f: F,
+) -> Vec<U>
+    requires accepts { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) f) inputs.now }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures kept { specs.Kept (F-Fn.post f) inputs.now [] result }
+{
+    if inputs.len() <= size {
+        let mut kept = Vec::new();
+        keep_into(inputs, &f, &mut kept);
+        return kept;
+    }
+    join(kept_parts(workers, size, inputs, &f))
+}
+
+/// Replace the contents of `output` with what `filter_map` returns, keeping
+/// its allocation when the values fit.
+#[partial]
+pub fn filter_map_into<'a, T: Sync, U: Send + Drop, F: Drop + Fn<0>(&'a T) -> Option<U> + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &'a [T],
+    output: &mut Vec<U>,
+    f: F,
+)
+    requires accepts { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) f) inputs.now }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures kept { specs.Kept (F-Fn.post f) inputs.now [] output.new }
+{
+    if inputs.len() <= size {
+        output.clear();
+        keep_into(inputs, &f, output);
+        return;
+    }
+    let parts = kept_parts(workers, size, inputs, &f);
+    output.clear();
+    output.reserve_exact(total(&parts));
+    append_all(parts, output);
+}
+
+/// Count the inputs that pass `test` on this thread.
+fn count_each<'a, T, F: Drop + Fn<0>(&'a T) -> bool>(inputs: &'a [T], test: &F) -> usize
+    requires { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) test.now) inputs.now }
+    ensures counted { (function : _) → specs.Computes (F-Fn.post test.now) function → result ≡ specs.count function inputs.now }
+    ensures bounded { result ≤ length inputs.now }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    let mut found = 0usize;
+    for input in inputs {
+        if test(input) {
+            found += 1;
+        }
+    }
+    found
+}
+
+/// Add numbers whose total is known to be at most `bound`.
+#[never_panics]
+fn sum(parts: &[usize], bound: usize) -> usize
+    requires { specs.sum parts.now ≤ bound }
+    ensures { result ≡ specs.sum parts.now }
+{
+    let mut total = 0usize;
+    for part in parts {
+        total += *part;
+    }
+    total
+}
+
+/// Count the inputs that pass `test`, calling it once per input on any thread.
+#[partial]
+#[never_panics]
+pub fn count<'a, T: Sync, F: Drop + Fn<0>(&'a T) -> bool + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &'a [T],
+    test: F,
+) -> usize
+    requires accepts { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) test) inputs.now }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures counted { (function : _) → specs.Computes (F-Fn.post test) function → result ≡ specs.count function inputs.now }
+{
+    if inputs.len() <= size {
+        return count_each(inputs, &test);
+    }
+    let blocks = blocks(inputs, size);
+    let parts = workers.map(
+        &blocks,
+        |block|
+            requires { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) test.now) block.now.now }
+            ensures counted { (function : _) → specs.Computes (F-Fn.post test.now) function → result ≡ specs.count function block.now.now }
+            ensures bounded { result ≤ length block.now.now }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { count_each(block, &test) },
+    );
+    sum(&parts, inputs.len())
+}
+
+/// Combine clones of the inputs from left to right on this thread.
+#[inline(always)]
+#[partial]
+fn reduce_each<T: Clone + Drop, F: Drop + Fn<0>(T, T) -> T>(inputs: &[T], combine: &F) -> Option<T>
+    requires accepts { (arguments : _) → F-Fn.pre combine.now arguments }
+    ensures reduced { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine.now) function → result ≡ specs.reduced function inputs.now }
+    panics_only_if {
+        ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × T-Clone.clone-allows this-call it panic)
+          ⊎ ((it : _) × T-Drop.drop-allows this-call it panic)
+    }
+{
+    let Some((first, rest)) = inputs.split_first() else {
+        return None;
+    };
+    let mut total = first.clone();
+    for input in rest {
+        total = combine(total, input.clone());
+    }
+    Some(total)
+}
+
+/// Combine the parts that hold a value from left to right.
+#[partial]
+#[never_panics]
+fn reduce_parts<T: Drop, F: Drop + Fn<0>(T, T) -> T>(parts: Vec<Option<T>>, combine: &F) -> Option<T>
+    requires accepts { (arguments : _) → F-Fn.pre combine.now arguments }
+    ensures reduced { (function : _) → specs.Operates (F-Fn.post combine.now) function → result ≡ specs.folded (specs.merge function) None parts }
+{
+    let mut total = None;
+    for part in parts {
+        total = match (total, part) {
+            (Some(first), Some(second)) => Some(combine(first, second)),
+            (None, second) => second,
+            (first, None) => first,
+        };
+    }
+    total
+}
+
+/// Combine clones of the inputs on any thread. With an associative callback
+/// and clones equal to their originals, this is the left-to-right result.
+#[partial]
+#[never_panics]
+pub fn reduce<T: Clone + Drop + Send + Sync, F: Drop + Fn<0>(T, T) -> T + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &[T],
+    combine: F,
+) -> Option<T>
+    requires accepts { (arguments : _) → F-Fn.pre combine arguments }
+    requires combine_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures reduced { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine) function → specs.Associative function → result ≡ specs.reduced function inputs.now }
+{
+    if inputs.len() <= size {
+        return reduce_each(inputs, &combine);
+    }
+    let blocks = blocks(inputs, size);
+    let parts = workers.map(
+        &blocks,
+        |block|
+            requires { (arguments : _) → F-Fn.pre combine.now arguments }
+            ensures { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine.now) function → result ≡ specs.reduced function block.now.now }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × T-Clone.clone-allows this-call it panic)
+                  ⊎ ((it : _) × T-Drop.drop-allows this-call it panic)
+            }
+        { reduce_each(block, &combine) },
+    );
+    reduce_parts(parts, &combine)
+}
+
+/// Cut a slice into blocks of `size` items, each with the index it starts at.
+#[never_panics]
+fn numbered<'a, T>(inputs: &'a [T], size: usize) -> Vec<(usize, &'a [T])>
+    ensures whole { flat_map (λ block. block.1.now) result ≡ inputs.now }
+    ensures starts { specs.Starts 0 result }
+{
+    let mut blocks = Vec::new();
+    let mut start = 0usize;
+    let mut rest = inputs;
+    while !rest.is_empty() {
+        let (front, back) = rest.split_at(rest.len().min(size.max(1)));
+        blocks.push((start, front));
+        start += front.len();
+        rest = back;
+    }
+    blocks
+}
+
+/// Call `f` with each input and its index, counting from `base` up to `end`.
+#[partial]
+fn index_each<'a, T, U: Drop, F: Drop + Fn<0>(usize, &'a T) -> U>(base: usize, end: usize, inputs: &'a [T], f: &F) -> Vec<U>
+    requires fits { base + length inputs.now ≤ end }
+    requires accepts { (index : _) (input : _) → index < end → F-Fn.pre f.now (index, input) }
+    ensures ordered { specs.MapsFrom (F-Fn.post f.now) base inputs.now result }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    let mut outputs = Vec::with_capacity(inputs.len());
+    let mut index = base;
+    for input in inputs {
+        outputs.push(f(index, input));
+        index += 1;
+    }
+    outputs
+}
+
+/// Call `f` once per input with its index, on any thread. Outputs are in order.
+#[partial]
+#[never_panics]
+pub fn map_indexed<'a, T: Sync, U: Send + Drop, F: Drop + Fn<0>(usize, &'a T) -> U + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &'a [T],
+    f: F,
+) -> Vec<U>
+    requires accepts { (index : _) (input : _) → index < length inputs.now → F-Fn.pre f (index, input) }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures ordered { specs.MapsFrom (F-Fn.post f) 0 inputs.now result }
+{
+    let total = inputs.len();
+    if total <= size {
+        return index_each(0, total, inputs, &f);
+    }
+    let jobs = numbered(inputs, size);
+    let parts = workers.map(
+        &jobs,
+        |job|
+            requires fits { job.now.0 + length job.now.1.now ≤ total.now }
+            requires accepts { (index : _) (input : _) → index < total.now → F-Fn.pre f.now (index, input) }
+            ensures { specs.MapsFrom (F-Fn.post f.now) job.now.0 job.now.1.now result }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { index_each(job.0, total, job.1, &f) },
+    );
+    join(parts)
+}
+
+/// Call `f` once per pair of items, on any thread. Outputs are in order.
+#[partial]
+#[never_panics]
+pub fn zip_map<'a, 'b, A: Sync, B: Sync, U: Send + Drop, F: Drop + Fn<0>(&'a A, &'b B) -> U + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    left: &'a [A],
+    right: &'b [B],
+    f: F,
+) -> Vec<U>
+    requires same_length { length left.now ≡ length right.now }
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures ordered { specs.MapsPairs (F-Fn.post f) left.now right.now result }
+{
+    map_indexed(
+        workers,
+        size,
+        left,
+        |index, item|
+            requires inside { index < length right.now }
+            requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures { (other : _) (rest : _) → drop index right.now ≡ other ∷ rest → F-Fn.post f.now (item, record { now = other }) result }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { f(item, &right[index]) },
+    )
+}
+
+/// Transform the inputs and combine them from left to right on this thread.
+#[inline(always)]
+#[partial]
+fn map_reduce_each<T, U: Drop, I: Drop + Fn<0>() -> U, M: Drop + Fn<0>(&T) -> U, C: Drop + Fn<0>(U, U) -> U>(
+    inputs: &[T],
+    identity: &I,
+    map: &M,
+    combine: &C,
+) -> U
+    requires starts { (arguments : _) → I-Fn.pre identity.now arguments }
+    requires maps { (arguments : _) → M-Fn.pre map.now arguments }
+    requires combines { (arguments : _) → C-Fn.pre combine.now arguments }
+    ensures folded { (start : _) (mapped : _) (function : _) → specs.Always (I-Fn.post identity.now) start → specs.Applies (M-Fn.post map.now) mapped → specs.Operates (C-Fn.post combine.now) function → result ≡ specs.map_folded mapped function start inputs.now }
+    panics_only_if {
+        ((it : _) × (arguments : _) × I-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × (arguments : _) × M-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × (arguments : _) × C-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+    }
+{
+    let mut total = identity();
+    for input in inputs {
+        total = combine(total, map(input));
+    }
+    total
+}
+
+/// Combine every part from left to right.
+#[partial]
+#[never_panics]
+fn combine_parts<U: Drop, C: Drop + Fn<0>(U, U) -> U>(start: U, parts: Vec<U>, combine: &C) -> U
+    requires combines { (arguments : _) → C-Fn.pre combine.now arguments }
+    ensures folded { (function : _) → specs.Operates (C-Fn.post combine.now) function → result ≡ specs.folded function start parts }
+{
+    let mut total = start;
+    for part in parts {
+        total = combine(total, part);
+    }
+    total
+}
+
+/// Transform the inputs on any thread and combine the results. With an
+/// associative callback and a true identity, this is the left-to-right result.
+#[partial]
+#[never_panics]
+pub fn map_reduce<
+    T: Sync,
+    U: Send + Drop,
+    I: Drop + Fn<0>() -> U + Sync,
+    M: Drop + Fn<0>(&T) -> U + Sync,
+    C: Drop + Fn<0>(U, U) -> U + Sync,
+>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &[T],
+    identity: I,
+    map: M,
+    combine: C,
+) -> U
+    requires starts { (arguments : _) → I-Fn.pre identity arguments }
+    requires maps { (arguments : _) → M-Fn.pre map arguments }
+    requires combines { (arguments : _) → C-Fn.pre combine arguments }
+    requires identity_never_panics { (call : _) (it : _) (arguments : _) → I-Fn.call-allows call it arguments panic → ⊥ }
+    requires map_never_panics { (call : _) (it : _) (arguments : _) → M-Fn.call-allows call it arguments panic → ⊥ }
+    requires combine_never_panics { (call : _) (it : _) (arguments : _) → C-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures folded { (start : _) (mapped : _) (function : _) → specs.Always (I-Fn.post identity) start → specs.Applies (M-Fn.post map) mapped → specs.Operates (C-Fn.post combine) function → specs.Associative function → specs.Identity function start → result ≡ specs.map_folded mapped function start inputs.now }
+{
+    if inputs.len() <= size {
+        return map_reduce_each(inputs, &identity, &map, &combine);
+    }
+    let blocks = blocks(inputs, size);
+    let parts = workers.map(
+        &blocks,
+        |block|
+            requires starts { (arguments : _) → I-Fn.pre identity.now arguments }
+            requires maps { (arguments : _) → M-Fn.pre map.now arguments }
+            requires combines { (arguments : _) → C-Fn.pre combine.now arguments }
+            ensures { (start : _) (mapped : _) (function : _) → specs.Always (I-Fn.post identity.now) start → specs.Applies (M-Fn.post map.now) mapped → specs.Operates (C-Fn.post combine.now) function → result ≡ specs.map_folded mapped function start block.now.now }
+            panics_only_if {
+                ((it : _) × (arguments : _) × I-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × (arguments : _) × M-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × (arguments : _) × C-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        { map_reduce_each(block, &identity, &map, &combine) },
+    );
+    combine_parts(identity(), parts, &combine)
+}
+
+/// Call `f` with each index from `start` up to `stop` on this thread.
+#[partial]
+fn range_each<U: Drop, F: Drop + Fn<0>(usize) -> U>(start: usize, stop: usize, f: &F) -> Vec<U>
+    requires ascending { start ≤ stop }
+    requires accepts { (index : _) → start ≤ index → index < stop → F-Fn.pre f.now index }
+    ensures counted { start + length result ≡ stop }
+    ensures ordered { specs.MapsCount (F-Fn.post f.now) start result }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    let mut outputs = Vec::with_capacity(stop - start);
+    let mut index = start;
+    while index < stop {
+        outputs.push(f(index));
+        index += 1;
+    }
+    outputs
+}
+
+/// Cut an index range into spans of up to `size` indices.
+#[never_panics]
+fn spans(start: usize, stop: usize, size: usize) -> Vec<(usize, usize)>
+    requires ascending { start ≤ stop }
+    ensures { specs.Spans start stop result }
+{
+    let mut spans = Vec::new();
+    let mut at = start;
+    while at < stop {
+        let next = at + (stop - at).min(size.max(1));
+        spans.push((at, next));
+        at = next;
+    }
+    spans
+}
+
+/// Call `f` once per index, on any thread. Outputs are in index order.
+#[partial]
+#[never_panics]
+pub fn map_range<U: Send + Drop, F: Drop + Fn<0>(usize) -> U + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    start: usize,
+    stop: usize,
+    f: F,
+) -> Vec<U>
+    requires ascending { start ≤ stop }
+    requires accepts { (index : _) → start ≤ index → index < stop → F-Fn.pre f index }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures counted { start + length result ≡ stop }
+    ensures ordered { specs.MapsCount (F-Fn.post f) start result }
+{
+    if stop - start <= size {
+        return range_each(start, stop, &f);
+    }
+    let jobs = spans(start, stop, size);
+    let parts = workers.map(
+        &jobs,
+        |job|
+            requires ascending { job.now.0 ≤ job.now.1 }
+            requires accepts { (index : _) → job.now.0 ≤ index → index < job.now.1 → F-Fn.pre f.now index }
+            ensures counted { job.now.0 + length result ≡ job.now.1 }
+            ensures ordered { specs.MapsCount (F-Fn.post f.now) job.now.0 result }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { range_each(job.0, job.1, &f) },
+    );
+    join(parts)
+}
+
+/// Clone each input into the first vector when it passes, else the second.
+#[partial]
+fn split_each<T: Clone + Drop, F: Drop + Fn<0>(&T) -> bool>(inputs: &[T], keep: &F) -> (Vec<T>, Vec<T>)
+    requires accepts { (arguments : _) → F-Fn.pre keep.now arguments }
+    ensures selected { (function : _) → IsEquality T-Clone.is_clone → specs.Computes (F-Fn.post keep.now) function → result.0 ≡ specs.selected function inputs.now }
+    ensures rejected { (function : _) → IsEquality T-Clone.is_clone → specs.Computes (F-Fn.post keep.now) function → result.1 ≡ specs.rejected function inputs.now }
+    panics_only_if {
+        ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × T-Clone.clone-allows this-call it panic)
+          ⊎ ((it : _) × T-Drop.drop-allows this-call it panic)
+    }
+{
+    let mut yes = Vec::new();
+    let mut no = Vec::new();
+    for input in inputs {
+        if keep(input) {
+            yes.push(input.clone());
+        } else {
+            no.push(input.clone());
+        }
+    }
+    (yes, no)
+}
+
+/// Join the first vectors of every part, and the second ones, in order.
+#[partial]
+#[never_panics]
+fn join_pairs<T: Drop>(parts: Vec<(Vec<T>, Vec<T>)>) -> (Vec<T>, Vec<T>)
+    ensures first { result.0 ≡ flat_map (λ part. part.0) parts }
+    ensures second { result.1 ≡ flat_map (λ part. part.1) parts }
+{
+    let mut yes = Vec::new();
+    let mut no = Vec::new();
+    for part in parts {
+        let (mut more, mut less) = part;
+        yes.append(&mut more);
+        no.append(&mut less);
+    }
+    (yes, no)
+}
+
+/// Split the inputs by `keep`, on any thread. Both outputs keep input order.
+#[partial]
+#[never_panics]
+pub fn partition<T: Clone + Drop + Send + Sync, F: Drop + Fn<0>(&T) -> bool + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &[T],
+    keep: F,
+) -> (Vec<T>, Vec<T>)
+    requires accepts { (arguments : _) → F-Fn.pre keep arguments }
+    requires keep_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures selected { (function : _) → IsEquality T-Clone.is_clone → specs.Computes (F-Fn.post keep) function → result.0 ≡ specs.selected function inputs.now }
+    ensures rejected { (function : _) → IsEquality T-Clone.is_clone → specs.Computes (F-Fn.post keep) function → result.1 ≡ specs.rejected function inputs.now }
+{
+    if inputs.len() <= size {
+        return split_each(inputs, &keep);
+    }
+    let blocks = blocks(inputs, size);
+    let parts = workers.map(
+        &blocks,
+        |block|
+            requires { (arguments : _) → F-Fn.pre keep.now arguments }
+            ensures selected { (function : _) → IsEquality T-Clone.is_clone → specs.Computes (F-Fn.post keep.now) function → result.0 ≡ specs.selected function block.now.now }
+            ensures rejected { (function : _) → IsEquality T-Clone.is_clone → specs.Computes (F-Fn.post keep.now) function → result.1 ≡ specs.rejected function block.now.now }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × T-Clone.clone-allows this-call it panic)
+                  ⊎ ((it : _) × T-Drop.drop-allows this-call it panic)
+            }
+        { split_each(block, &keep) },
+    );
+    join_pairs(parts)
+}
+
+/// Clone the inputs that pass `keep`, on any thread, in input order.
+#[partial]
+#[never_panics]
+pub fn filter<T: Clone + Drop + Send + Sync, F: Drop + Fn<0>(&T) -> bool + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &[T],
+    keep: F,
+) -> Vec<T>
+    requires accepts { (arguments : _) → F-Fn.pre keep arguments }
+    requires keep_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures selected { (function : _) → IsEquality T-Clone.is_clone → specs.Computes (F-Fn.post keep) function → result ≡ specs.selected function inputs.now }
+{
+    filter_map(
+        workers,
+        size,
+        inputs,
+        |input|
+            requires { (arguments : _) → F-Fn.pre keep.now arguments }
+            ensures { (function : _) → IsEquality T-Clone.is_clone → specs.Computes (F-Fn.post keep.now) function → result ≡ specs.chosen function input.now }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × T-Clone.clone-allows this-call it panic)
+            }
+        { if keep(input) { Some(input.clone()) } else { None } },
+    )
+}
+
+/// Replace the contents of `output` with what `filter` returns.
+#[partial]
+pub fn filter_into<T: Clone + Drop + Send + Sync, F: Drop + Fn<0>(&T) -> bool + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &[T],
+    output: &mut Vec<T>,
+    keep: F,
+)
+    requires accepts { (arguments : _) → F-Fn.pre keep arguments }
+    requires keep_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures selected { (function : _) → IsEquality T-Clone.is_clone → specs.Computes (F-Fn.post keep) function → output.new ≡ specs.selected function inputs.now }
+{
+    filter_map_into(
+        workers,
+        size,
+        inputs,
+        output,
+        |input|
+            requires { (arguments : _) → F-Fn.pre keep.now arguments }
+            ensures { (function : _) → IsEquality T-Clone.is_clone → specs.Computes (F-Fn.post keep.now) function → result ≡ specs.chosen function input.now }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × T-Clone.clone-allows this-call it panic)
+            }
+        { if keep(input) { Some(input.clone()) } else { None } },
+    );
+}
+
+/// Call `f` on each input in turn and stop at the first failure.
+#[partial]
+fn try_each<'a, T, U: Drop, E: Drop, F: Drop + Fn<0>(&'a T) -> Result<U, E>>(
+    base: usize,
+    end: usize,
+    inputs: &'a [T],
+    f: &F,
+) -> Result<Vec<U>, (usize, E)>
+    requires fits { base + length inputs.now ≤ end }
+    requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+    ensures tried { specs.Tries (F-Fn.post f.now) base inputs.now [] result }
+    panics_only_if {
+        ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+    }
+{
+    let mut outputs = Vec::with_capacity(inputs.len());
+    let mut index = base;
+    for input in inputs {
+        match f(input) {
+            Ok(value) => outputs.push(value),
+            Err(error) => return Err((index, error)),
+        }
+        index += 1;
+    }
+    Ok(outputs)
+}
+
+/// Take the value out of every part, or return the first failure.
+#[partial]
+#[never_panics]
+fn gather<U: Drop, E: Drop>(parts: Vec<Result<U, E>>) -> Result<Vec<U>, E>
+    ensures { result ≡ specs.gathered [] parts }
+{
+    let mut done = Vec::with_capacity(parts.len());
+    for part in parts {
+        match part {
+            Ok(value) => done.push(value),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(done)
+}
+
+/// Call `f` on the inputs on any thread. The answer is every value in order,
+/// or the failure of the earliest input that has one.
+#[partial]
+#[never_panics]
+pub fn try_map<'a, T: Sync, U: Send + Drop, E: Send + Drop, F: Drop + Fn<0>(&'a T) -> Result<U, E> + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &'a [T],
+    f: F,
+) -> Result<Vec<U>, (usize, E)>
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures tried { specs.Tries (F-Fn.post f) 0 inputs.now [] result }
+{
+    let total = inputs.len();
+    if total <= size {
+        return try_each(0, total, inputs, &f);
+    }
+    let jobs = numbered(inputs, size);
+    let parts = workers.map(
+        &jobs,
+        |job|
+            requires fits { job.now.0 + length job.now.1.now ≤ total.now }
+            requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures { specs.Tries (F-Fn.post f.now) job.now.0 job.now.1.now [] result }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        { try_each(job.0, total, job.1, &f) },
+    );
+    match gather(parts) {
+        Ok(chunks) => Ok(join(chunks)),
+        Err(error) => Err(error),
+    }
+}
+
+/// Cut a slice into `parts` balanced blocks, each with the index it starts at.
+#[never_panics]
+fn cut<'a, T>(inputs: &'a [T], parts: usize) -> Vec<(usize, &'a [T])>
+    ensures { specs.Cuts inputs.now result }
+{
+    let mut blocks = Vec::new();
+    let mut start = 0usize;
+    let mut left = parts;
+    let mut rest = inputs;
+    while !rest.is_empty() {
+        let size = rest.len().div_ceil(left.max(1));
+        let (front, back) = rest.split_at(rest.len().min(size.max(1)));
+        blocks.push((start, front));
+        start += front.len();
+        left = left.saturating_sub(1);
+        rest = back;
+    }
+    blocks
+}
+
+/// Call `f` on each of `parts` balanced blocks and the index it starts at.
+#[partial]
+#[never_panics]
+pub fn map_partitions<'a, T: Sync, U: Send + Drop, F: Drop + Fn<0>(usize, &'a [T]) -> U + Sync>(
+    workers: &pool::Pool,
+    parts: usize,
+    inputs: &'a [T],
+    f: F,
+) -> Vec<U>
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures cut { (blocks : _) × specs.Cuts inputs.now blocks × AllZip (F-Fn.post f) blocks result }
+{
+    let jobs = cut(inputs, parts);
+    workers.map(
+        &jobs,
+        |job|
+            requires { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures { F-Fn.post f.now job.now result }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { f(job.0, job.1) },
+    )
+}
+
+/// Call `f` on each of `parts` balanced blocks and the index it starts at, for an `f` that may panic.
+/// It starts threads of its own, so it suits long work.
+#[partial]
+pub fn map_partitions_aside<'a, T: Sync, U: Send + Drop, F: Drop + Fn<0>(usize, &'a [T]) -> U + Sync>(
+    workers: &pool::Pool,
+    parts: usize,
+    inputs: &'a [T],
+    f: F,
+) -> Vec<U>
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    ensures cut { (blocks : _) × specs.Cuts inputs.now blocks × AllZip (F-Fn.post f) blocks result }
+{
+    let jobs = cut(inputs, parts);
+    workers.map_aside(
+        &jobs,
+        |job|
+            requires { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures { F-Fn.post f.now job.now result }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { f(job.0, job.1) },
+    )
+}
+
+/// Fold the inputs from left to right on this thread.
+#[inline(always)]
+#[partial]
+#[inline(always)]
+fn fold_each<T, A: Drop, I: Drop + Fn<0>() -> A, S: Drop + Fn<0>(A, &T) -> A>(inputs: &[T], init: &I, step: &S) -> A
+    requires starts { (arguments : _) → I-Fn.pre init.now arguments }
+    requires steps { (arguments : _) → S-Fn.pre step.now arguments }
+    ensures folded { (start : _) (function : _) → specs.Always (I-Fn.post init.now) start → specs.Steps (S-Fn.post step.now) function → result ≡ specs.folded function start inputs.now }
+    panics_only_if {
+        ((it : _) × (arguments : _) × I-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × (arguments : _) × S-Fn.call-allows this-call it arguments panic)
+    }
+{
+    let mut total = init();
+    for input in inputs {
+        total = step(total, input);
+    }
+    total
+}
+
+/// Fold each of `parts` balanced blocks on any thread, in block order.
+#[partial]
+#[never_panics]
+pub fn fold<T: Sync, A: Send + Drop, I: Drop + Fn<0>() -> A + Sync, S: Drop + Fn<0>(A, &T) -> A + Sync>(
+    workers: &pool::Pool,
+    parts: usize,
+    inputs: &[T],
+    init: I,
+    step: S,
+) -> Vec<A>
+    requires starts { (arguments : _) → I-Fn.pre init arguments }
+    requires steps { (arguments : _) → S-Fn.pre step arguments }
+    requires init_never_panics { (call : _) (it : _) (arguments : _) → I-Fn.call-allows call it arguments panic → ⊥ }
+    requires step_never_panics { (call : _) (it : _) (arguments : _) → S-Fn.call-allows call it arguments panic → ⊥ }
+    ensures folded { (start : _) (function : _) → specs.Always (I-Fn.post init) start → specs.Steps (S-Fn.post step) function → (blocks : _) × specs.Cuts inputs.now blocks × AllZip (λ block part. part ≡ specs.folded function start block.1.now) blocks result }
+{
+    let jobs = cut(inputs, parts);
+    workers.map(
+        &jobs,
+        |job|
+            requires starts { (arguments : _) → I-Fn.pre init.now arguments }
+            requires steps { (arguments : _) → S-Fn.pre step.now arguments }
+            ensures { (start : _) (function : _) → specs.Always (I-Fn.post init.now) start → specs.Steps (S-Fn.post step.now) function → result ≡ specs.folded function start job.now.1.now }
+            panics_only_if {
+                ((it : _) × (arguments : _) × I-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × (arguments : _) × S-Fn.call-allows this-call it arguments panic)
+            }
+        { fold_each(job.1, &init, &step) },
+    )
+}
+
+/// Cut an index range into `parts` balanced spans.
+#[never_panics]
+fn cut_range(start: usize, stop: usize, parts: usize) -> Vec<(usize, usize)>
+    requires ascending { start ≤ stop }
+    ensures { specs.Spans start stop result }
+{
+    let mut spans = Vec::new();
+    let mut left = parts;
+    let mut at = start;
+    while at < stop {
+        let size = (stop - at).div_ceil(left.max(1));
+        let next = at + (stop - at).min(size.max(1));
+        spans.push((at, next));
+        left = left.saturating_sub(1);
+        at = next;
+    }
+    spans
+}
+
+/// Fold the indices from `start` up to `stop` on this thread.
+#[inline(always)]
+#[partial]
+fn fold_span<A: Drop, I: Drop + Fn<0>() -> A, S: Drop + Fn<0>(A, usize) -> A>(start: usize, stop: usize, init: &I, step: &S) -> A
+    requires ascending { start ≤ stop }
+    requires starts { (arguments : _) → I-Fn.pre init.now arguments }
+    requires steps { (arguments : _) → S-Fn.pre step.now arguments }
+    ensures folded { (first : _) (function : _) → specs.Always (I-Fn.post init.now) first → specs.IndexSteps (S-Fn.post step.now) function → result ≡ specs.index_folded function first start (stop - start) }
+    panics_only_if {
+        ((it : _) × (arguments : _) × I-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × (arguments : _) × S-Fn.call-allows this-call it arguments panic)
+    }
+{
+    let mut total = init();
+    let mut index = start;
+    while index < stop {
+        total = step(total, index);
+        index += 1;
+    }
+    total
+}
+
+/// Fold each of `parts` balanced spans of a range, on any thread, in order.
+#[partial]
+#[never_panics]
+pub fn fold_range<A: Send + Drop, I: Drop + Fn<0>() -> A + Sync, S: Drop + Fn<0>(A, usize) -> A + Sync>(
+    workers: &pool::Pool,
+    parts: usize,
+    start: usize,
+    stop: usize,
+    init: I,
+    step: S,
+) -> Vec<A>
+    requires ascending { start ≤ stop }
+    requires starts { (arguments : _) → I-Fn.pre init arguments }
+    requires steps { (arguments : _) → S-Fn.pre step arguments }
+    requires init_never_panics { (call : _) (it : _) (arguments : _) → I-Fn.call-allows call it arguments panic → ⊥ }
+    requires step_never_panics { (call : _) (it : _) (arguments : _) → S-Fn.call-allows call it arguments panic → ⊥ }
+    ensures folded { (first : _) (function : _) → specs.Always (I-Fn.post init) first → specs.IndexSteps (S-Fn.post step) function → (spans : _) × specs.Spans start stop spans × AllZip (λ span part. part ≡ specs.index_folded function first span.0 (span.1 - span.0)) spans result }
+{
+    let jobs = cut_range(start, stop, parts);
+    workers.map(
+        &jobs,
+        |job|
+            requires ascending { job.now.0 ≤ job.now.1 }
+            requires starts { (arguments : _) → I-Fn.pre init.now arguments }
+            requires steps { (arguments : _) → S-Fn.pre step.now arguments }
+            ensures { (first : _) (function : _) → specs.Always (I-Fn.post init.now) first → specs.IndexSteps (S-Fn.post step.now) function → result ≡ specs.index_folded function first job.now.0 (job.now.1 - job.now.0) }
+            panics_only_if {
+                ((it : _) × (arguments : _) × I-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × (arguments : _) × S-Fn.call-allows this-call it arguments panic)
+            }
+        { fold_span(job.0, job.1, &init, &step) },
+    )
+}
+
+/// Combine the inputs one by one onto `start`. Keep the total after each.
+#[partial]
+#[inline(always)]
+fn totals_after<T: Clone + Drop, F: Drop + Fn<0>(T, T) -> T>(start: &T, inputs: &[T], combine: &F) -> Vec<T>
+    requires accepts { (arguments : _) → F-Fn.pre combine.now arguments }
+    ensures { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine.now) function → result ≡ specs.running function start.now inputs.now }
+    panics_only_if {
+        ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × T-Clone.clone-allows this-call it panic)
+          ⊎ ((it : _) × T-Drop.drop-allows this-call it panic)
+    }
+{
+    let mut outputs = Vec::with_capacity(inputs.len());
+    let mut total = start.clone();
+    for input in inputs {
+        total = combine(total, input.clone());
+        outputs.push(total.clone());
+    }
+    outputs
+}
+
+/// Combine the inputs one by one onto `start`. Keep the total before each.
+#[partial]
+#[inline(always)]
+fn totals_before<T: Clone + Drop, F: Drop + Fn<0>(T, T) -> T>(start: &T, inputs: &[T], combine: &F) -> Vec<T>
+    requires accepts { (arguments : _) → F-Fn.pre combine.now arguments }
+    ensures { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine.now) function → result ≡ specs.preceding function start.now inputs.now }
+    panics_only_if {
+        ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × T-Clone.clone-allows this-call it panic)
+          ⊎ ((it : _) × T-Drop.drop-allows this-call it panic)
+    }
+{
+    let mut outputs = Vec::with_capacity(inputs.len());
+    let mut total = start.clone();
+    for input in inputs {
+        outputs.push(total.clone());
+        total = combine(total, input.clone());
+    }
+    outputs
+}
+
+/// The total that each block starts from, given the total of every block.
+#[partial]
+#[never_panics]
+fn carries<T: Clone + Drop, F: Drop + Fn<0>(T, T) -> T>(start: &T, totals: &[Option<T>], combine: &F) -> Vec<T>
+    requires accepts { (arguments : _) → F-Fn.pre combine.now arguments }
+    requires combine_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures counted { length result ≡ length totals.now }
+    ensures carried { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine.now) function → result ≡ specs.carried function start.now totals.now }
+{
+    let mut starts = Vec::with_capacity(totals.len());
+    let mut total = start.clone();
+    for block in totals {
+        starts.push(total.clone());
+        if let Some(more) = block {
+            total = combine(total, more.clone());
+        }
+    }
+    starts
+}
+
+/// Totals after each input, one vector per block.
+#[partial]
+#[never_panics]
+fn blocks_after<T: Clone + Drop + Send + Sync, F: Drop + Fn<0>(T, T) -> T + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    start: &T,
+    inputs: &[T],
+    combine: &F,
+) -> Vec<Vec<T>>
+    requires accepts { (arguments : _) → F-Fn.pre combine.now arguments }
+    requires combine_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine.now) function → specs.Associative function → flat_map (λ part. part) result ≡ specs.running function start.now inputs.now }
+{
+    let blocks = blocks(inputs, size);
+    let totals = workers.map(
+        &blocks,
+        |block|
+            requires { (arguments : _) → F-Fn.pre combine.now arguments }
+            ensures { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine.now) function → result ≡ specs.reduced function block.now.now }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × T-Clone.clone-allows this-call it panic)
+                  ⊎ ((it : _) × T-Drop.drop-allows this-call it panic)
+            }
+        { reduce_each(block, combine) },
+    );
+    let starts = carries(start, &totals, combine);
+    zip_map(
+        workers,
+        1,
+        &starts,
+        &blocks,
+        |start, block|
+            requires { (arguments : _) → F-Fn.pre combine.now arguments }
+            ensures { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine.now) function → result ≡ specs.running function start.now block.now.now }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × T-Clone.clone-allows this-call it panic)
+                  ⊎ ((it : _) × T-Drop.drop-allows this-call it panic)
+            }
+        { totals_after(start, block, combine) },
+    )
+}
+
+/// Totals before each input, one vector per block.
+#[partial]
+#[never_panics]
+fn blocks_before<T: Clone + Drop + Send + Sync, F: Drop + Fn<0>(T, T) -> T + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    start: &T,
+    inputs: &[T],
+    combine: &F,
+) -> Vec<Vec<T>>
+    requires accepts { (arguments : _) → F-Fn.pre combine.now arguments }
+    requires combine_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine.now) function → specs.Associative function → flat_map (λ part. part) result ≡ specs.preceding function start.now inputs.now }
+{
+    let blocks = blocks(inputs, size);
+    let totals = workers.map(
+        &blocks,
+        |block|
+            requires { (arguments : _) → F-Fn.pre combine.now arguments }
+            ensures { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine.now) function → result ≡ specs.reduced function block.now.now }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × T-Clone.clone-allows this-call it panic)
+                  ⊎ ((it : _) × T-Drop.drop-allows this-call it panic)
+            }
+        { reduce_each(block, combine) },
+    );
+    let starts = carries(start, &totals, combine);
+    zip_map(
+        workers,
+        1,
+        &starts,
+        &blocks,
+        |start, block|
+            requires { (arguments : _) → F-Fn.pre combine.now arguments }
+            ensures { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine.now) function → result ≡ specs.preceding function start.now block.now.now }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × T-Clone.clone-allows this-call it panic)
+                  ⊎ ((it : _) × T-Drop.drop-allows this-call it panic)
+            }
+        { totals_before(start, block, combine) },
+    )
+}
+
+/// Running totals through each input, on any thread.
+#[partial]
+#[never_panics]
+pub fn scan_inclusive<T: Clone + Drop + Send + Sync, F: Drop + Fn<0>(T, T) -> T + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &[T],
+    combine: F,
+) -> Vec<T>
+    requires accepts { (arguments : _) → F-Fn.pre combine arguments }
+    requires combine_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine) function → specs.Associative function → result ≡ specs.scanned function inputs.now }
+{
+    let Some((first, rest)) = inputs.split_first() else {
+        return Vec::new();
+    };
+    let mut outputs = Vec::with_capacity(inputs.len());
+    outputs.push(first.clone());
+    if rest.len() <= size {
+        outputs.append(&mut totals_after(first, rest, &combine));
+    } else {
+        append_all(blocks_after(workers, size, first, rest, &combine), &mut outputs);
+    }
+    outputs
+}
+
+/// Running totals before each input, starting from `start`, on any thread.
+#[partial]
+#[never_panics]
+pub fn scan_exclusive<T: Clone + Drop + Send + Sync, F: Drop + Fn<0>(T, T) -> T + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    start: &T,
+    inputs: &[T],
+    combine: F,
+) -> Vec<T>
+    requires accepts { (arguments : _) → F-Fn.pre combine arguments }
+    requires combine_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    ensures { (function : _) → IsEquality T-Clone.is_clone → specs.Operates (F-Fn.post combine) function → specs.Associative function → result ≡ specs.preceding function start.now inputs.now }
+{
+    if inputs.len() <= size {
+        return totals_before(start, inputs, &combine);
+    }
+    join(blocks_before(workers, size, start, inputs, &combine))
+}
+
+/// Count the inputs that `step` keeps, on any thread.
+#[partial]
+#[never_panics]
+pub fn count_some<'a, T: Sync, U: Drop, F: Drop + Fn<0>(&'a T) -> Option<U> + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &'a [T],
+    step: F,
+) -> usize
+    requires accepts { (arguments : _) → F-Fn.pre step arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures { (kept : _) → specs.Computes (F-Fn.post step) kept → result ≡ length (specs.survivors kept inputs.now) }
+{
+    count(
+        workers,
+        size,
+        inputs,
+        |input|
+            requires { (arguments : _) → F-Fn.pre step.now arguments }
+            ensures { (kept : _) → specs.Computes (F-Fn.post step.now) kept → result ≡ specs.is_kept (kept input.now) }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        { step(input).is_some() },
+    )
+}
+
+/// Combine what `step` keeps, on this thread.
+#[partial]
+#[inline(always)]
+fn reduce_some_each<'a, T, U: Drop, F: Drop + Fn<0>(&'a T) -> Option<U>, C: Drop + Fn<0>(U, U) -> U>(
+    inputs: &'a [T],
+    step: &F,
+    combine: &C,
+) -> Option<U>
+    requires accepts { (arguments : _) → F-Fn.pre step.now arguments }
+    requires combines { (arguments : _) → C-Fn.pre combine.now arguments }
+    ensures { (kept : _) (function : _) → specs.Computes (F-Fn.post step.now) kept → specs.Operates (C-Fn.post combine.now) function → result ≡ specs.reduced function (specs.survivors kept inputs.now) }
+    panics_only_if {
+        ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × (arguments : _) × C-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+    }
+{
+    let mut rest = inputs.iter();
+    while let Some(input) = rest.next() {
+        if let Some(value) = step(input) {
+            let mut total = value;
+            for input in rest {
+                if let Some(value) = step(input) {
+                    total = combine(total, value);
+                }
+            }
+            return Some(total);
+        }
+    }
+    None
+}
+
+/// Combine what `step` keeps, in input order, on any thread.
+#[partial]
+#[never_panics]
+pub fn reduce_some<'a, T: Sync, U: Send + Drop, F: Drop + Fn<0>(&'a T) -> Option<U> + Sync, C: Drop + Fn<0>(U, U) -> U + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &'a [T],
+    step: F,
+    combine: C,
+) -> Option<U>
+    requires accepts { (arguments : _) → F-Fn.pre step arguments }
+    requires combines { (arguments : _) → C-Fn.pre combine arguments }
+    requires step_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires combine_never_panics { (call : _) (it : _) (arguments : _) → C-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures { (kept : _) (function : _) → specs.Computes (F-Fn.post step) kept → specs.Operates (C-Fn.post combine) function → specs.Associative function → result ≡ specs.reduced function (specs.survivors kept inputs.now) }
+{
+    if inputs.len() <= size {
+        return reduce_some_each(inputs, &step, &combine);
+    }
+    let blocks = blocks(inputs, size);
+    let parts = workers.map(
+        &blocks,
+        |block|
+            requires accepts { (arguments : _) → F-Fn.pre step.now arguments }
+            requires combines { (arguments : _) → C-Fn.pre combine.now arguments }
+            ensures { (kept : _) (function : _) → specs.Computes (F-Fn.post step.now) kept → specs.Operates (C-Fn.post combine.now) function → result ≡ specs.reduced function (specs.survivors kept block.now.now) }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × (arguments : _) × C-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        { reduce_some_each(block, &step, &combine) },
+    );
+    reduce_parts(parts, &combine)
+}

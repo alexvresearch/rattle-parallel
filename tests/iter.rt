@@ -1,4 +1,3 @@
-#![dialect(Rust)]
 use parallel::Pool;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -26,6 +25,7 @@ fn laziness() {
 }
 
 fn borrowed_results() {
+    #[derive(Drop)]
     struct Row { id: usize }
     let rows: Vec<_> = (0..10).map(|id| Row { id }).collect();
     let ids = {

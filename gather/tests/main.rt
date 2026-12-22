@@ -1,9 +1,9 @@
-#![dialect(Rust)]
 
 use gather::{flatten, flatten_into};
 use std::cell::Cell;
 
 // Intentionally not Clone.
+#[derive(Drop)]
 struct Item(u32);
 
 struct Tracked<'a>(&'a Cell<u32>);

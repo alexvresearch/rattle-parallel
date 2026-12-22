@@ -1,0 +1,37 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.sorting.crate.given {𝓁} as goal
+use Rattle.sorting.specs as specs
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Sequences.Sort use IsStable
+from Rattle.core.specs.Traits.Cmp use IsAtMost, IsSorted, Less
+from native.List use length
+from std.List use Perm
+from std.Path use ◌≡◌
+
+abbrev pub crossing : (generics : _) → goal.crossing-given {0} generics
+crossing generics = record {
+  loop-low = λ now. record {
+    here : now.low ≤ now.high;
+    inside : now.high ≤ length now.left.now;
+    reaches : length now.left.now ≤ now.low + length now.right.now;
+    cuts : (cmp : _) → specs.Orders (specs.Gives (generics.F-Fn.post now.compare.now)) cmp
+      → IsSorted cmp now.left.now → IsSorted cmp now.right.now
+      → ((i j : _) (x y : _) → HasAt now.left.now i x → HasAt now.right.now j y → i < now.low
+            → length now.left.now ≤ now.low + j → IsAtMost cmp x y)
+        × ((i j : _) (x y : _) → HasAt now.left.now i x → HasAt now.right.now j y → now.high ≤ i
+            → now.high + j < length now.left.now → cmp y x ≡ Less);
+  };
+}
+
+abbrev pub sort_by : (generics : _) → goal.sort_by-given {0} generics
+sort_by generics = record {
+  loop-width = λ now. record {
+    wide : 0 < now.width;
+    long : length now.values.old ≡ now.n;
+    same : Perm now.args.values.old now.values.old;
+    stable : (cmp : _) → specs.Orders (specs.Gives (generics.F-Fn.post now.compare.now)) cmp
+      → IsStable cmp (record { old = now.args.values.old; new = now.values.old });
+  };
+}

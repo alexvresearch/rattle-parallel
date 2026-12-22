@@ -1,0 +1,227 @@
+from RattleGenerated.Prelude use None, Some, ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.goal_lemmas.specs.Loops as loops
+use Rattle.mapping.crate.given {𝓁} as goal
+from Rattle.mapping.specs use Always, Applies, Computes, Kept, Operates, count, folded, map_folded, merge
+from Rattle.core.specs.Traits.Clone use IsEquality
+use Rattle.mapping.specs as specs
+from Rattle.pool.specs.Map use Maps
+from RattleLemmas.Lists use flat_map
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from native.List use length, take
+from std.List use [], ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub keep_into : (generics : _) → goal.keep_into-given {0} generics
+keep_into generics = record {
+  loop-input = λ now. loops.Counted now.input-iterator-initial now.input-iterator λ _.
+      (answer : _) → Kept (generics.F-Fn.post now.f.now) now.input-iterator now.kept.old answer
+        → Kept (generics.F-Fn.post now.f.now) now.inputs.now now.args.kept.old answer;
+}
+
+abbrev pub blocks : (generics : _) → goal.blocks-given {0} generics
+blocks generics = record {
+  loop-rest = λ now. flat_map (λ block. block.now) now.blocks ++ now.rest.now ≡ now.args.inputs.now;
+}
+
+abbrev pub append_all : (generics : _) → goal.append_all-given {0} generics
+append_all generics = record {
+  loop-part = λ now. loops.Yielded now.part-iterator-initial now.part-iterator
+    λ done. now.all.old ≡ now.args.all.old ++ flat_map (λ part. part) done;
+}
+
+abbrev pub total : (generics : _) → goal.total-given {0} generics
+total generics = record { loop-part = λ now. Unit }
+
+abbrev pub map_each : (generics : _) → goal.map_each-given {0} generics
+map_each generics = record {
+  loop-input = λ now. loops.Counted now.input-iterator-initial now.input-iterator λ index.
+    Maps (record { pre = generics.F-Fn.pre; post = generics.F-Fn.post }) now.f.now
+      (take index now.inputs.now) now.outputs;
+}
+
+abbrev pub keep_some : (generics : _) → goal.keep_some-given {0} generics
+keep_some generics = record {
+  loop-input = λ now. loops.Counted now.input-iterator-initial now.input-iterator λ _.
+      (answer : _) → Kept (generics.F-Fn.post now.f.now) now.input-iterator now.kept answer
+        → Kept (generics.F-Fn.post now.f.now) now.inputs.now [] answer;
+}
+
+abbrev pub count_each : (generics : _) → goal.count_each-given {0} generics
+count_each generics = record {
+  loop-input = λ now. loops.Counted now.input-iterator-initial now.input-iterator λ _.
+    (now.found + length now.input-iterator ≤ length now.inputs.now) ×
+    ((function : _) → Computes (generics.F-Fn.post now.test.now) function
+      → now.found + count function now.input-iterator ≡ count function now.inputs.now);
+}
+
+abbrev pub sum : goal.sum-given {0}
+sum = record { loop-part = λ now. now.total + specs.sum now.part-iterator ≡ specs.sum now.parts.now }
+
+abbrev pub reduce_each : (generics : _) → goal.reduce_each-given {0} generics
+reduce_each generics = record {
+  loop-input = λ now. (function : _) → IsEquality generics.T-Clone.is_clone
+    → Operates (generics.F-Fn.post now.combine.now) function
+    → folded function now.total now.input-iterator ≡ folded function now.first.now now.rest.now;
+}
+
+abbrev pub reduce_parts : (generics : _) → goal.reduce_parts-given {0} generics
+reduce_parts generics = record {
+  loop-part = λ now. (function : _) → Operates (generics.F-Fn.post now.combine.now) function
+    → folded (merge function) now.total now.part-iterator ≡ folded (merge function) None now.args.parts;
+}
+
+abbrev pub numbered : (generics : _) → goal.numbered-given {0} generics
+numbered generics = record {
+  loop-rest = λ now. record {
+    whole : flat_map (λ block. block.1.now) now.blocks ++ now.rest.now ≡ now.args.inputs.now;
+    starts : specs.Starts 0 now.blocks;
+    here : now.start + length now.rest.now ≡ length now.args.inputs.now;
+    sum : length (flat_map (λ block. block.1.now) now.blocks) ≡ now.start;
+  };
+}
+
+abbrev pub index_each : (generics : _) → goal.index_each-given {0} generics
+index_each generics = record {
+  loop-input = λ now. record {
+    here : now.index + length now.input-iterator ≤ now.end;
+    done : (tail : _) → specs.MapsFrom (generics.F-Fn.post now.f.now) now.index now.input-iterator tail
+      → specs.MapsFrom (generics.F-Fn.post now.f.now) now.base now.inputs.now (now.outputs ++ tail);
+  };
+}
+
+abbrev pub map_reduce_each : (generics : _) → goal.map_reduce_each-given {0} generics
+map_reduce_each generics = record {
+  loop-input = λ now. (start : _) (mapped : _) (function : _)
+    → Always (generics.I-Fn.post now.identity.now) start
+    → Applies (generics.M-Fn.post now.map.now) mapped
+    → Operates (generics.C-Fn.post now.combine.now) function
+    → map_folded mapped function now.total now.input-iterator
+      ≡ map_folded mapped function start now.inputs.now;
+}
+
+abbrev pub combine_parts : (generics : _) → goal.combine_parts-given {0} generics
+combine_parts generics = record {
+  loop-part = λ now. (function : _) → Operates (generics.C-Fn.post now.combine.now) function
+    → folded function now.total now.part-iterator ≡ folded function now.args.start now.args.parts;
+}
+
+abbrev pub range_each : (generics : _) → goal.range_each-given {0} generics
+range_each generics = record {
+  loop-index = λ now. record {
+    sum : now.args.start + length now.outputs ≡ now.index;
+    inside : now.index ≤ now.stop;
+    done : (tail : _) → specs.MapsCount (generics.F-Fn.post now.f.now) now.index tail
+      → specs.MapsCount (generics.F-Fn.post now.f.now) now.args.start (now.outputs ++ tail);
+  };
+}
+
+abbrev pub spans : goal.spans-given {0}
+spans = record {
+  loop-at = λ now. record {
+    inside : now.at ≤ now.stop;
+    done : (tail : _) → specs.Spans now.at now.stop tail → specs.Spans now.args.start now.stop (now.spans ++ tail);
+  };
+}
+
+abbrev pub split_each : (generics : _) → goal.split_each-given {0} generics
+split_each generics = record {
+  loop-input = λ now. (function : _) → IsEquality generics.T-Clone.is_clone
+    → Computes (generics.F-Fn.post now.keep.now) function
+    → (now.yes ++ specs.selected function now.input-iterator ≡ specs.selected function now.inputs.now)
+      × (now.no ++ specs.rejected function now.input-iterator ≡ specs.rejected function now.inputs.now);
+}
+
+abbrev pub join_pairs : (generics : _) → goal.join_pairs-given {0} generics
+join_pairs generics = record {
+  loop-part = λ now.
+    (now.yes ++ flat_map (λ part. part.0) now.part-iterator ≡ flat_map (λ part. part.0) now.args.parts)
+      × (now.no ++ flat_map (λ part. part.1) now.part-iterator ≡ flat_map (λ part. part.1) now.args.parts);
+}
+
+abbrev pub try_each : (generics : _) → goal.try_each-given {0} generics
+try_each generics = record {
+  loop-input = λ now. record {
+    here : now.index + length now.input-iterator ≤ now.end;
+    done : (answer : _) → specs.Tries (generics.F-Fn.post now.f.now) now.index now.input-iterator now.outputs answer
+      → specs.Tries (generics.F-Fn.post now.f.now) now.base now.inputs.now [] answer;
+  };
+}
+
+abbrev pub gather : (generics : _) → goal.gather-given {0} generics
+gather generics = record {
+  loop-part = λ now. specs.gathered now.done now.part-iterator ≡ specs.gathered [] now.args.parts;
+}
+
+abbrev pub cut : (generics : _) → goal.cut-given {0} generics
+cut generics = record {
+  loop-rest = λ now. record {
+    whole : flat_map (λ block. block.1.now) now.blocks ++ now.rest.now ≡ now.args.inputs.now;
+    starts : specs.Starts 0 now.blocks;
+    here : now.start + length now.rest.now ≡ length now.args.inputs.now;
+    sum : length (flat_map (λ block. block.1.now) now.blocks) ≡ now.start;
+  };
+}
+
+abbrev pub fold_each : (generics : _) → goal.fold_each-given {0} generics
+fold_each generics = record {
+  loop-input = λ now. (start : _) (function : _)
+    → Always (generics.I-Fn.post now.init.now) start
+    → specs.Steps (generics.S-Fn.post now.step.now) function
+    → folded function now.total now.input-iterator ≡ folded function start now.inputs.now;
+}
+
+abbrev pub cut_range : goal.cut_range-given {0}
+cut_range = record {
+  loop-at = λ now. record {
+    inside : now.at ≤ now.stop;
+    done : (tail : _) → specs.Spans now.at now.stop tail → specs.Spans now.args.start now.stop (now.spans ++ tail);
+  };
+}
+
+abbrev pub fold_span : (generics : _) → goal.fold_span-given {0} generics
+fold_span generics = record {
+  loop-index = λ now. record {
+    inside : now.index ≤ now.stop;
+    folds : (first : _) (function : _)
+      → Always (generics.I-Fn.post now.init.now) first
+      → specs.IndexSteps (generics.S-Fn.post now.step.now) function
+      → specs.index_folded function now.total now.index (now.stop - now.index)
+        ≡ specs.index_folded function first now.args.start (now.stop - now.args.start);
+  };
+}
+
+abbrev pub totals_after : (generics : _) → goal.totals_after-given {0} generics
+totals_after generics = record {
+  loop-input = λ now. (function : _) → IsEquality generics.T-Clone.is_clone
+    → Operates (generics.F-Fn.post now.combine.now) function
+    → now.outputs ++ specs.running function now.total now.input-iterator
+      ≡ specs.running function now.start.now now.inputs.now;
+}
+
+abbrev pub totals_before : (generics : _) → goal.totals_before-given {0} generics
+totals_before generics = record {
+  loop-input = λ now. (function : _) → IsEquality generics.T-Clone.is_clone
+    → Operates (generics.F-Fn.post now.combine.now) function
+    → now.outputs ++ specs.preceding function now.total now.input-iterator
+      ≡ specs.preceding function now.start.now now.inputs.now;
+}
+
+abbrev pub carries : (generics : _) → goal.carries-given {0} generics
+carries generics = record {
+  loop-block = λ now. (length now.starts + length now.block-iterator ≡ length now.totals.now)
+    × ((function : _) → IsEquality generics.T-Clone.is_clone
+      → Operates (generics.F-Fn.post now.combine.now) function
+      → now.starts ++ specs.carried function now.total now.block-iterator
+        ≡ specs.carried function now.start.now now.totals.now);
+}
+
+abbrev pub reduce_some_each : (generics : _) → goal.reduce_some_each-given {0} generics
+reduce_some_each generics = record {
+  loop-rest = λ now. (kept : _) → Computes (generics.F-Fn.post now.step.now) kept
+    → specs.survivors kept now.rest ≡ specs.survivors kept now.args.inputs.now;
+  loop-input = λ now. (kept : _) (function : _) → Computes (generics.F-Fn.post now.step.now) kept
+    → Operates (generics.C-Fn.post now.combine.now) function
+    → Some (folded function now.total (specs.survivors kept now.input-iterator))
+      ≡ specs.reduced function (specs.survivors kept now.args.inputs.now);
+}

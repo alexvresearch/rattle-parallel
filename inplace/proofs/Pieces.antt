@@ -1,0 +1,187 @@
+-- What the work on each piece says about the whole slice.
+mod Pieces where
+from Prim.Native.Nat use suc, zero, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, min
+from Rattle.inplace.specs use Cuts, EachChunk, Piece, Ran, Visits, chunk
+from Rattle.inplace.crate.proofs.Outputs use chunk-first, chunk-next
+from RattleLemmas.Proofs.Quantifiers use All-cons, All-head, All-nil, All-tail
+from RattleLemmas.Quantifiers use All, AllZip
+from RattleOwnership.References use MutValue
+from native.List use
+    drop, drop_left, drop_of_length-le, length, length-drop, length-take_of_le, take, take-append-drop, take_left,
+    take_of_length-le
+from std.List use List, [], append-nil, map, ◌++◌, ◌∷◌
+from std.Logic use Lift, inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- The first job always covers what the remaining jobs don't.
+pub ran-cons : {T : Type 0} (gives : ℕ → ℕ → List T → List T → Type 0) (width index start : ℕ)
+    (part : MutValue (List T)) (before after : List T)
+    → 0 < length before → part.old ≡ take width before → part.new ≡ take width after
+    → gives index start part.old part.new
+    → Ran gives width (index + 1) (start + length part.old) (drop width before) (drop width after)
+    → Ran gives width index start before after
+ran-cons gives width index start part before after some old new here (pieces, cuts, each) =
+    ((index, start, part) ∷ pieces, (refl, refl, some, old, new, cuts),
+      All-cons (λ piece. gives piece.0 piece.1 piece.2.old piece.2.new) (index, start, part) pieces here each)
+
+pub ran-nil : {T : Type 0} (gives : ℕ → ℕ → List T → List T → Type 0) (width index start : ℕ)
+    (before after : List T) → before ≡ [] → after ≡ [] → Ran gives width index start before after
+ran-nil gives width index start before after none gone =
+    ([], (none, gone), All-nil λ piece. gives piece.0 piece.1 piece.2.old piece.2.new)
+
+pub no-items : {T : Type 0} (items : List T) → length items ≡ 0 → items ≡ []
+no-items [] _ = refl
+no-items (_ ∷ _) none = absurd (omega only none)
+
+-- Splitting at the width, or at the end if that comes first, takes and drops
+-- the width on both sides of the change.
+pub front-cut : {T : Type 0} (width len : ℕ) (before after front back front' back' : List T)
+    → len ≡ min (length before) width
+    → front ≡ take len before → back ≡ drop len before → after ≡ front' ++ back'
+    → length front' ≡ length front → length back' ≡ length back
+    → (length front ≡ len) × (front ≡ take width before) × (back ≡ drop width before)
+      × (front' ≡ take width after) × (back' ≡ drop width after)
+front-cut {T} width len before after front back front' back' least is-front is-back is-after same same' =
+    elim sides [ inl long ↦ reaches long | inr short ↦ ends short ]
+  where
+    sides : (width ≤ length before) ⊎ (length before ≤ width)
+    sides = omega
+    long-front : length front ≡ len
+    long-front = ap length is-front ∙ length-take_of_le len before (omega only least)
+    reaches : width ≤ length before
+        → (length front ≡ len) × (front ≡ take width before) × (back ≡ drop width before)
+          × (front' ≡ take width after) × (back' ≡ drop width after)
+    reaches long =
+        let at : len ≡ width = omega only (least, long) in
+        let wide : length front' ≡ width = omega only (same, long-front, at) in
+        (long-front, is-front ∙ ap (λ n. take n before) at, is-back ∙ ap (λ n. drop n before) at,
+          sym (take_left front' back') ∙ ap (λ n. take n (front' ++ back')) wide ∙ ap (take width) (sym is-after),
+          sym (drop_left front' back') ∙ ap (λ n. drop n (front' ++ back')) wide ∙ ap (drop width) (sym is-after))
+    ends : length before ≤ width
+        → (length front ≡ len) × (front ≡ take width before) × (back ≡ drop width before)
+          × (front' ≡ take width after) × (back' ≡ drop width after)
+    ends short =
+        let at : len ≡ length before = omega only (least, short) in
+        let none : length back ≡ 0 =
+          ap length is-back ∙ length-drop len before ∙ omega only at in
+        let gone : back' ≡ [] = no-items back' (same' ∙ none) in
+        let all : after ≡ front' = is-after ∙ ap (λ it. front' ++ it) gone ∙ append-nil front' in
+        let few : length after ≤ width =
+          subst (λ it. length it ≤ width) (sym all) (omega only (same, long-front, at, short)) in
+        (long-front,
+          is-front ∙ take_of_length-le before {i = len} (omega only at)
+            ∙ sym (take_of_length-le before {i = width} short),
+          is-back ∙ drop_of_length-le before {i = len} (omega only at)
+            ∙ sym (drop_of_length-le before {i = width} short),
+          sym all ∙ sym (take_of_length-le after {i = width} few),
+          gone ∙ sym (drop_of_length-le after {i = width} few))
+
+mod _ {T : Type 0} (gives : ℕ → List T → List T → Type 0) (width : ℕ) where
+  pub each_chunk : (base start : ℕ) (pieces : List (Piece T)) (before after : List T)
+      → Cuts width base start pieces before after
+      → All (λ piece. gives piece.0 piece.2.old piece.2.new) pieces
+      → (index : ℕ) → index * width < length before
+      → gives (base + index) (chunk width index before) (chunk width index after)
+  each_chunk base start [] before after (none, _) _ index inside =
+      absurd (omega only (inside, ap length none))
+  each_chunk base start (piece ∷ rest) before after (at, _, _, old, new, _) each zero _ =
+      let here = All-head (λ piece. gives piece.0 piece.2.old piece.2.new) piece rest each in
+      let place : piece.0 ≡ base + 0 = omega only at in
+      subst (λ it. gives (base + 0) it (chunk width 0 after)) (old ∙ chunk-first width before)
+        (subst (λ it. gives (base + 0) piece.2.old it) (new ∙ chunk-first width after)
+          (subst (λ it. gives it piece.2.old piece.2.new) place here))
+  each_chunk base start (piece ∷ rest) before after (_, _, _, _, _, cuts) each (suc index) inside =
+      let shorter = length-drop width before in
+      let more : suc index * width ≡ width + index * width = omega in
+      let later = each_chunk (base + 1) (start + length piece.2.old) rest (drop width before) (drop width after) cuts
+        (All-tail (λ piece. gives piece.0 piece.2.old piece.2.new) piece rest each) index
+        (omega only (inside, shorter, more)) in
+      let place : base + 1 + index ≡ base + suc index = omega in
+      subst (λ it. gives (base + suc index) it (chunk width (suc index) after)) (chunk-next width index before)
+        (subst (λ it. gives (base + suc index) (chunk width index (drop width before)) it)
+          (chunk-next width index after)
+          (subst (λ it. gives it (chunk width index (drop width before)) (chunk width index (drop width after)))
+            place later))
+
+mod _ {T : Type 0} (gives : ℕ → T → T → Type 0) where
+  pub visits-append : (base : ℕ) (front back front' back' : List T)
+      → Visits gives base front front' → Visits gives (base + length front) back back'
+      → Visits gives base (front ++ back) (front' ++ back')
+  visits-append base [] back [] back' _ later = subst (λ it. Visits gives it back back') omega later
+  visits-append base [] back (_ ∷ _) back' none _ = absurd none
+  visits-append base (_ ∷ _) back [] back' none _ = absurd none
+  visits-append base (_ ∷ front) back (_ ∷ front') back' (here, more) later =
+      (here, visits-append (base + 1) front back front' back' more
+        (subst (λ it. Visits gives it back back') omega later))
+
+  pub visits-pieces : (width index start : ℕ) (pieces : List (Piece T)) (before after : List T)
+      → Cuts width index start pieces before after
+      → All (λ piece. Visits gives piece.1 piece.2.old piece.2.new) pieces
+      → Visits gives start before after
+  visits-pieces width index start [] before after (none, gone) _ =
+      subst (λ it. Visits gives start it after) (sym none) (subst (λ it. Visits gives start [] it) (sym gone) tt)
+  visits-pieces width index start (piece ∷ rest) before after (_, at, _, old, new, cuts) each =
+      let P : Piece T → Type 0 = λ piece. Visits gives piece.1 piece.2.old piece.2.new in
+      let here = subst (λ it. Visits gives it piece.2.old piece.2.new) at (All-head P piece rest each) in
+      let later = visits-pieces width (index + 1) (start + length piece.2.old) rest (drop width before)
+        (drop width after) cuts (All-tail P piece rest each) in
+      let whole : piece.2.old ++ drop width before ≡ before =
+        ap (λ it. it ++ drop width before) old ∙ take-append-drop width before in
+      let whole' : piece.2.new ++ drop width after ≡ after =
+        ap (λ it. it ++ drop width after) new ∙ take-append-drop width after in
+      subst (λ it. Visits gives start it after) whole
+        (subst (λ it. Visits gives start (piece.2.old ++ drop width before) it) whole'
+          (visits-append start piece.2.old (drop width before) piece.2.new (drop width after) here later))
+
+-- Each job did its work, and they all share one piece of work.
+pub all-jobs : {J W T : Type 0} (gives : W → ℕ → ℕ → List T → List T → Type 0)
+    (piece : J → Piece T) (work : J → W) (whole : W) (jobs : List J) (outputs : List (Unit {0}))
+    → All (λ job. work job ≡ whole) jobs
+    → AllZip (λ job _. gives (work job) (piece job).0 (piece job).1 (piece job).2.old (piece job).2.new) jobs outputs
+    → All (λ it. gives whole it.0 it.1 it.2.old it.2.new) (map piece jobs)
+all-jobs {J} gives piece work whole [] _ _ _ = All-nil λ it. gives whole it.0 it.1 it.2.old it.2.new
+all-jobs {J} gives piece work whole (_ ∷ _) [] _ none = absurd none
+all-jobs {J} gives piece work whole (job ∷ jobs) (_ ∷ outputs) same (here, later) =
+    let P : J → Type 0 = λ job. work job ≡ whole in
+    All-cons (λ it. gives whole it.0 it.1 it.2.old it.2.new) (piece job) (map piece jobs)
+      (subst (λ it. gives it (piece job).0 (piece job).1 (piece job).2.old (piece job).2.new)
+        (All-head P job jobs same) here)
+      (all-jobs gives piece work whole jobs outputs (All-tail P job jobs same) later)
+
+pub map-push : {A B : Type 0} (f : A → B) (items : List A) (item : A) (tail : List B)
+    → map f (items ++ [ item ]) ++ tail ≡ map f items ++ (f item ∷ tail)
+map-push f [] item tail = refl
+map-push f (first ∷ items) item tail = ap (λ it. f first ∷ it) (map-push f items item tail)
+
+pub cuts-push : {J T : Type 0} (piece : J → Piece T) (width : ℕ) (before after : List T) (jobs pushed : List J) (job : J)
+    (tail : List (Piece T)) → pushed ≡ jobs ++ [ job ]
+    → Cuts width 0 0 (map piece jobs ++ (piece job ∷ tail)) before after
+    → Cuts width 0 0 (map piece pushed ++ tail) before after
+cuts-push piece width before after jobs pushed job tail is cuts =
+    subst (λ it. Cuts width 0 0 (map piece it ++ tail) before after) (sym is)
+      (subst (λ it. Cuts width 0 0 it before after) (sym (map-push piece jobs job tail)) cuts)
+
+-- Every job did its work, and the jobs cover the slice.
+pub jobs-ran : {J W T : Type 0} (gives : W → ℕ → ℕ → List T → List T → Type 0)
+    (piece : J → Piece T) (work : J → W) (whole : W) (width : ℕ) (before after : List T) (jobs listed : List J)
+    (outputs : List (Unit {0})) → listed ≡ jobs
+    → Cuts width 0 0 (map piece jobs) before after
+    → All (λ job. work job ≡ whole) jobs
+    → AllZip (λ job _. Lift (gives (work job) (piece job).0 (piece job).1 (piece job).2.old (piece job).2.new))
+        listed outputs
+    → Ran (gives whole) width 0 0 before after
+jobs-ran {J} gives piece work whole width before after jobs listed outputs same cuts shared each =
+    let Did : J → Unit {0} → Type 0 =
+      λ job _. gives (work job) (piece job).0 (piece job).1 (piece job).2.old (piece job).2.new in
+    let lowered : (these : List J) (those : List (Unit {0}))
+          → AllZip (λ job it. Lift (Did job it)) these those → AllZip Did these those = lower-each Did in
+    (map piece jobs, cuts,
+      all-jobs gives piece work whole jobs outputs shared
+        (lowered jobs outputs (subst (λ it. AllZip (λ job out. Lift (Did job out)) it outputs) same each)))
+  where
+    lower-each : {A B : Type 0} (P : A → B → Type 0) (these : List A) (those : List B)
+        → AllZip (λ a b. Lift (P a b)) these those → AllZip P these those
+    lower-each P [] [] _ = tt
+    lower-each P [] (_ ∷ _) none = absurd none
+    lower-each P (_ ∷ _) [] none = absurd none
+    lower-each P (_ ∷ these) (_ ∷ those) (here, later) = (here.lower, lower-each P these those later)

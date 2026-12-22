@@ -1,0 +1,403 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Outputs
+pub mod Pieces
+pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
+use Rattle.goal_lemmas.specs.Loops as loops
+use Rattle.inplace.crate.needs {𝓁} as goal
+use Rattle.inplace.specs as specs
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, min
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use maps_each
+from Rattle.inplace.crate.proofs.Outputs use
+    chunks-count, chunks-each, cut-least, found-at, span_blocks, spans-inside, visits-maps, visits-pairs,
+    visits-weaken, visits-zip
+from Rattle.inplace.crate.proofs.Pieces use
+    cuts-push, each_chunk, front-cut, jobs-ran, no-items, ran-cons, visits-pieces
+from Rattle.std.contracts use
+    sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden, sync-keyed_mutex-KeyedMutex-read-Hidden
+from RattleGenerated.Prelude use None, Some
+from RattleLemmas.Lists use flat_map
+from RattleLemmas.Proofs.Quantifiers use All-push
+from RattleLemmas.Proofs.Rules use bounds, common_steps
+from RattleLemmas.Quantifiers use All, AllZip
+from RattleOwnership.References use MutValue, RefValue
+from native.List use drop, get_elem?, length, length-drop, take
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use Lift, inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub impl-Job-a-T-W-new-invariant_of-result : goal.impl-Job-a-T-W-new-invariant_of-result-goal
+impl-Job-a-T-W-new-invariant_of-result generics known = grind (default_tactic, common_steps)
+
+pub impl-Job-a-T-W-run-run-allowed : goal.impl-Job-a-T-W-run-run-allowed-goal
+impl-Job-a-T-W-run-run-allowed generics known = λ does. (_, _, _, _, does)
+
+-- Whatever pieces come later, this one goes before them.
+pub split-loop-rest-preserved :
+    ⦃mutex : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
+    ⦃kept : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄ → goal.split-loop-rest-preserved-goal
+split-loop-rest-preserved generics known =
+    let at = known.loop-rest.invariant in
+    let rest = known.loop-rest.rest in
+    let width = known.args.width in
+    let len = known.min-len.result in
+    let front = known.split_at_mut-front.result.0 in
+    let back = known.split_at_mut-front.result.1 in
+    let some : 0 < length rest.old = grind default_tactic in
+    let least : len ≡ min (length rest.old) width =
+      omega only (known.min-len.ensures.value, known.len.ensures.value) in
+    let cut = front-cut width len rest.old rest.new front.old back.old front.new back.new least
+      known.split_at_mut-front.ensures.front known.split_at_mut-front.ensures.rest
+      (known.end-whole ∙ known.split_at_mut-front.ensures.writes_back)
+      known.split_at_mut-front.range-field-0-last_length known.split_at_mut-front.range-field-1-last_length in
+    let shorter = ap length known.split_at_mut-front.ensures.rest ∙ length-drop len rest.old in
+    let first = known.new-2.ensures.value in
+    let is = known.new.ensures.value in
+    let job = known.new-2.result in
+    let part = sym known.end-front in
+    let whole : job.first.whole.1 ≡ record { old = front.old; new = known.borrow-new.new } =
+      ap (λ it. it.whole.1) first ∙ is.3 in
+    record {
+      here = omega only (at.here, known.start.is, shorter, least, some);
+      few = omega only (at.few, known.start.is, known.index.is, least, some, known.requires.positive);
+      same = rw known.push.ensures.value (All-push (λ it. it.first.work.now ≡ known.args.work.now) known.loop-rest.jobs
+        job at.same (ap (λ it. it.work.now) first ∙ is.0));
+      done = λ tail later.
+        let long : known.start.result ≡ known.loop-rest.start + length job.first.whole.1.old =
+          known.start.is ∙ ap (λ n. known.loop-rest.start + n) (sym cut.0 ∙ ap (λ it. length it.old) (sym whole)) in
+        cuts-push _ width known.args.input.old known.args.input.new known.loop-rest.jobs known.borrow-push.new job tail
+          known.push.ensures.value
+          (at.done (_ ∷ tail)
+            (ap (λ it. it.index) first ∙ is.1, ap (λ it. it.start) first ∙ is.2, some,
+              ap (λ it. it.old) whole ∙ cut.1, ap (λ it. it.new) whole ∙ part ∙ cut.3,
+              subst (λ it. specs.Cuts width it (known.loop-rest.start + length job.first.whole.1.old) tail
+                  (drop width rest.old) (drop width rest.new)) known.index.is
+                (subst (λ it. specs.Cuts width known.index.result it tail (drop width rest.old) (drop width rest.new))
+                  long
+                  (subst (λ it. specs.Cuts width known.index.result known.start.result tail it (drop width rest.new))
+                    cut.2
+                    (subst (λ it. specs.Cuts width known.index.result known.start.result tail back.old it)
+                      (sym known.end-back ∙ cut.4) later)))));
+    }
+
+pub split-returns-clause-cuts :
+    ⦃mutex : sync-keyed_mutex-KeyedMutex-read-Hidden {𝓁}⦄
+    ⦃kept : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄ → goal.split-returns-clause-cuts-goal
+split-returns-clause-cuts generics known =
+    let none : known.loop-rest.rest.old ≡ [] = no-items known.loop-rest.rest.old (grind default_tactic) in
+    subst (λ it. specs.Cuts known.args.width 0 0 it known.args.input.old known.args.input.new)
+      (append-nil _)
+      (known.loop-rest.invariant.done [] (none, known.end-rest ∙ none))
+
+pub run_here-run-allowed : goal.run_here-run-allowed-goal
+run_here-run-allowed generics known = λ does. (_, _, _, _, does)
+
+pub run_here-loop-rest-preserved : goal.run_here-loop-rest-preserved-goal
+run_here-loop-rest-preserved generics known =
+    let gives = generics.W-Work.gives known.args.work.now in
+    let at = known.loop-rest.invariant in
+    let rest = known.loop-rest.rest in
+    let width = known.args.width in
+    let len = known.min-len.result in
+    let front = known.split_at_mut-front.result.0 in
+    let back = known.split_at_mut-front.result.1 in
+    let some : 0 < length rest.old = grind default_tactic in
+    let least : len ≡ min (length rest.old) width =
+      omega only (known.min-len.ensures.value, known.len.ensures.value) in
+    let cut = front-cut width len rest.old rest.new front.old back.old front.new back.new least
+      known.split_at_mut-front.ensures.front known.split_at_mut-front.ensures.rest
+      (known.end-whole ∙ known.split_at_mut-front.ensures.writes_back)
+      known.split_at_mut-front.range-field-0-last_length known.split_at_mut-front.range-field-1-last_length in
+    let shorter = ap length known.split_at_mut-front.ensures.rest ∙ length-drop len rest.old in
+    let long : known.start.result ≡ known.loop-rest.start + length front.old =
+      known.start.is ∙ ap (λ n. known.loop-rest.start + n) (sym cut.0) in
+    record {
+      here = omega only (at.here, known.start.is, shorter, least, some);
+      few = omega only (at.few, known.start.is, known.index.is, least, some, known.requires.positive);
+      done = λ later.
+        at.done (ran-cons gives width known.loop-rest.index known.loop-rest.start
+          (record { old = front.old; new = known.borrow-run.new }) rest.old rest.new some cut.1
+          (sym known.end-front ∙ cut.3) known.run.ensures.value
+          (subst (λ it. specs.Ran gives width it (known.loop-rest.start + length front.old) (drop width rest.old)
+              (drop width rest.new)) known.index.is
+            (subst (λ it. specs.Ran gives width known.index.result it (drop width rest.old) (drop width rest.new)) long
+              (subst (λ it. specs.Ran gives width known.index.result known.start.result it (drop width rest.new))
+                cut.2
+                (subst (λ it. specs.Ran gives width known.index.result known.start.result back.old it)
+                  (sym known.end-back ∙ cut.4) later)))));
+    }
+
+pub run-returns : goal.run-returns-goal
+run-returns generics known =
+    let listed : known.deref.result.now ≡ known.split-jobs.result = grind_qf in
+    rw known.end-input
+      (jobs-ran generics.W-Work.gives _ _ known.args.work.now known.args.width known.args.input.old known.borrow-split.new
+        known.split-jobs.result known.deref.result.now known.map.result listed known.split-jobs.ensures.cuts
+        known.split-jobs.ensures.same known.map.ensures.value)
+
+pub impl-Work-T-for-EachPart-a-F-run-f-allowed : goal.impl-Work-T-for-EachPart-a-F-run-f-allowed-goal
+impl-Work-T-for-EachPart-a-F-run-f-allowed generics known = λ does. (_, _, does)
+
+pub for_each_chunk_mut-returns : goal.for_each_chunk_mut-returns-goal
+for_each_chunk_mut-returns generics known =
+    let gives : ℕ → List generics.T.Value → List generics.T.Value → Type 0 =
+      λ index before after. generics.F-Fn.post known.args.f (index, record { old = before; new = after }) tt in
+    let (pieces, cuts, each) = known.run.ensures.value in
+    (known.ranges.input-last_length, λ index inside.
+      let place : 0 + index ≡ index = omega in
+      rw known.end-input (subst
+        (λ it. gives it (specs.chunk known.args.width index known.args.input.old)
+          (specs.chunk known.args.width index known.borrow-run.new))
+        place (each_chunk gives known.args.width 0 0 pieces known.args.input.old known.borrow-run.new
+          cuts each index inside)))
+
+pub visit_each-f-allowed : goal.visit_each-f-allowed-goal
+visit_each-f-allowed generics known = λ does. (_, _, does)
+
+pub visit_mut-returns : goal.visit_mut-returns-goal
+visit_mut-returns generics known =
+    let gives : ℕ → generics.T.Value → generics.T.Value → Type 0 =
+      λ index before after. generics.F-Fn.post known.args.f (index, record { old = before; new = after }) tt in
+    let (pieces, cuts, each) = known.run.ensures.value in
+    rw known.end-input (visits-pieces gives known.args.width 0 0 pieces known.args.input.old known.borrow-run.new
+      cuts each)
+
+pub for_each_mut-closure-1-Fn-call-f-allowed : goal.for_each_mut-closure-1-Fn-call-f-allowed-goal
+for_each_mut-closure-1-Fn-call-f-allowed generics known = λ does. (_, _, does)
+
+pub for_each_mut-returns : goal.for_each_mut-returns-goal
+for_each_mut-returns generics known =
+    let gives : generics.T.Value → generics.T.Value → Type 0 =
+      λ before after. generics.F-Fn.post known.args.f (record { old = before; new = after }) tt in
+    rw known.end-input (visits-zip gives 0 known.args.input.old known.borrow-visit_mut.new
+      (visits-weaken (λ _ before after. Lift (gives before after)) (λ _. gives) (λ _ _ _ does. does.lower) 0
+        known.args.input.old known.borrow-visit_mut.new known.visit_mut.ensures.value))
+
+pub map_into-closure-1-Fn-call-f-slot-allowed : goal.map_into-closure-1-Fn-call-f-slot-allowed-goal
+map_into-closure-1-Fn-call-f-slot-allowed generics known = λ does. inl (_, _, does)
+
+pub map_into-closure-1-Fn-call-returns : goal.map_into-closure-1-Fn-call-returns-goal
+map_into-closure-1-Fn-call-returns generics known = record { lower = λ input rest at.
+    let same = found-at known.args.parameter-1.0 known.args.self.now.inputs.now input
+      known.element-value-inputs.value rest known.element-value-inputs.is at in
+    rw known.end-slot (subst (λ it. generics.F-Fn.post known.args.self.now.f.now (record { now = it }) known.f-slot.result)
+      same known.f-slot.ensures.value) }
+
+pub map_into-returns-clause-ordered : goal.map_into-returns-clause-ordered-goal
+map_into-returns-clause-ordered generics known = λ _.
+    let post : generics.T.Value → generics.U.Value → Type 0 =
+      λ input output. generics.F-Fn.post known.args.f (record { now = input }) output in
+    let whole = known.args.inputs.now in
+    let Gives : ℕ → generics.U.Value → generics.U.Value → Type 0 =
+      λ at _ new. (input : generics.T.Value) (rest : List generics.T.Value) → drop at whole ≡ input ∷ rest → post input new in
+    let long : length whole ≡ length known.args.outputs.old =
+      omega only (known.len.ensures.value, known.len-2.ensures.value, known.if-len-len.is) in
+    rw known.end-outputs (visits-maps post whole 0 whole known.args.outputs.old known.borrow-visit_mut.new refl long
+      (visits-weaken (λ at old new. Lift (Gives at old new)) Gives (λ _ _ _ does. does.lower) 0
+        known.args.outputs.old known.borrow-visit_mut.new known.visit_mut.ensures.value))
+
+pub zip_map_into-closure-1-Fn-call-f-slot-allowed : goal.zip_map_into-closure-1-Fn-call-f-slot-allowed-goal
+zip_map_into-closure-1-Fn-call-f-slot-allowed generics known = λ does. inl (_, _, does)
+
+pub zip_map_into-closure-1-Fn-call-returns : goal.zip_map_into-closure-1-Fn-call-returns-goal
+zip_map_into-closure-1-Fn-call-returns generics known = record { lower = λ one ones other others at at'.
+    let same = found-at known.args.parameter-1.0 known.args.self.now.left.now one
+      known.element-value-left.value ones known.element-value-left.is at in
+    let same' = found-at known.args.parameter-1.0 known.args.self.now.right.now other
+      known.element-value-right.value others known.element-value-right.is at' in
+    let post = generics.F-Fn.post known.args.self.now.f.now in
+    rw known.end-slot
+      (subst (λ it. post (record { now = it }, record { now = other }) known.f-slot.result) same
+        (subst (λ it. post (record { now = known.element-value-left.value }, record { now = it }) known.f-slot.result)
+          same' known.f-slot.ensures.value)) }
+
+pub zip_map_into-returns-clause-ordered : goal.zip_map_into-returns-clause-ordered-goal
+zip_map_into-returns-clause-ordered generics known = λ _.
+    let post = generics.F-Fn.post known.args.f in
+    let left = known.args.left.now in
+    let right = known.args.right.now in
+    let Gives : ℕ → generics.U.Value → generics.U.Value → Type 0 =
+      λ at _ new. (one : generics.A.Value) (ones : List generics.A.Value) (other : generics.B.Value)
+        (others : List generics.B.Value) → drop at left ≡ one ∷ ones → drop at right ≡ other ∷ others
+        → post (record { now = one }, record { now = other }) new in
+    let wide : length left ≡ length right =
+      omega only (known.len.ensures.value, known.len-2.ensures.value, known.if-len-len.is) in
+    let long : length left ≡ length known.args.outputs.old =
+      omega only (known.len-3.ensures.value, known.len-4.ensures.value, known.if-len-len-2.is) in
+    rw known.end-outputs (visits-pairs post left right 0 left right known.args.outputs.old known.borrow-visit_mut.new
+      refl refl wide long
+      (visits-weaken (λ at old new. Lift (Gives at old new)) Gives (λ _ _ _ does. does.lower) 0
+        known.args.outputs.old known.borrow-visit_mut.new known.visit_mut.ensures.value))
+
+-- Whatever chunks come later, this one goes before them.
+pub chunks-loop-rest-preserved : goal.chunks-loop-rest-preserved-goal
+chunks-loop-rest-preserved generics known =
+    let at = known.loop-rest.invariant in
+    let rest = known.loop-rest.rest.now in
+    let some : 0 < length rest = grind default_tactic in
+    let least : known.min.result ≡ min (length rest) known.args.width =
+      omega only (known.min.ensures.value, known.len-2.ensures.value) in
+    let cut = cut-least known.args.width known.min.result rest least in
+    let front = known.split_at-front.ensures.front ∙ cut.0 in
+    let back = known.split_at-front.ensures.rest ∙ cut.1 in
+    let shorter = ap length known.split_at-front.ensures.rest ∙ length-drop known.min.result rest in
+    record {
+      few = omega only (at.few, some, least, shorter, known.requires, known.index.is);
+      done = λ tail later.
+        let moved : known.loop-rest.chunks ++ ((known.loop-rest.index, known.split_at-front.result.0) ∷ tail)
+            ≡ known.borrow-push.new ++ tail = grind (default_tactic, common_steps, append_assoc) in
+        subst (λ it. specs.Chunks known.args.width 0 it known.args.input.now) moved
+          (at.done ((known.loop-rest.index, known.split_at-front.result.0) ∷ tail)
+            (refl, some, front,
+              subst (λ it. specs.Chunks known.args.width it tail (drop known.args.width rest)) known.index.is
+                (subst (λ it. specs.Chunks known.args.width known.index.result tail it) back later)));
+    }
+
+pub chunks-returns : goal.chunks-returns-goal
+chunks-returns generics known =
+    let ended : known.loop-rest.rest.now ≡ [] = no-items known.loop-rest.rest.now (grind default_tactic) in
+    subst (λ it. specs.Chunks known.args.width 0 it known.args.input.now) (append-nil known.loop-rest.chunks)
+      (known.loop-rest.invariant.done [] ended)
+
+pub map_chunks-closure-1-Fn-call-f-allowed : goal.map_chunks-closure-1-Fn-call-f-allowed-goal
+map_chunks-closure-1-Fn-call-f-allowed generics known = λ does. (_, _, does)
+
+pub map_chunks-returns : goal.map_chunks-returns-goal
+map_chunks-returns generics known =
+    let post = generics.F-Fn.post known.args.f in
+    let cuts : specs.Chunks known.args.width 0 known.deref.result.now known.args.input.now = grind_qf in
+    let each = maps_each (λ job output. post job output) (λ job output gives. gives.lower)
+      known.deref.result.now known.map.result known.map.ensures.value in
+    (chunks-count post known.args.width 0 known.deref.result.now known.args.input.now known.map.result
+        known.requires.positive cuts each,
+      λ index output is.
+        let place : 0 + index ≡ index = omega in
+        subst (λ it. post (it, record { now = specs.chunk known.args.width index known.args.input.now }) output) place
+          (chunks-each post known.args.width 0 known.deref.result.now known.args.input.now known.map.result cuts each
+            index output is))
+
+pub windows_each-f-allowed : goal.windows_each-f-allowed-goal
+windows_each-f-allowed generics known = λ does. (_, _, does)
+
+pub windows_each-loop-index-preserved : goal.windows_each-loop-index-preserved-goal
+windows_each-loop-index-preserved generics known =
+    let post = generics.F-Fn.post known.args.f.now in
+    let at = known.loop-index.invariant in
+    let Windows : ℕ → List generics.U.Value → Type 0 =
+      λ from outputs. specs.MapsWindows post known.args.width known.args.input.now from outputs in
+    let window : known.split_at-window.result.0.now
+        ≡ take known.args.width (drop known.loop-index.index known.args.input.now) =
+      known.split_at-window.ensures.front ∙ ap (take known.args.width) known.split_at.ensures.rest in
+    record {
+      sum = grind (default_tactic, common_steps);
+      inside = omega only (known.loop-index-test.is, known.index.is);
+      done = λ tail later.
+        let moved : known.loop-index.outputs ++ (known.f.result ∷ tail) ≡ known.borrow-push.new ++ tail =
+          grind (default_tactic, common_steps, append_assoc) in
+        subst (λ it. Windows known.args.start it) moved
+          (at.done (known.f.result ∷ tail)
+            (subst (λ it. post (known.loop-index.index, record { now = it }) known.f.result) window
+                known.f.ensures.value,
+              subst (λ it. Windows it tail) known.index.is later));
+    }
+
+pub windows_each-returns-clause-ordered : goal.windows_each-returns-clause-ordered-goal
+windows_each-returns-clause-ordered generics known =
+    subst (λ it. specs.MapsWindows (generics.F-Fn.post known.args.f.now) known.args.width known.args.input.now
+        known.args.start it)
+      (append-nil known.loop-index.outputs) (known.loop-index.invariant.done [] tt)
+
+pub spans-loop-at-preserved : goal.spans-loop-at-preserved-goal
+spans-loop-at-preserved known =
+    let at = known.loop-at.invariant in
+    let up : known.loop-at.at ≤ known.next.result = omega only known.next.is in
+    record {
+      inside = omega only (known.next.is, known.min.ensures.value, known.loop-at-test.is);
+      done = λ tail later.
+        let moved : known.loop-at.spans ++ ((known.loop-at.at, known.next.result) ∷ tail)
+            ≡ known.borrow-push.new ++ tail = grind (default_tactic, common_steps, append_assoc) in
+        subst (λ it. specs.Spans 0 known.args.stop it) moved
+          (at.done ((known.loop-at.at, known.next.result) ∷ tail) (refl, up, later));
+    }
+
+pub spans-returns : goal.spans-returns-goal
+spans-returns known =
+    let at = known.loop-at.invariant in
+    let ended : known.loop-at.at ≡ known.args.stop = omega only (at.inside, known.loop-at-test.is) in
+    subst (λ it. specs.Spans 0 known.args.stop it) (append-nil known.loop-at.spans) (at.done [] ended)
+
+pub join-loop-part-preserved : goal.join-loop-part-preserved-goal
+join-loop-part-preserved generics known =
+    let steps : known.loop-part.part-iterator ≡ known.in-Some.field-0 ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let was = known.loop-part.invariant in
+    let rest = flat_map (λ part. part) known.borrow-next.new in
+    ap (λ it. it ++ rest) known.append.ensures.elements ∙ append_assoc known.loop-part.all known.in-Some.field-0 rest
+      ∙ ap (λ it. known.loop-part.all ++ flat_map (λ part. part) it) (sym steps) ∙ was
+
+pub join-returns : goal.join-returns-goal
+join-returns generics known =
+    let ended : known.loop-part.part-iterator ≡ [] = grind default_tactic in
+    sym (append-nil known.loop-part.all)
+      ∙ ap (λ it. known.loop-part.all ++ flat_map (λ part. part) it) (sym ended) ∙ known.loop-part.invariant
+
+pub map_windows-map-parts-requires-clause-accepts : goal.map_windows-map-parts-requires-clause-accepts-goal
+map_windows-map-parts-requires-clause-accepts generics known =
+    let cuts : specs.Spans 0 known.count.result known.deref.result.now = grind_qf in
+    let inside = (spans-inside 0 known.count.result known.deref.result.now cuts).1 in
+    let ending : known.count.result + known.args.width ≤ length known.args.input.now + 1 =
+      omega only (known.count.is, known.len.ensures.value, known.len-2.ensures.value, known.if-len-width.is) in
+    λ i default within reference same.
+      let here = inside i default within in
+      record { lower = record {
+        ascending = rw same here.0;
+        inside = rw same (omega only (here.1, ending));
+        accepts = known.requires.accepts;
+      } }
+
+pub map_windows-returns-clause-counted : goal.map_windows-returns-clause-counted-goal
+map_windows-returns-clause-counted generics known =
+    let post = generics.F-Fn.post known.args.f in
+    let cuts : specs.Spans 0 known.count.result known.deref.result.now = grind_qf in
+    let Each : ℕ → generics.U.Value → Type 0 =
+      λ at output. post (at, record { now = take known.args.width (drop at known.args.input.now) }) output in
+    let each = maps_each (λ span part. (span.0 + length part ≡ span.1) × specs.MapsCount Each span.0 part)
+      (λ span part gives. (gives.lower.counted, gives.lower.ordered)) known.deref.result.now known.map-parts.result
+      known.map-parts.ensures.value in
+    let whole = span_blocks Each 0 known.count.result known.deref.result.now known.map-parts.result cuts each in
+    let total = whole.0 in
+    let long = ap length known.join.ensures.value in
+    omega only (total, long, known.count.is, known.len.ensures.value, known.len-2.ensures.value, known.if-len-width.is)
+
+pub map_windows-returns-clause-ordered : goal.map_windows-returns-clause-ordered-goal
+map_windows-returns-clause-ordered generics known =
+    let post = generics.F-Fn.post known.args.f in
+    let cuts : specs.Spans 0 known.count.result known.deref.result.now = grind_qf in
+    let Each : ℕ → generics.U.Value → Type 0 =
+      λ at output. post (at, record { now = take known.args.width (drop at known.args.input.now) }) output in
+    let each = maps_each (λ span part. (span.0 + length part ≡ span.1) × specs.MapsCount Each span.0 part)
+      (λ span part gives. (gives.lower.counted, gives.lower.ordered)) known.deref.result.now known.map-parts.result
+      known.map-parts.ensures.value in
+    let whole = span_blocks Each 0 known.count.result known.deref.result.now known.map-parts.result cuts each in
+    subst (λ it. specs.MapsCount Each 0 it) (sym known.join.ensures.value) whole.1
+
+pub run_aside-returns : goal.run_aside-returns-goal
+run_aside-returns generics known =
+    let listed : known.deref.result.now ≡ known.split-jobs.result = grind_qf in
+    rw known.end-input
+      (jobs-ran generics.W-Work.gives _ _ known.args.work.now known.args.width known.args.input.old known.borrow-split.new
+        known.split-jobs.result known.deref.result.now known.map_aside.result listed known.split-jobs.ensures.cuts
+        known.split-jobs.ensures.same known.map_aside.ensures.value)
+
+pub for_each_chunk_aside-returns : goal.for_each_chunk_aside-returns-goal
+for_each_chunk_aside-returns generics known =
+    let gives : ℕ → List generics.T.Value → List generics.T.Value → Type 0 =
+      λ index before after. generics.F-Fn.post known.args.f (index, record { old = before; new = after }) tt in
+    let (pieces, cuts, each) = known.run_aside.ensures.value in
+    (known.ranges.input-last_length, λ index inside.
+      let place : 0 + index ≡ index = omega in
+      rw known.end-input (subst
+        (λ it. gives it (specs.chunk known.args.width index known.args.input.old)
+          (specs.chunk known.args.width index known.borrow-run_aside.new))
+        place (each_chunk gives known.args.width 0 0 pieces known.args.input.old known.borrow-run_aside.new
+          cuts each index inside)))

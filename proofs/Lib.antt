@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
+use Rattle.parallel.crate.needs {𝓁} as goal
+from std.Logic use inl, inr
+from std.Path use subst, sym, ◌≡◌
+from std.Logic use ◌↔◌
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+
+pub iter-impl-ParIter-p-a-T-F-2-for_each-closure-1-Fn-call-step-allowed : goal.iter-impl-ParIter-p-a-T-F-2-for_each-closure-1-Fn-call-step-allowed-goal
+iter-impl-ParIter-p-a-T-F-2-for_each-closure-1-Fn-call-step-allowed generics known = λ does. inl (_, _, does)
+
+pub iter-impl-ParIter-p-a-T-F-2-for_each-closure-1-Fn-call-f-allowed : goal.iter-impl-ParIter-p-a-T-F-2-for_each-closure-1-Fn-call-f-allowed-goal
+iter-impl-ParIter-p-a-T-F-2-for_each-closure-1-Fn-call-f-allowed generics known = λ does. inr (inl (_, _, does))
+
+pub ranges-impl-Pool-for_each_range-closure-2-Fn-call-f-allowed : goal.ranges-impl-Pool-for_each_range-closure-2-Fn-call-f-allowed-goal
+ranges-impl-Pool-for_each_range-closure-2-Fn-call-f-allowed generics known = λ does. (_, _, does)
+
+pub iter-impl-ParIter-p-a-T-F-2-min-closure-1-Fn-call-cmp-allowed : goal.iter-impl-ParIter-p-a-T-F-2-min-closure-1-Fn-call-cmp-allowed-goal
+iter-impl-ParIter-p-a-T-F-2-min-closure-1-Fn-call-cmp-allowed generics known = λ does. inl (_, _, does)
+
+pub iter-impl-ParIter-p-a-T-F-2-max-closure-1-Fn-call-cmp-allowed : goal.iter-impl-ParIter-p-a-T-F-2-max-closure-1-Fn-call-cmp-allowed-goal
+iter-impl-ParIter-p-a-T-F-2-max-closure-1-Fn-call-cmp-allowed generics known = λ does. inl (_, _, does)
+
+pub sort-impl-Pool-sort-returns-clause-permutes : goal.sort-impl-Pool-sort-returns-clause-permutes-goal
+sort-impl-Pool-sort-returns-clause-permutes generics known = grind_qf
+
+pub sort-impl-Pool-sort-returns-clause-sorts : goal.sort-impl-Pool-sort-returns-clause-sorts-goal
+sort-impl-Pool-sort-returns-clause-sorts generics known =
+    rw known.end-values (known.sort_by.ensures.sorts generics.T-Ord.cmp
+      ( generics.T-Ord.total
+      , λ left right answer gives. subst (λ it. (it ≡ _) ↔ (generics.T-Ord.cmp left right ≡ _)) (sym gives.lower) (λ it. it, λ it. it) ))
+
+pub sort-impl-Pool-sort_by_key-returns-clause-permutes : goal.sort-impl-Pool-sort_by_key-returns-clause-permutes-goal
+sort-impl-Pool-sort_by_key-returns-clause-permutes generics known = grind_qf
+
+pub sort-impl-Pool-sort_by_key-returns-clause-sorts : goal.sort-impl-Pool-sort_by_key-returns-clause-sorts-goal
+sort-impl-Pool-sort_by_key-returns-clause-sorts generics known = λ part computes.
+    rw known.end-values (known.sort_by.ensures.sorts (λ x y. generics.K-Ord.cmp (part x) (part y))
+      ( laws.total_on part generics.K-Ord.total
+      , λ left right answer gives. subst (λ it. (it ≡ _) ↔ (generics.K-Ord.cmp (part left) (part right) ≡ _))
+          (sym (gives.lower part computes)) (λ it. it, λ it. it) ))

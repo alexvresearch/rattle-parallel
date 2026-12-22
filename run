@@ -14,7 +14,7 @@ compile() {
     esac
     test -f "$file" || { echo "missing program: $file" >&2; exit 2; }
     echo "Compiling $file" >&2
-    COPYFILE_DISABLE=1 tar -cf - src layout/src gather/src "$file" |
+    COPYFILE_DISABLE=1 tar -cf - src layout/src gather/src mapping/src inplace/src owning/src searching/src sorting/src "$file" |
         docker run --rm -i --network none --cap-drop ALL --platform linux/amd64 "$image" sh -ec '
             tar --no-same-owner --warning=no-unknown-keyword -xf -
             main=$1
@@ -31,7 +31,12 @@ compile() {
                 "pool=$compiler/pool/src/lib.rt,core,os,std,limits" \
                 "layout=$PWD/layout/src/lib.rt,core,os,std" \
                 "gather=$PWD/gather/src/lib.rt,core,os,std" \
-                "parallel=$PWD/src/lib.rt,core,os,std,pool,layout,gather" \
+                "mapping=$PWD/mapping/src/lib.rt,core,os,std,pool" \
+                "inplace=$PWD/inplace/src/lib.rt,core,os,std,pool" \
+                "owning=$PWD/owning/src/lib.rt,core,os,std,pool,inplace" \
+                "searching=$PWD/searching/src/lib.rt,core,os,std,pool,layout" \
+                "sorting=$PWD/sorting/src/lib.rt,core,os,std,pool,inplace" \
+                "parallel=$PWD/src/lib.rt,core,os,std,pool,layout,gather,mapping,inplace,owning,searching,sorting" \
                 "app=$PWD/$main,core,os,std,parallel,layout,gather" >&2
             if test "$mode" = release; then exec cat /tmp/app; fi
             exec /tmp/app
@@ -58,13 +63,28 @@ case "${1-example}" in
         exec ./run prove
         ;;
     prove)
-        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel layout gather |
+        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src proofs layout gather mapping inplace owning searching sorting |
             docker run --rm -i --network none --cap-drop ALL --platform linux/amd64 "$image" sh -ec '
                 work=$(mktemp -d)
                 cd "$work"
                 tar --no-same-owner --warning=no-unknown-keyword -xf -
                 cp "$RATTLE_HOME/cache/MODULE.bazel.lock" .
-                exec bazel --batch build --override_module=rattle="$RATTLE_HOME/rattle" //layout:layout //gather:gather
+                # The worker pool loads a test rule from a package that the
+                # image omits. Give a copy of the toolchain an empty one.
+                mkdir -p "$work/toolchain"
+                for entry in "$RATTLE_HOME"/*; do
+                    test "${entry##*/}" = rattle || ln -s "$entry" "$work/toolchain/"
+                done
+                cp -r "$RATTLE_HOME/rattle" "$work/toolchain/rattle"
+                chmod -R u+w "$work/toolchain/rattle"
+                mkdir -p "$work/toolchain/rattle/tests"
+                : > "$work/toolchain/rattle/tests/BUILD.bazel"
+                printf "def theorem_test(**kwargs):\n    pass\n" > "$work/toolchain/rattle/tests/defs.bzl"
+                echo toolchain > .bazelignore
+                exec bazel --batch build --override_module=rattle="$work/toolchain/rattle" \
+                    //layout:layout //gather:gather //mapping:mapping \
+                    //inplace:inplace //owning:owning //searching:searching //sorting:sorting \
+                    //:parallel
             '
         ;;
     *.rt) compile "$1" debug ;;

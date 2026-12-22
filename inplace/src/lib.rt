@@ -1,0 +1,548 @@
+//! Slice work by parts on the worker pool, with contracts for every value
+//! that is returned or left in place.
+
+ghost { from Rattle.pool.specs.Map use Maps };
+ghost { from RattleLemmas.Lists use flat_map };
+ghost { from RattleLemmas.Quantifiers use All, AllZip };
+ghost { from RattleOwnership.References use MutValue };
+ghost { from native.List use drop, length };
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
+ghost { from std.List use List, map, ◌∷◌ };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Path use ◌≡◌ };
+
+use core::cell::{HasKey, Seen};
+use std::sync::KeyedMutex;
+
+/// What to do with one part of a slice. This hides the callback from the lock
+/// that a part waits behind.
+trait Work<T> {
+    ghost ready: { Self → ℕ → ℕ → List T → Type 0 };
+    ghost gives: { Self → ℕ → ℕ → List T → List T → Type 0 };
+
+    fn run(&self, index: usize, start: usize, part: &mut [T])
+        requires { ready self.now index start part.old }
+        ensures { gives self.now index start part.old part.new };
+}
+
+/// One part of a slice, until a thread has worked on it.
+#[keyed_by(Work)]
+struct Job<'a, T, W: Work<T>> {
+    work: &'a W,
+    index: usize,
+    start: usize,
+    /// The part when the job was made, for contracts only.
+    whole: Seen<&'a mut [T]>,
+    part: Option<&'a mut [T]>,
+    ghost waits: { (it : MutValue (List T)) → part ≡ Some it → (it ≡ whole.1) × W-Work.ready work.now index start it.old },
+    ghost done: { part ≡ None → W-Work.gives work.now index start whole.1.old whole.1.new },
+}
+
+impl<'a, T, W: Work<T>> Drop for Job<'a, T, W> {
+    #[never_panics]
+    fn drop(&mut self);
+}
+
+/// A job may change hands, but it stays the same job.
+impl<'a, T, W: Work<T>> HasKey for Job<'a, T, W> {
+    ghost Key = { W × ℕ × ℕ × MutValue (List T) };
+    ghost key = { λ job. (job.work.now, job.index, job.start, job.whole.1) };
+}
+
+impl<'a, T, W: Work<T>> Job<'a, T, W> {
+    #[never_panics]
+    fn new(work: &'a W, index: usize, start: usize, part: &'a mut [T]) -> Self
+        requires { W-Work.ready work.now index start part.old }
+        ensures { (result.work.now ≡ work.now) × (result.index ≡ index) × (result.start ≡ start) × (result.whole.1 ≡ part) }
+    {
+        let whole = Seen::of(&part);
+        // Moving the part, not borrowing it again, keeps it the one that was seen.
+        let part = Some(part);
+        Job { work, index, start, whole, part }
+    }
+
+    /// Only the first call does the work.
+    fn run(&mut self)
+        ensures same { (self.new.work.now ≡ self.old.work.now) × (self.new.index ≡ self.old.index) × (self.new.start ≡ self.old.start) × (self.new.whole.1 ≡ self.old.whole.1) }
+        ensures done { W-Work.gives self.old.work.now self.old.index self.old.start self.old.whole.1.old self.old.whole.1.new }
+        panics_only_if { (it : _) × (index : _) × (start : _) × (part : _) × W-Work.run-allows this-call it index start part panic }
+    {
+        if let Some(part) = self.part.take() {
+            self.work.run(self.index, self.start, part);
+        }
+    }
+}
+
+/// Cut a slice into jobs of `width` items. The last may be shorter.
+#[never_panics]
+fn split<'a, T, W: Work<T>>(input: &'a mut [T], width: usize, work: &'a W) -> Vec<KeyedMutex<Job<'a, T, W>>>
+    requires positive { 0 < width }
+    requires ready { (index start : ℕ) (part : List T) → start + length part ≤ length input.old → W-Work.ready work.now index start part }
+    ensures cuts { specs.Cuts width 0 0 (map (λ job. (job.first.index, job.first.start, job.first.whole.1)) result) input.old input.new }
+    ensures same { All (λ job. job.first.work.now ≡ work.now) result }
+{
+    let mut jobs = Vec::new();
+    let mut index = 0usize;
+    let mut start = 0usize;
+    let mut rest = input;
+    while !rest.is_empty() {
+        let whole = rest;
+        let len = whole.len().min(width);
+        let (front, back) = whole.split_at_mut(len);
+        jobs.push(KeyedMutex::new(Job::new(work, index, start, front)));
+        index += 1;
+        start += len;
+        rest = back;
+    }
+    jobs
+}
+
+/// Work on each part in order on this thread.
+#[partial]
+fn run_here<T, W: Work<T>>(input: &mut [T], width: usize, work: &W)
+    requires positive { 0 < width }
+    requires ready { (index start : ℕ) (part : List T) → start + length part ≤ length input.old → W-Work.ready work.now index start part }
+    ensures { specs.Ran (W-Work.gives work.now) width 0 0 input.old input.new }
+    panics_only_if { (it : _) × (index : _) × (start : _) × (part : _) × W-Work.run-allows this-call it index start part panic }
+{
+    let mut index = 0usize;
+    let mut start = 0usize;
+    let mut rest = input;
+    while !rest.is_empty() {
+        let whole = rest;
+        let len = whole.len().min(width);
+        let (front, back) = whole.split_at_mut(len);
+        work.run(index, start, front);
+        index += 1;
+        start += len;
+        rest = back;
+    }
+}
+
+/// No other thread wants the lock, so holding it costs nothing.
+#[partial]
+fn run_job<'a, T, W: Work<T>>(job: &KeyedMutex<Job<'a, T, W>>)
+    ensures { W-Work.gives job.now.first.work.now job.now.first.index job.now.first.start job.now.first.whole.1.old job.now.first.whole.1.new }
+    panics_only_if { (it : _) × (index : _) × (start : _) × (part : _) × W-Work.run-allows this-call it index start part panic }
+{
+    job.with(
+        |job|
+            ensures same { (job.new.work.now ≡ job.old.work.now) × (job.new.index ≡ job.old.index) × (job.new.start ≡ job.old.start) × (job.new.whole.1 ≡ job.old.whole.1) }
+            ensures done { W-Work.gives job.old.work.now job.old.index job.old.start job.old.whole.1.old job.old.whole.1.new }
+            panics_only_if { (it : _) × (index : _) × (start : _) × (part : _) × W-Work.run-allows this-call it index start part panic }
+        { job.run() },
+    )
+}
+
+/// Work on each part of `width` items once, on any thread.
+#[partial]
+#[never_panics]
+fn run<T: Send, W: Work<T> + Sync>(workers: &pool::Pool, serial: bool, input: &mut [T], width: usize, work: &W)
+    requires positive { 0 < width }
+    requires ready { (index start : ℕ) (part : List T) → start + length part ≤ length input.old → W-Work.ready work.now index start part }
+    requires never_panics { (call : _) (it : _) (index : _) (start : _) (part : _) → W-Work.run-allows call it index start part panic → ⊥ }
+    ensures { specs.Ran (W-Work.gives work.now) width 0 0 input.old input.new }
+{
+    if serial || input.len() <= width {
+        return run_here(input, width, work);
+    }
+    let jobs = split(input, width, work);
+    workers.map(
+        &jobs,
+        |job|
+            ensures { W-Work.gives job.now.first.work.now job.now.first.index job.now.first.start job.now.first.whole.1.old job.now.first.whole.1.new }
+            panics_only_if { (it : _) × (index : _) × (start : _) × (part : _) × W-Work.run-allows this-call it index start part panic }
+        { run_job(job) },
+    );
+}
+
+/// Work on each part of `width` items once, on any thread, for work that may panic.
+/// It starts threads of its own, so it suits long work.
+#[partial]
+fn run_aside<T: Send, W: Work<T> + Sync>(workers: &pool::Pool, serial: bool, input: &mut [T], width: usize, work: &W)
+    requires positive { 0 < width }
+    requires ready { (index start : ℕ) (part : List T) → start + length part ≤ length input.old → W-Work.ready work.now index start part }
+    ensures { specs.Ran (W-Work.gives work.now) width 0 0 input.old input.new }
+{
+    if serial || input.len() <= width {
+        return run_here(input, width, work);
+    }
+    let jobs = split(input, width, work);
+    workers.map_aside(
+        &jobs,
+        |job|
+            ensures { W-Work.gives job.now.first.work.now job.now.first.index job.now.first.start job.now.first.whole.1.old job.now.first.whole.1.new }
+            panics_only_if { (it : _) × (index : _) × (start : _) × (part : _) × W-Work.run-allows this-call it index start part panic }
+        { run_job(job) },
+    );
+}
+
+/// Pass each part to the callback whole, with its index.
+#[derive_where(Drop)]
+struct EachPart<'a, F> {
+    f: &'a F,
+}
+
+impl<'a, T, F: Fn<0>(usize, &mut [T])> Work<T> for EachPart<'a, F> {
+    ghost ready = { λ it index start part. (arguments : _) → F-Fn.pre it.f.now arguments };
+    ghost gives = { λ it index start before after. F-Fn.post it.f.now (index, record { old = before; new = after }) tt };
+
+    fn run(&self, index: usize, start: usize, part: &mut [T])
+        panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+    {
+        (self.f)(index, part)
+    }
+}
+
+/// Give `f` each part of `width` items and its index, on any thread.
+#[partial]
+#[never_panics]
+pub fn for_each_chunk_mut<T: Send, F: Drop + Fn<0>(usize, &mut [T]) + Sync>(
+    workers: &pool::Pool,
+    serial: bool,
+    input: &mut [T],
+    width: usize,
+    f: F,
+)
+    requires positive { 0 < width }
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { specs.EachChunk (λ index before after. F-Fn.post f (index, record { old = before; new = after }) tt) width input.old input.new }
+{
+    run(workers, serial, input, width, &EachPart { f: &f });
+}
+
+/// Give `f` each part of `width` items and its index, on any thread. `f` may panic.
+#[partial]
+pub fn for_each_chunk_aside<T: Send, F: Drop + Fn<0>(usize, &mut [T]) + Sync>(
+    workers: &pool::Pool,
+    serial: bool,
+    input: &mut [T],
+    width: usize,
+    f: F,
+)
+    requires positive { 0 < width }
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    ensures { specs.EachChunk (λ index before after. F-Fn.post f (index, record { old = before; new = after }) tt) width input.old input.new }
+{
+    run_aside(workers, serial, input, width, &EachPart { f: &f });
+}
+
+/// Give `f` each item and its index, counting from `start`, on this thread.
+#[partial]
+fn visit_each<T, F: Fn<0>(usize, &mut T)>(start: usize, end: usize, part: &mut [T], f: &F)
+    requires fits { start + length part.old ≤ end }
+    requires accepts { (index : _) (item : _) → index < end → F-Fn.pre f.now (index, item) }
+    ensures { specs.Visits (λ index before after. F-Fn.post f.now (index, record { old = before; new = after }) tt) start part.old part.new }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    let mut index = start;
+    for item in part {
+        f(index, item);
+        index += 1;
+    }
+}
+
+/// Pass each item of a part to the callback, with its index in the slice.
+#[derive_where(Drop)]
+struct EachItem<'a, F> {
+    f: &'a F,
+    end: usize,
+}
+
+impl<'a, T, F: Fn<0>(usize, &mut T)> Work<T> for EachItem<'a, F> {
+    ghost ready = {
+        λ it index start part. (start + length part ≤ it.end) × ((at : _) (item : _) → at < it.end → F-Fn.pre it.f.now (at, item))
+    };
+    ghost gives = {
+        λ it index start before after. specs.Visits (λ at old new. F-Fn.post it.f.now (at, record { old = old; new = new }) tt) start before after
+    };
+
+    fn run(&self, index: usize, start: usize, part: &mut [T])
+        panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+    {
+        visit_each(start, self.end, part, self.f)
+    }
+}
+
+/// Give `f` each item and its index, on any thread. Each job takes up to
+/// `width` items.
+#[partial]
+#[never_panics]
+pub fn visit_mut<T: Send, F: Drop + Fn<0>(usize, &mut T) + Sync>(
+    workers: &pool::Pool,
+    width: usize,
+    input: &mut [T],
+    f: F,
+)
+    requires positive { 0 < width }
+    requires accepts { (index : _) (item : _) → index < length input.old → F-Fn.pre f (index, item) }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { specs.Visits (λ index before after. F-Fn.post f (index, record { old = before; new = after }) tt) 0 input.old input.new }
+{
+    let end = input.len();
+    run(workers, false, input, width, &EachItem { f: &f, end });
+}
+
+/// Give `f` each item, on any thread. Each job takes up to `width` items.
+#[partial]
+#[never_panics]
+pub fn for_each_mut<T: Send, F: Drop + Fn<0>(&mut T) + Sync>(
+    workers: &pool::Pool,
+    width: usize,
+    input: &mut [T],
+    f: F,
+)
+    requires positive { 0 < width }
+    requires accepts { (item : _) → F-Fn.pre f item }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { AllZip (λ before after. F-Fn.post f (record { old = before; new = after }) tt) input.old input.new }
+{
+    visit_mut(
+        workers,
+        width,
+        input,
+        |index, item|
+            requires { (item : _) → F-Fn.pre f.now item }
+            ensures { F-Fn.post f.now item tt }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { f(item) },
+    );
+}
+
+/// Replace each output with what `f` returns for the input at its index, on
+/// any thread. Lengths that differ are returned as an error before any call.
+#[partial]
+#[never_panics]
+pub fn map_into<'a, T: Sync, U: Send + Drop, F: Drop + Fn<0>(&'a T) -> U + Sync>(
+    workers: &pool::Pool,
+    width: usize,
+    inputs: &'a [T],
+    outputs: &mut [U],
+    f: F,
+) -> Result<(), (usize, usize)>
+    requires positive { 0 < width }
+    requires accepts { (argument : _) → F-Fn.pre f argument }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures ordered { result ≡ Ok tt → Maps (record { pre = F-Fn.pre; post = F-Fn.post }) f inputs.now outputs.new }
+    ensures decided { length inputs.now ≡ length outputs.old → result ≡ Ok tt }
+    ensures refused { (it : _) → result ≡ Err it → (it ≡ (length inputs.now, length outputs.old)) × (outputs.new ≡ outputs.old) }
+{
+    if inputs.len() != outputs.len() {
+        return Err((inputs.len(), outputs.len()));
+    }
+    visit_mut(
+        workers,
+        width,
+        outputs,
+        |index, slot|
+            requires inside { index < length inputs.now }
+            requires accepts { (argument : _) → F-Fn.pre f.now argument }
+            ensures { (input : _) (rest : _) → drop index inputs.now ≡ input ∷ rest → F-Fn.post f.now (record { now = input }) slot.new }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        { *slot = f(&inputs[index]); },
+    );
+    Ok(())
+}
+
+/// Replace each output with what `f` returns for the two inputs at its index,
+/// on any thread. The left and right lengths are compared first, then the
+/// left and output lengths. The first pair that differs is the error.
+#[partial]
+#[never_panics]
+pub fn zip_map_into<'a, 'b, A: Sync, B: Sync, U: Send + Drop, F: Drop + Fn<0>(&'a A, &'b B) -> U + Sync>(
+    workers: &pool::Pool,
+    width: usize,
+    left: &'a [A],
+    right: &'b [B],
+    outputs: &mut [U],
+    f: F,
+) -> Result<(), (usize, usize)>
+    requires positive { 0 < width }
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures ordered { result ≡ Ok tt → specs.MapsPairs (F-Fn.post f) left.now right.now outputs.new }
+    ensures decided { length left.now ≡ length right.now → length left.now ≡ length outputs.old → result ≡ Ok tt }
+    ensures refused {
+        (it : _) → result ≡ Err it → (outputs.new ≡ outputs.old)
+          × ((it ≡ (length left.now, length right.now)) ⊎ ((length left.now ≡ length right.now) × (it ≡ (length left.now, length outputs.old))))
+    }
+{
+    if left.len() != right.len() {
+        return Err((left.len(), right.len()));
+    }
+    if left.len() != outputs.len() {
+        return Err((left.len(), outputs.len()));
+    }
+    visit_mut(
+        workers,
+        width,
+        outputs,
+        |index, slot|
+            requires inside { (index < length left.now) × (index < length right.now) }
+            requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures {
+                (one : _) (ones : _) (other : _) (others : _) → drop index left.now ≡ one ∷ ones → drop index right.now ≡ other ∷ others
+                  → F-Fn.post f.now (record { now = one }, record { now = other }) slot.new
+            }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        { *slot = f(&left[index], &right[index]); },
+    );
+    Ok(())
+}
+
+/// Cut a slice into numbered chunks of `width` items. The last may be shorter.
+#[never_panics]
+fn chunks<'a, T>(input: &'a [T], width: usize) -> Vec<(usize, &'a [T])>
+    requires { 0 < width }
+    ensures { specs.Chunks width 0 result input.now }
+{
+    let mut chunks = Vec::with_capacity(input.len().div_ceil(width));
+    let mut index = 0usize;
+    let mut rest = input;
+    while !rest.is_empty() {
+        let (front, back) = rest.split_at(rest.len().min(width));
+        chunks.push((index, front));
+        index += 1;
+        rest = back;
+    }
+    chunks
+}
+
+/// Call `f` once per chunk of `width` items with the chunk's index, on any
+/// thread. Outputs are in chunk order.
+#[partial]
+#[never_panics]
+pub fn map_chunks<'a, T: Sync, U: Send + Drop, F: Drop + Fn<0>(usize, &'a [T]) -> U + Sync>(
+    workers: &pool::Pool,
+    input: &'a [T],
+    width: usize,
+    f: F,
+) -> Vec<U>
+    requires positive { 0 < width }
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { specs.MapsChunks (F-Fn.post f) width input.now result }
+{
+    let jobs = chunks(input, width);
+    workers.map(
+        &jobs,
+        |job|
+            requires { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures { F-Fn.post f.now job.now result }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { f(job.0, job.1) },
+    )
+}
+
+/// Call `f` on each window that starts from `start` up to `stop`, on this thread.
+#[partial]
+fn windows_each<'a, T, U: Drop, F: Drop + Fn<0>(usize, &'a [T]) -> U>(
+    input: &'a [T],
+    width: usize,
+    start: usize,
+    stop: usize,
+    f: &F,
+) -> Vec<U>
+    requires ascending { start ≤ stop }
+    requires inside { stop + width ≤ length input.now + 1 }
+    requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+    ensures counted { start + length result ≡ stop }
+    ensures ordered { specs.MapsWindows (F-Fn.post f.now) width input.now start result }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    let mut outputs = Vec::with_capacity(stop - start);
+    let mut index = start;
+    while index < stop {
+        let window = input.split_at(index).1.split_at(width).0;
+        outputs.push(f(index, window));
+        index += 1;
+    }
+    outputs
+}
+
+/// Cut an index range into spans of up to `size` indices.
+#[never_panics]
+fn spans(stop: usize, size: usize) -> Vec<(usize, usize)>
+    ensures { specs.Spans 0 stop result }
+{
+    let mut spans = Vec::new();
+    let mut at = 0usize;
+    while at < stop {
+        let next = at + (stop - at).min(size.max(1));
+        spans.push((at, next));
+        at = next;
+    }
+    spans
+}
+
+/// Combined length, for reserving memory.
+#[never_panics]
+fn total<U>(parts: &[Vec<U>]) -> usize {
+    let mut total = 0usize;
+    for part in parts {
+        total = total.saturating_add(part.len());
+    }
+    total
+}
+
+/// Move the parts into one vector in order. Reserve their combined length once.
+#[never_panics]
+fn join<U: Drop>(parts: Vec<Vec<U>>) -> Vec<U>
+    ensures { result ≡ flat_map (λ part. part) parts }
+{
+    let mut all = Vec::with_capacity(total(&parts));
+    for mut part in parts {
+        all.append(&mut part);
+    }
+    all
+}
+
+/// Call `f` once per complete window of `width` items with the window's
+/// index, on any thread. Outputs are in window order. Each job takes up to
+/// `size` windows.
+#[partial]
+#[never_panics]
+pub fn map_windows<'a, T: Sync, U: Send + Drop, F: Drop + Fn<0>(usize, &'a [T]) -> U + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    input: &'a [T],
+    width: usize,
+    f: F,
+) -> Vec<U>
+    requires positive { 0 < width }
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures counted { length result ≡ length input.now + 1 - width }
+    ensures ordered { specs.MapsWindows (F-Fn.post f) width input.now 0 result }
+{
+    if input.len() < width {
+        return Vec::new();
+    }
+    let count = input.len() - width + 1;
+    if count <= size {
+        return windows_each(input, width, 0, count, &f);
+    }
+    let jobs = spans(count, size);
+    let parts = workers.map(
+        &jobs,
+        |job|
+            requires ascending { job.now.0 ≤ job.now.1 }
+            requires inside { job.now.1 + width.now ≤ length input.now + 1 }
+            requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures counted { job.now.0 + length result ≡ job.now.1 }
+            ensures ordered { specs.MapsWindows (F-Fn.post f.now) width.now input.now job.now.0 result }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { windows_each(input, width, job.0, job.1, &f) },
+    );
+    join(parts)
+}

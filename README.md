@@ -30,15 +30,15 @@ toolchain requires AVX2. It runs under translation on Apple silicon.
 The community macOS port is untested.
 
 ```sh
-git clone --branch v0.1.1 https://github.com/alexvresearch/rattle-parallel.git
+git clone --branch v0.2.0 https://github.com/alexvresearch/rattle-parallel.git
 cd rattle-parallel
 ./run
 ```
 
-Omit `--branch v0.1.1` to try `main`. The example runs with `--unproved`.
-Run `./run prove` to check the [AnTT contracts](CONTRIBUTING.md#proof-coverage)
-for partition bounds, search block endpoints, reverse indices and ordered
-concatenation of worker vectors.
+Omit `--branch v0.2.0` to try `main`. The example runs with `--unproved`.
+The library is written in plain Rattle. Run `./run prove` to check its
+[AnTT contracts](CONTRIBUTING.md#proof-coverage), which cover the results
+of maps, filters, searches, scans, reductions and stable sorting.
 
 ## Quick start
 
@@ -46,8 +46,6 @@ The [example](examples/quickstart.rt) adds up the bytes sent in successful
 HTTP responses. Each pair contains a status code and a byte count.
 
 ```rust
-#![dialect(Rust)]
-
 use parallel::Pool;
 
 fn main() {

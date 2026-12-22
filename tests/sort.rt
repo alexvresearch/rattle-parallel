@@ -1,6 +1,6 @@
-#![dialect(Rust)]
 use parallel::Pool;
 
+#[derive(Drop)]
 struct Record {
     key: usize,
     position: usize,

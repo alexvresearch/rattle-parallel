@@ -1,0 +1,175 @@
+//! Stable sorting on the worker pool. The contracts say that the result is in
+//! order, holds the same items, and keeps equal items in their input order.
+
+ghost { from Rattle.core.specs.Sequences.Sort use Permutes, Sorts };
+ghost { from Rattle.core.specs.Traits.Cmp use IsSorted };
+ghost { from native.List use drop, length, take };
+ghost { from Prim.Native.Nat use ◌+◌, ◌<◌, ◌≤◌ };
+ghost { from std.Path use ◌≡◌ };
+
+use std::cmp::Ordering;
+
+/// A stable sort on one thread.
+///
+/// A comparison may panic, so each pass runs on threads that allow that.
+pub trait StableSort<T, F: Fn<0>(&T, &T) -> Ordering> {
+    fn sort(&self, values: &mut [T], compare: &F)
+        requires { (arguments : _) → F-Fn.pre compare.now arguments }
+        ensures permutes { Permutes values }
+        ensures sorts { (cmp : _) → specs.Orders (specs.Gives (F-Fn.post compare.now)) cmp → Sorts cmp values };
+}
+
+/// The standard library's stable sort.
+pub struct Standard;
+
+impl<T, F: Fn<0>(&T, &T) -> Ordering> StableSort<T, F> for Standard {
+    #[partial]
+    fn sort(&self, values: &mut [T], compare: &F) {
+        values.sort_by(
+            |left: &T, right: &T| -> Ordering
+                requires { (arguments : _) → F-Fn.pre compare.now arguments }
+                ensures { F-Fn.post compare.now (left, right) result }
+                panics_only_if { ⊤ }
+            { compare(left, right) },
+        );
+    }
+}
+
+/// Sort each run of `width` items, on any thread.
+#[partial]
+fn sort_runs<T: Send, F: Fn<0>(&T, &T) -> Ordering + Sync, S: StableSort<T, F> + Sync>(workers: &pool::Pool, values: &mut [T], width: usize, compare: &F, sorter: &S)
+    requires positive { 0 < width }
+    requires accepts { (arguments : _) → F-Fn.pre compare.now arguments }
+    ensures { specs.SortsRuns (specs.Gives (F-Fn.post compare.now)) width values.old values.new }
+{
+    inplace::for_each_chunk_aside(
+        workers,
+        false,
+        values,
+        width,
+        |index, run|
+            requires { (arguments : _) → F-Fn.pre compare.now arguments }
+            ensures { specs.SortsRun (specs.Gives (F-Fn.post compare.now)) run.old run.new }
+            panics_only_if { (it : _) × (values : _) × (compare : _) × S-StableSort.sort-allows this-call it values compare panic }
+        { sorter.sort(run, compare) },
+    );
+}
+
+/// Whether the second value must go before the first.
+#[inline(always)]
+#[partial]
+fn is_after<T, F: Fn<0>(&T, &T) -> Ordering>(first: &T, second: &T, compare: &F) -> bool
+    requires accepts { (arguments : _) → F-Fn.pre compare.now arguments }
+    ensures { (cmp : _) → specs.Orders (specs.Gives (F-Fn.post compare.now)) cmp → specs.Tells (cmp second.now first.now) result }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    compare(second, first) == Ordering::Less
+}
+
+/// Where to cut two sorted runs so that all before the cuts go first. The left
+/// run is cut at the result, and the right run at what is missing to `split`.
+#[partial]
+fn crossing<T, F: Fn<0>(&T, &T) -> Ordering>(left: &[T], right: &[T], compare: &F) -> usize
+    requires accepts { (arguments : _) → F-Fn.pre compare.now arguments }
+    ensures inside { result ≤ length left.now }
+    ensures reaches { length left.now ≤ result + length right.now }
+    ensures cuts {
+        (cmp : _) → specs.Orders (specs.Gives (F-Fn.post compare.now)) cmp → IsSorted cmp left.now → IsSorted cmp right.now
+          → specs.Crosses cmp left.now right.now result
+    }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    let split = left.len();
+    let mut low = split.saturating_sub(right.len());
+    let mut high = split;
+    while low < high {
+        let i = low + (high - low) / 2;
+        if is_after(&left[i], &right[split - i - 1], compare) {
+            high = i;
+        } else {
+            low = i + 1;
+        }
+    }
+    low
+}
+
+/// Bring the values of two sorted runs that belong in the first `split` places
+/// there, without ordering them. Returns false if everything is in order.
+#[partial]
+fn exchange<T, F: Fn<0>(&T, &T) -> Ordering>(values: &mut [T], split: usize, compare: &F) -> bool
+    requires positive { 0 < split }
+    requires inside { split < length values.old }
+    requires accepts { (arguments : _) → F-Fn.pre compare.now arguments }
+    ensures permutes { Permutes values }
+    ensures ordered {
+        (cmp : _) → specs.Orders (specs.Gives (F-Fn.post compare.now)) cmp → IsSorted cmp (take split values.old) → IsSorted cmp (drop split values.old)
+          → specs.Exchanged cmp split values result
+    }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    let (left, right) = values.split_at_mut(split);
+    if !is_after(&left[split - 1], &right[0], compare) {
+        return false;
+    }
+    let low = crossing(left, right, compare);
+    let moved = split - low;
+    let (_, late) = left.split_at_mut(low);
+    let (early, _) = right.split_at_mut(moved);
+    late.swap_with_slice(early);
+    true
+}
+
+/// Merge two sorted runs. The first ends at `split`, and is the longer one.
+#[partial]
+fn finish_pair<T: Send, F: Fn<0>(&T, &T) -> Ordering + Sync, S: StableSort<T, F> + Sync>(workers: &pool::Pool, values: &mut [T], split: usize, compare: &F, sorter: &S)
+    requires positive { 0 < split }
+    requires inside { split < length values.old }
+    requires two { length values.old ≤ split + split }
+    requires accepts { (arguments : _) → F-Fn.pre compare.now arguments }
+    ensures permutes { Permutes values }
+    ensures sorts {
+        (cmp : _) → specs.Orders (specs.Gives (F-Fn.post compare.now)) cmp → IsSorted cmp (take split values.old) → IsSorted cmp (drop split values.old)
+          → Sorts cmp values
+    }
+{
+    if exchange(values, split, compare) {
+        sort_runs(workers, values, split, compare, sorter);
+    }
+}
+
+/// From this many items on, later passes run on several threads too.
+const LONG: usize = 1 << 16;
+
+/// Stable sort on up to `parts` jobs at a time.
+///
+/// The standard library's sort merges runs when the sorted prefix has at least
+/// 32 items. Each pass doubles that prefix by pairing runs.
+#[partial]
+pub fn sort_by<T: Send, F: Fn<0>(&T, &T) -> Ordering + Sync, S: StableSort<T, F> + Sync>(workers: &pool::Pool, parts: usize, values: &mut [T], compare: &F, sorter: &S)
+    requires accepts { (arguments : _) → F-Fn.pre compare.now arguments }
+    ensures permutes { Permutes values }
+    ensures sorts { (cmp : _) → specs.Orders (specs.Gives (F-Fn.post compare.now)) cmp → Sorts cmp values }
+{
+    let n = values.len();
+    if parts <= 1 {
+        sorter.sort(values, compare);
+        return;
+    }
+    let mut width = n.div_ceil(parts).max(32);
+    if n < LONG {
+        // Starting threads again for each pass would cost more than it saves.
+        sort_runs(workers, values, width, compare, sorter);
+        sorter.sort(values, compare);
+        return;
+    }
+    while width < n {
+        sort_runs(workers, values, width, compare, sorter);
+        let next = width.saturating_mul(2);
+        if next >= n {
+            finish_pair(workers, values, width, compare, sorter);
+            return;
+        }
+        width = next;
+    }
+    sorter.sort(values, compare);
+}

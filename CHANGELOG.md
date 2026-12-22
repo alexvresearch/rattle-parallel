@@ -2,6 +2,22 @@
 
 [Installation](docs/install.md) · [User guide](docs/README.md) · [Roadmap](ROADMAP.md) · [Project history](docs/history.md)
 
+## 0.2.0
+
+- Rewrite the library, tests, examples and benchmarks in plain Rattle. No
+  file uses the Rust dialect.
+- Prove the public `parallel` target. Contracts now describe the results of
+  maps, filters, chunks, windows, folds, reductions, scans, searches, `join`
+  and the sorts. The [proof coverage](CONTRIBUTING.md#proof-coverage) lists
+  what still has runtime tests only.
+- Ask for `Drop` on the types and callbacks passed to the library. Plain
+  Rattle programs need `#[derive(Drop)]` on their own types.
+- Single-threaded `map` is faster on small inputs. `sum` and `flat_map` now
+  start threads for each split call, which adds about 0.1 ms. That shows most
+  on inputs of a few thousand to a few hundred thousand cheap items. Sorting
+  20,000 items with four workers and scanning a million items also take
+  longer than in 0.1.1.
+
 ## 0.1.1
 
 - Move the benchmark programs from `benchmarks/` to `benches/`. The library is

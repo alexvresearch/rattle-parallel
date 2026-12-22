@@ -1,79 +1,60 @@
+ghost { from std.Path use ◌≡◌ };
+ghost { use Rattle.searching.specs as searching_specs };
+ghost { use Rattle.sorting.specs as sorting_specs };
+ghost { from Rattle.core.specs.Sequences.Sort use Permutes, Sorts };
+
 use crate::Pool;
-use core::sync::TakeOnce;
 use std::cmp::Ordering;
 
 impl Pool {
     /// Stable sort in ascending order.
-    pub fn sort<T: Ord + Send>(&self, values: &mut [T]) {
-        self.sort_by(values, |a, b| a.cmp(b));
+    #[partial]
+    pub fn sort<T: Ord + Send>(&self, values: &mut [T])
+        ensures permutes { Permutes values }
+        ensures sorts { Sorts T-Ord.cmp values }
+    {
+        self.sort_by(
+            values,
+            |a, b|
+                ensures { result ≡ T-Ord.cmp a.now b.now }
+                panics_only_if { ⊤ }
+            { a.cmp(b) },
+        );
     }
 
     /// Stable sort in ascending key order. Equal keys retain their input order.
+    #[partial]
     pub fn sort_by_key<T, K, F>(&self, values: &mut [T], key: F)
     where
         T: Send,
-        K: Ord,
-        F: Fn(&T) -> K + Sync,
+        K: Drop + Ord,
+        F: Drop + Fn<0>(&T) -> K + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre key arguments }
+        ensures permutes { Permutes values }
+        ensures sorts { (part : _) → searching_specs.Computes (F-Fn.post key) part → Sorts (λ x y. K-Ord.cmp (part x) (part y)) values }
     {
-        self.sort_by(values, |a, b| key(a).cmp(&key(b)));
+        self.sort_by(
+            values,
+            |a, b|
+                requires { (arguments : _) → F-Fn.pre key.now arguments }
+                ensures { (part : _) → searching_specs.Computes (F-Fn.post key.now) part → result ≡ K-Ord.cmp (part a.now) (part b.now) }
+                panics_only_if { ⊤ }
+            { key(a).cmp(&key(b)) },
+        );
     }
 
     /// Stable sort by a total ordering.
+    #[partial]
     pub fn sort_by<T, F>(&self, values: &mut [T], compare: F)
     where
         T: Send,
-        F: Fn(&T, &T) -> Ordering + Sync,
+        F: Drop + Fn<0>(&T, &T) -> Ordering + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre compare arguments }
+        ensures permutes { Permutes values }
+        ensures sorts { (cmp : _) → sorting_specs.Orders (sorting_specs.Gives (F-Fn.post compare)) cmp → Sorts cmp values }
     {
         let n = values.len();
-        if self.serial(n) {
-            values.sort_by(compare);
-            return;
-        }
-
-        // Rattle's stable sort merges runs when the sorted prefix has at
-        // least 32 elements. Each pass doubles that prefix by pairing runs.
-        // The last block may be short or have no neighbor.
-        let parts = self.threads().min(n / self.min_len);
-        let mut width = n.div_ceil(parts).max(32);
-        while width < n {
-            let runs: Vec<_> = values.chunks_mut(width).map(TakeOnce::new).collect();
-            self.inner.map(&runs, |run| run.take().unwrap().sort_by(&compare));
-            let next = width.saturating_mul(2);
-            if next >= n {
-                drop(runs);
-                self.finish_pair(values, width, &compare);
-                return;
-            }
-            width = next;
-        }
-        values.sort_by(compare);
-    }
-
-    // Find the number of values crossing the original boundary. The first
-    // missing value on the left must be greater than every incoming right
-    // value, so ties always come from the left first.
-    fn finish_pair<T, F>(&self, values: &mut [T], split: usize, compare: &F)
-    where
-        T: Send,
-        F: Fn(&T, &T) -> Ordering + Sync,
-    {
-        let (left, right) = values.split_at_mut(split);
-        if compare(&right[0], &left[split - 1]) != Ordering::Less {
-            return;
-        }
-        let mut low = split.saturating_sub(right.len());
-        let mut high = split;
-        while low < high {
-            let i = low + (high - low) / 2;
-            if compare(&right[split - i - 1], &left[i]) == Ordering::Less {
-                high = i;
-            } else {
-                low = i + 1;
-            }
-        }
-
-        left[low..].swap_with_slice(&mut right[..split - low]);
-        let halves = [TakeOnce::new(left), TakeOnce::new(right)];
-        self.inner.map(&halves, |part| part.take().unwrap().sort_by(compare));
+        let parts = if self.serial(n) { 1 } else { self.threads().min(n / self.min_len) };
+        sorting::sort_by(&self.inner, parts, values, &compare, &sorting::Standard);
     }
 }

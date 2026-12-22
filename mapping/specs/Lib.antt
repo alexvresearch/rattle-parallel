@@ -1,0 +1,199 @@
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from std.Bool use Bool, false, true
+from RattleOwnership.References use RefValue
+from native.List use length
+from Prim.Native.Nat use ◌≤◌, suc, zero
+from RattleLemmas.Lists use flat_map
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌
+
+-- `answer` is `kept` followed by each value that the calls on the remaining
+-- inputs return, in input order. An input whose call returns None adds nothing.
+mod _ {T U : Type 0} (post : RefValue T → Option U → Type 0) where
+  abbrev pub Kept : List T → List U → List U → Type 0
+  Kept [] kept answer = answer ≡ kept
+  Kept (input ∷ rest) kept answer =
+    (output : Option U) × post (record { now = input }) output ×
+      elim output [
+        None ↦ Kept rest kept answer
+      | Some value ↦ Kept rest (kept ++ [ value ]) answer
+      ]
+
+-- How many items a test holds of.
+abbrev pub count : {T : Type 0} → (T → Bool) → List T → ℕ
+count _ [] = 0
+count test (item ∷ rest) = elim (test item) [ true ↦ 1 + count test rest | false ↦ count test rest ]
+
+-- Every answer that the callback may give is the function's.
+abbrev pub Computes : {T U : Type 0} → (RefValue T → U → Type 0) → (T → U) → Type 0
+Computes {T} {U} post function =
+    (input : RefValue T) (output : U) → post input output → output ≡ function input.now
+
+abbrev pub sum : List ℕ → ℕ
+sum [] = 0
+sum (first ∷ rest) = first + sum rest
+
+-- Every answer that a callback on two values may give is the function's.
+abbrev pub Operates : {T : Type 0} → (T × T → T → Type 0) → (T → T → T) → Type 0
+Operates {T} post function =
+    (arguments : T × T) (output : T) → post arguments output
+      → output ≡ function arguments.0 arguments.1
+
+abbrev pub Associative : {T : Type 0} → (T → T → T) → Type 0
+Associative {T} function =
+    (a b c : T) → function (function a b) c ≡ function a (function b c)
+
+-- Combine from left to right.
+abbrev pub folded : {A T : Type 0} → (A → T → A) → A → List T → A
+folded _ start [] = start
+folded function start (item ∷ rest) = folded function (function start item) rest
+
+abbrev pub reduced : {T : Type 0} → (T → T → T) → List T → Option T
+reduced _ [] = None
+reduced function (first ∷ rest) = Some (folded function first rest)
+
+abbrev pub merge : {T : Type 0} → (T → T → T) → Option T → Option T → Option T
+merge _ None second = second
+merge _ (Some first) None = Some first
+merge function (Some first) (Some second) = Some (function first second)
+
+-- One output per input, in order. Each is what the callback may return for
+-- that input and its index, counting up from `base`.
+abbrev pub MapsFrom : {T U : Type 0} → (ℕ × RefValue T → U → Type 0) → ℕ → List T → List U → Type 0
+MapsFrom _ _ [] [] = Unit
+MapsFrom _ _ [] (_ ∷ _) = ⊥
+MapsFrom _ _ (_ ∷ _) [] = ⊥
+MapsFrom post base (input ∷ inputs) (output ∷ outputs) =
+    post (base, record { now = input }) output × MapsFrom post (base + 1) inputs outputs
+
+-- Each block starts where the blocks before it end.
+abbrev pub Starts : {T : Type 0} → ℕ → List (ℕ × RefValue (List T)) → Type 0
+Starts _ [] = Unit
+Starts base (block ∷ rest) = (block.0 ≡ base) × Starts (base + length block.1.now) rest
+
+-- One output per pair, in order. Each is what the callback may return.
+abbrev pub MapsPairs : {A B U : Type 0} → (RefValue A × RefValue B → U → Type 0)
+    → List A → List B → List U → Type 0
+MapsPairs _ [] [] [] = Unit
+MapsPairs _ [] [] (_ ∷ _) = ⊥
+MapsPairs _ [] (_ ∷ _) _ = ⊥
+MapsPairs _ (_ ∷ _) [] _ = ⊥
+MapsPairs _ (_ ∷ _) (_ ∷ _) [] = ⊥
+MapsPairs post (left ∷ lefts) (right ∷ rights) (output ∷ outputs) =
+    post (record { now = left }, record { now = right }) output × MapsPairs post lefts rights outputs
+
+-- Every value that a callback without arguments may give is `value`.
+abbrev pub Always : {U : Type 0} → (Unit → U → Type 0) → U → Type 0
+Always {U} post value = (arguments : Unit) (output : U) → post arguments output → output ≡ value
+
+-- Every answer that a callback on one item may give is the function's.
+abbrev pub Applies : {T U : Type 0} → (RefValue T → U → Type 0) → (T → U) → Type 0
+Applies {T} {U} post function =
+    (argument : RefValue T) (output : U) → post argument output → output ≡ function argument.now
+
+abbrev pub Identity : {U : Type 0} → (U → U → U) → U → Type 0
+Identity {U} combine value = (it : U) → (combine value it ≡ it) × (combine it value ≡ it)
+
+-- Transform each item and combine from left to right.
+abbrev pub map_folded : {T U : Type 0} → (T → U) → (U → U → U) → U → List T → U
+map_folded _ _ start [] = start
+map_folded map combine start (item ∷ rest) =
+    map_folded map combine (combine start (map item)) rest
+
+-- Each output is what the callback may return for its index, from `base` up.
+abbrev pub MapsCount : {U : Type 0} → (ℕ → U → Type 0) → ℕ → List U → Type 0
+MapsCount _ _ [] = Unit
+MapsCount post base (output ∷ outputs) = post base output × MapsCount post (base + 1) outputs
+
+-- The spans run from `start` to `stop` without a gap or an overlap.
+abbrev pub Spans : ℕ → ℕ → List (ℕ × ℕ) → Type 0
+Spans start stop [] = start ≡ stop
+Spans start stop (span ∷ rest) = (span.0 ≡ start) × (span.0 ≤ span.1) × Spans span.1 stop rest
+
+-- The items that pass a test, in order.
+abbrev pub selected : {T : Type 0} → (T → Bool) → List T → List T
+selected _ [] = []
+selected test (item ∷ rest) =
+    elim (test item) [ true ↦ item ∷ selected test rest | false ↦ selected test rest ]
+
+-- The items that fail a test, in order.
+abbrev pub rejected : {T : Type 0} → (T → Bool) → List T → List T
+rejected _ [] = []
+rejected test (item ∷ rest) =
+    elim (test item) [ true ↦ rejected test rest | false ↦ item ∷ rejected test rest ]
+
+abbrev pub chosen : {T : Type 0} → (T → Bool) → T → Option T
+chosen test item = elim (test item) [ true ↦ Some item | false ↦ None ]
+
+-- `answer` holds every value in order, or the first failure with its index.
+mod _ {T U E : Type 0} (post : RefValue T → Result U E → Type 0) where
+  abbrev pub Tries : ℕ → List T → List U → Result (List U) (ℕ × E) → Type 0
+  Tries _ [] kept answer = answer ≡ Ok kept
+  Tries base (input ∷ rest) kept answer =
+    (output : Result U E) × post (record { now = input }) output ×
+      elim output [
+        Ok value ↦ Tries (base + 1) rest (kept ++ [ value ]) answer
+      | Err error ↦ answer ≡ Err (base, error)
+      ]
+
+-- Every part that succeeded, or the first failure among them.
+abbrev pub gathered : {U E : Type 0} → List U → List (Result U E) → Result (List U) E
+gathered done [] = Ok done
+gathered done (Ok part ∷ rest) = gathered (done ++ [ part ]) rest
+gathered done (Err error ∷ _) = Err error
+
+-- Every answer of a fold's step is the function's.
+abbrev pub Steps : {A T : Type 0} → (A × RefValue T → A → Type 0) → (A → T → A) → Type 0
+Steps {A} {T} post function =
+    (arguments : A × RefValue T) (output : A) → post arguments output
+      → output ≡ function arguments.0 arguments.1.now
+
+-- Consecutive pieces of the input, each with the index it starts at.
+abbrev pub Cuts : {T : Type 0} → List T → List (ℕ × RefValue (List T)) → Type 0
+Cuts inputs blocks = (flat_map (λ block. block.1.now) blocks ≡ inputs) × Starts 0 blocks
+
+-- Fold `count` indices from `index` up.
+abbrev pub index_folded : {A : Type 0} → (A → ℕ → A) → A → ℕ → ℕ → A
+index_folded _ total _ zero = total
+index_folded function total index (suc count) =
+    index_folded function (function total index) (index + 1) count
+
+abbrev pub IndexSteps : {A : Type 0} → (A × ℕ → A → Type 0) → (A → ℕ → A) → Type 0
+IndexSteps {A} post function =
+    (arguments : A × ℕ) (output : A) → post arguments output
+      → output ≡ function arguments.0 arguments.1
+
+-- The totals after each item, combining onto `total`.
+abbrev pub running : {T : Type 0} → (T → T → T) → T → List T → List T
+running _ _ [] = []
+running function total (item ∷ rest) =
+    function total item ∷ running function (function total item) rest
+
+-- The totals before each item, combining onto `total`.
+abbrev pub preceding : {T : Type 0} → (T → T → T) → T → List T → List T
+preceding _ _ [] = []
+preceding function total (item ∷ rest) = total ∷ preceding function (function total item) rest
+
+abbrev pub scanned : {T : Type 0} → (T → T → T) → List T → List T
+scanned _ [] = []
+scanned function (first ∷ rest) = first ∷ running function first rest
+
+abbrev pub advance : {T : Type 0} → (T → T → T) → T → Option T → T
+advance _ total None = total
+advance function total (Some more) = function total more
+
+-- Where each block starts, given the total of every block.
+abbrev pub carried : {T : Type 0} → (T → T → T) → T → List (Option T) → List T
+carried _ _ [] = []
+carried function total (block ∷ rest) = total ∷ carried function (advance function total block) rest
+
+-- What a callback that may skip items returns for the whole input, in order.
+abbrev pub survivors : {T U : Type 0} → (T → Option U) → List T → List U
+survivors _ [] = []
+survivors kept (item ∷ rest) =
+    elim (kept item) [ None ↦ survivors kept rest | Some value ↦ value ∷ survivors kept rest ]
+
+abbrev pub is_kept : {U : Type 0} → Option U → Bool
+is_kept None = false
+is_kept (Some _) = true

@@ -1,0 +1,6 @@
+from std.List use List, [], ◌++◌, ◌∷◌
+
+-- The parts joined from the last one to the first.
+abbrev pub backward : {S T : Type 0} → (S → List T) → List S → List T
+backward _ [] = []
+backward items (slot ∷ rest) = backward items rest ++ items slot

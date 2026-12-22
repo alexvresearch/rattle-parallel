@@ -1,0 +1,176 @@
+from RattleGenerated.Prelude use None, Option, Some, ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Hits
+pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
+use Rattle.searching.crate.needs {𝓁} as goal
+use Rattle.searching.specs as specs
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use maps_each
+from Rattle.searching.crate.proofs.Hits use any-fails, complete, each_output, finds-first, finds-hit, finds-hit-last-all, finds-last-all, hits-any, not-opposite, reported-hit, settled
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, suc
+from native.List use get_elem?, length
+from std.Logic use Lift, inl, inr
+from std.Bool use not, true
+from std.Path use ◌∙◌, ap, ◌≡◌, refl, subst, sym
+
+pub try_block-probe-allowed : goal.try_block-probe-allowed-goal
+try_block-probe-allowed generics known = λ does. (_, _, does)
+
+pub try_block-returns-in-Some-clause-tried : goal.try_block-returns-in-Some-clause-tried-goal
+try_block-returns-in-Some-clause-tried generics known =
+    let post = generics.F-Fn.post known.args.probe.now in
+    let below = known.loop-at-test.is in
+    let bounds = known.requires.inside.1 in
+    let left : suc (known.args.total - (known.loop-at.at + 1)) ≡ known.args.total - known.loop-at.at =
+      omega only (below, bounds) in
+    let hit = Some known.in-Some.field-0 in
+    let gives = rw known.in-Some.is at known.probe.ensures.value in
+    known.loop-at.invariant.tried hit
+      (subst (λ it. specs.Finds post known.loop-at.at it hit) left (hit, gives, refl))
+
+pub settle-try_block-allowed : goal.settle-try_block-allowed-goal
+settle-try_block-allowed generics known = λ does. absurd (known.requires.never_panics _ _ _ does.2)
+
+pub reports-returns : goal.reports-returns-goal
+reports-returns generics known =
+    let P = specs.Report (generics.F-Fn.post known.args.probe.now) known.args.total in
+    each_output P known.deref.result.now known.map.result
+      (maps_each (λ _ part. P part) (λ _ part gives. gives.lower) known.deref.result.now
+        known.map.result known.map.ensures.value)
+
+pub hits-returns-then-parts-le1 : goal.hits-returns-then-parts-le1-goal
+hits-returns-then-parts-le1 generics known =
+    let post = generics.F-Fn.post known.args.probe in
+    let tried = known.try_block.ensures in
+    settled post known.args.total known.try_block.result.1 known.is_some.result
+      (complete post known.args.total known.try_block.result.0 known.try_block.result.1
+        tried.finished tried.tried)
+      known.is_some.ensures.value
+
+pub hits-returns-then-any_hit : goal.hits-returns-then-any_hit-goal
+hits-returns-then-any_hit generics known =
+    let post = generics.F-Fn.post known.args.probe in
+    let same : known.deref.result.now ≡ known.reports-reports.result = grind_qf in
+    let found = sym known.any_hit.ensures.value ∙ known.if-any_hit.is in
+    reported-hit post known.args.total known.reports-reports.result
+      known.reports-reports.ensures.value
+      (subst (λ it. specs.any_passes specs.has_hit it ≡ true) same found)
+
+pub hits-returns : goal.hits-returns-goal
+hits-returns generics known =
+    settled (generics.F-Fn.post known.args.probe) known.args.total known.settle.result
+      known.is_some-2.result known.settle.ensures.value known.is_some-2.ensures.value
+
+pub position_first-closure-1-Fn-call-matches-allowed : goal.position_first-closure-1-Fn-call-matches-allowed-goal
+position_first-closure-1-Fn-call-matches-allowed generics known = λ does. (_, _, does)
+
+pub any-closure-1-Fn-call-matches-allowed : goal.any-closure-1-Fn-call-matches-allowed-goal
+any-closure-1-Fn-call-matches-allowed generics known = λ does. (_, _, does)
+
+pub position_last-closure-1-Fn-call-matches-allowed : goal.position_last-closure-1-Fn-call-matches-allowed-goal
+position_last-closure-1-Fn-call-matches-allowed generics known = λ does. (_, _, does)
+
+pub all-closure-1-Fn-call-matches-allowed : goal.all-closure-1-Fn-call-matches-allowed-goal
+all-closure-1-Fn-call-matches-allowed generics known = λ does. (_, _, does)
+
+pub position_first-returns : goal.position_first-returns-goal
+position_first-returns generics known = λ function computes.
+    let whole = known.args.inputs.now in
+    let Gives : ℕ → Option ℕ → Type 0 =
+      λ at output. (function : _) → specs.Computes (generics.F-Fn.post known.args.matches) function
+        → (item : _) → get_elem? whole (at) ≡ Some item
+        → output ≡ specs.picked (function item) (at) in
+    let found = subst (λ it. specs.Finds (λ at output. Lift (Gives at output)) 0 it known.first.result)
+      known.len.ensures.value known.first.ensures.value in
+    finds-first function (λ at output. Lift (Gives at output)) whole
+      (λ at output does. does.lower function computes) 0 whole known.first.result
+      (λ ahead. ap (get_elem? whole) omega) found
+
+pub position_last-returns : goal.position_last-returns-goal
+position_last-returns generics known = λ function computes.
+    let whole = known.args.inputs.now in
+    let Gives : ℕ → Option ℕ → Type 0 =
+      λ at output. (function : _) → specs.Computes (generics.F-Fn.post known.args.matches) function
+        → (item : _) → get_elem? whole (length whole - 1 - at) ≡ Some item
+        → output ≡ specs.picked (function item) (length whole - 1 - at) in
+    let found = subst (λ it. specs.Finds (λ at output. Lift (Gives at output)) 0 it known.first.result)
+      known.len.ensures.value known.first.ensures.value in
+    finds-last-all function (λ at output. Lift (Gives at output)) whole
+      (λ at output does. does.lower function computes) known.first.result found
+
+pub any-returns : goal.any-returns-goal
+any-returns generics known = λ function computes.
+    let whole = known.args.inputs.now in
+    let Gives : ℕ → Option ℕ → Type 0 =
+      λ at output. (function : _) → specs.Computes (generics.F-Fn.post known.args.matches) function
+        → (item : _) → get_elem? whole (at) ≡ Some item
+        → output ≡ specs.picked (function item) (at) in
+    let found = subst (λ it. specs.Hits (λ at output. Lift (Gives at output)) it known.hits.result)
+      known.len.ensures.value known.hits.ensures.value in
+    hits-any function (λ at output. Lift (Gives at output)) whole
+      (λ at output does. does.lower function computes) known.hits.result found
+
+pub all-returns : goal.all-returns-goal
+all-returns generics known = λ function computes.
+    let same = known.any.ensures.value (specs.fails function)
+      (λ item output does. does.lower function computes) in
+    ap not (same ∙ any-fails function known.args.inputs.now)
+      ∙ not-opposite (specs.all_pass function known.args.inputs.now)
+
+pub find_kept-closure-1-Fn-call-step-allowed : goal.find_kept-closure-1-Fn-call-step-allowed-goal
+find_kept-closure-1-Fn-call-step-allowed generics known = λ does. inl (_, _, does)
+
+pub find_kept-closure-1-Fn-call-matches-allowed : goal.find_kept-closure-1-Fn-call-matches-allowed-goal
+find_kept-closure-1-Fn-call-matches-allowed generics known = λ does. inr (inl (_, _, does))
+
+pub find_kept_last-closure-1-Fn-call-step-allowed : goal.find_kept_last-closure-1-Fn-call-step-allowed-goal
+find_kept_last-closure-1-Fn-call-step-allowed generics known = λ does. inl (_, _, does)
+
+pub find_kept_last-closure-1-Fn-call-matches-allowed : goal.find_kept_last-closure-1-Fn-call-matches-allowed-goal
+find_kept_last-closure-1-Fn-call-matches-allowed generics known = λ does. inr (inl (_, _, does))
+
+pub any_kept-closure-1-Fn-call-step-allowed : goal.any_kept-closure-1-Fn-call-step-allowed-goal
+any_kept-closure-1-Fn-call-step-allowed generics known = λ does. inl (_, _, does)
+
+pub any_kept-closure-1-Fn-call-matches-allowed : goal.any_kept-closure-1-Fn-call-matches-allowed-goal
+any_kept-closure-1-Fn-call-matches-allowed generics known = λ does. inr (_, _, does)
+
+pub all_kept-closure-1-Fn-call-step-allowed : goal.all_kept-closure-1-Fn-call-step-allowed-goal
+all_kept-closure-1-Fn-call-step-allowed generics known = λ does. inl (_, _, does)
+
+pub all_kept-closure-1-Fn-call-matches-allowed : goal.all_kept-closure-1-Fn-call-matches-allowed-goal
+all_kept-closure-1-Fn-call-matches-allowed generics known = λ does. inr (_, _, does)
+
+pub find_kept-returns : goal.find_kept-returns-goal
+find_kept-returns generics known = λ kept test steps tests.
+    let whole = known.args.inputs.now in
+    let Gives : ℕ → Option generics.U.Value → Type 0 =
+      λ at output. (kept : _) (test : _) → specs.Computes (generics.F-Fn.post known.args.step) kept
+        → specs.Computes (generics.G-Fn.post known.args.matches) test
+        → (item : _) → get_elem? whole (at) ≡ Some item
+        → output ≡ specs.passing kept test item in
+    let found = subst (λ it. specs.Finds (λ at output. Lift (Gives at output)) 0 it known.first.result)
+      known.len.ensures.value known.first.ensures.value in
+    finds-hit (specs.passing kept test) (λ at output. Lift (Gives at output)) whole
+      (λ at output does. does.lower kept test steps tests) 0 whole known.first.result
+      (λ ahead. ap (get_elem? whole) omega) found
+
+pub find_kept_last-returns : goal.find_kept_last-returns-goal
+find_kept_last-returns generics known = λ kept test steps tests.
+    let whole = known.args.inputs.now in
+    let Gives : ℕ → Option generics.U.Value → Type 0 =
+      λ at output. (kept : _) (test : _) → specs.Computes (generics.F-Fn.post known.args.step) kept
+        → specs.Computes (generics.G-Fn.post known.args.matches) test
+        → (item : _) → get_elem? whole (length whole - 1 - at) ≡ Some item
+        → output ≡ specs.passing kept test item in
+    let found = subst (λ it. specs.Finds (λ at output. Lift (Gives at output)) 0 it known.first.result)
+      known.len.ensures.value known.first.ensures.value in
+    finds-hit-last-all (specs.passing kept test) (λ at output. Lift (Gives at output)) whole
+      (λ at output does. does.lower kept test steps tests) known.first.result found
+
+pub any_kept-returns : goal.any_kept-returns-goal
+any_kept-returns generics known = λ kept test steps tests.
+    known.any.ensures.value (specs.some_passes kept test) (λ item output does. does.lower kept test steps tests)
+
+pub all_kept-returns : goal.all_kept-returns-goal
+all_kept-returns generics known = λ kept test steps tests.
+    known.all.ensures.value (specs.none_fails kept test) (λ item output does. does.lower kept test steps tests)

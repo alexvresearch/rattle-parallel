@@ -1,0 +1,61 @@
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Sequences.Slice use HasAt
+from Rattle.core.specs.Sequences.Sort use IsStable, Permutes, Sorts
+from Rattle.core.specs.Traits.Cmp use IsAtMost, IsSorted, IsTotalOrder, Less, Ordering
+from RattleOwnership.References use MutValue, RefValue
+from native.List use drop, length, take
+from std.Bool use Bool, false, true
+from std.List use List, Perm
+from std.Logic use ◌↔◌
+from std.Path use ◌≡◌
+
+-- The callback answers Less just where this total order does.
+abbrev pub Orders : {T : Type 0} → (T → T → Ordering → Type 0) → (T → T → Ordering) → Type 0
+Orders {T} post cmp =
+    IsTotalOrder cmp
+    × ((left right : T) (answer : Ordering) → post left right answer
+        → (answer ≡ Less) ↔ (cmp left right ≡ Less))
+
+-- What the callback may answer for two values.
+abbrev pub Gives : {T : Type 0} → (RefValue T × RefValue T → Ordering → Type 0) → T → T → Ordering → Type 0
+Gives post left right answer = post (record { now = left }, record { now = right }) answer
+
+-- What an answer for whether one item is less tells.
+abbrev pub Tells : Ordering → Bool → Type 0
+Tells answer true = answer ≡ Less
+Tells answer false = answer ≡ Less → ⊥
+
+-- One run is sorted stably.
+abbrev pub SortsRun : {T : Type 0} → (T → T → Ordering → Type 0) → List T → List T → Type 0
+SortsRun {T} post before after =
+    Perm before after
+    × ((cmp : T → T → Ordering) → Orders post cmp → Sorts cmp (record { old = before; new = after }))
+
+abbrev pub run : {T : Type 0} → ℕ → ℕ → List T → List T
+run width index items = take width (drop (index * width) items)
+
+-- Each run of `width` items is sorted. The whole keeps its items, and equal
+-- ones keep their order.
+abbrev pub SortsRuns : {T : Type 0} → (T → T → Ordering → Type 0) → ℕ → List T → List T → Type 0
+SortsRuns {T} post width before after =
+    (length after ≡ length before) × Perm before after
+    × ((cmp : T → T → Ordering) → Orders post cmp
+        → IsStable cmp (record { old = before; new = after })
+          × ((index : ℕ) → index * width < length before
+              → Sorts cmp (record { old = run width index before; new = run width index after })))
+
+-- The left run is cut at `low`, and the right run so that `length left` items
+-- are before the two cuts. No item after a cut goes before one ahead of the
+-- other cut, and equal items on the left go first.
+abbrev pub Crosses : {T : Type 0} → (T → T → Ordering) → List T → List T → ℕ → Type 0
+Crosses {T} cmp left right low =
+    ((i j : ℕ) (x y : T) → HasAt left i x → HasAt right j y → i < low → length left ≤ low + j → IsAtMost cmp x y)
+    × ((i j : ℕ) (x y : T) → HasAt left i x → HasAt right j y → low ≤ i → low + j < length left → cmp y x ≡ Less)
+
+-- Everything is in order, or else every item before `split` may go before
+-- every item after it.
+abbrev pub Exchanged : {T : Type 0} → (T → T → Ordering) → ℕ → MutValue (List T) → Bool → Type 0
+Exchanged {T} cmp split values false = Sorts cmp values
+Exchanged {T} cmp split values true =
+    IsStable cmp values
+    × ((i j : ℕ) (x y : T) → i < split → split ≤ j → HasAt values.new i x → HasAt values.new j y → IsAtMost cmp x y)

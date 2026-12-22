@@ -1,0 +1,298 @@
+-- What the hits of a search say about the items themselves.
+mod Hits where
+from Rattle.searching.specs use Each, Finds, Hits, Report, Tried, all_pass, any_passes, fails, first_hit, first_index, has_hit, last_hit, last_index, picked
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌, suc, zero
+from native.List use get_elem?, length, take
+from RattleGenerated.Prelude use None, Option, Some
+from RattleLemmas.Quantifiers use AllZip
+from std.Bool use Bool, false, not, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌, ◌∙◌, ap, refl, subst, sym
+
+pub each_output : {A B : Type 0} (P : B → Type 0) (inputs : List A) (outputs : List B)
+    → AllZip (λ _ output. P output) inputs outputs → Each P outputs
+each_output P [] [] _ = tt
+each_output P [] (_ ∷ _) none = absurd none
+each_output P (_ ∷ _) [] none = absurd none
+each_output P (_ ∷ inputs) (_ ∷ outputs) (here, later) = (here, each_output P inputs outputs later)
+
+mod _ {U : Type 0} (post : ℕ → Option U → Type 0) where
+  -- A hit has a position.
+  pub hit-at : (at count : ℕ) (value : U) → Finds post at count (Some value)
+      → (found : ℕ) × (it : U) × (found < at + count) × (0 < count) × post found (Some it)
+  hit-at at zero value never = cc
+  hit-at at (suc count) value (None, _, later) =
+      let more = hit-at (at + 1) count value later in
+      let below = more.2 in
+      (more.0, more.1, omega only below, omega, more.4)
+  hit-at at (suc count) value (Some it, gives, _) = (at, it, omega, omega, gives)
+
+  hit-from : (start total : ℕ) (value : U) → Finds post start (total - start) (Some value) → Hits post total true
+  hit-from start total value finds =
+      let hit = hit-at start (total - start) value finds in
+      let below = hit.2 in
+      let some = hit.3 in
+      (hit.0, hit.1, omega only (below, some), hit.4)
+
+  pub reported-hit : (total : ℕ) (reports : List (ℕ × ℕ × Option U))
+      → Each (Report post total) reports
+      → any_passes has_hit reports ≡ true
+      → Hits post total true
+  reported-hit total [] _ never = cc
+  reported-hit total ((start, stop, None) ∷ rest) (_, later) found = reported-hit total rest later found
+  reported-hit total ((start, stop, Some value) ∷ rest) ((_, tried), _) _ = hit-from start total value tried
+
+  pub settled : (total : ℕ) (answer : Option U) (yes : Bool)
+      → Finds post 0 total answer
+      → yes ≡ elim answer [ Some _ ↦ true | None ↦ false ]
+      → Hits post total yes
+  settled total None answer finds same = subst (Hits post total) (sym same) finds
+  settled total (Some value) answer finds same =
+      subst (Hits post total) (sym same)
+        (hit-from 0 total value (subst (λ it. Finds post 0 it (Some value)) omega finds))
+
+  -- Trying every position from the first one is the whole search.
+  pub complete : (total stop : ℕ) (answer : Option U)
+      → (answer ≡ None → stop ≡ total)
+      → Tried post total 0 stop answer
+      → Finds post 0 total answer
+  complete total stop None ends tried =
+      let end = ends refl in
+      let left : 0 ≡ total - stop = omega only end in
+      subst (λ it. Finds post 0 it None) omega (tried None (subst (λ it. Finds post stop it None) left refl))
+  complete total stop (Some value) _ tried = subst (λ it. Finds post 0 it (Some value)) omega tried
+
+picked-some : (passes : Bool) (at value : ℕ) → Some value ≡ picked passes at → passes ≡ true
+picked-some true at value _ = refl
+picked-some false at value never = cc
+
+abbrev pub opposite : Bool → Bool
+opposite it = elim it [ true ↦ false | false ↦ true ]
+
+pub not-opposite : (it : Bool) → not (opposite it) ≡ it
+not-opposite true = refl
+not-opposite false = refl
+
+abbrev Either : Bool → Bool → Bool
+Either first second = elim first [ true ↦ true | false ↦ second ]
+
+abbrev Both : Bool → Bool → Bool
+Both first second = elim first [ true ↦ second | false ↦ false ]
+
+abbrev Later : Option ℕ → Option ℕ → Option ℕ
+Later here later = elim later [ None ↦ here | Some found ↦ Some found ]
+
+mod _ {T : Type 0} (test : T → Bool) where
+  any-at : (items : List T) (at : ℕ) → at < length items
+      → ((item : T) → get_elem? items at ≡ Some item → test item ≡ true)
+      → any_passes test items ≡ true
+  any-at [] at never _ = absurd (omega only never)
+  any-at (item ∷ rest) zero _ passes =
+      ap (λ it. elim it as (λ _. Bool) [ true ↦ true | false ↦ any_passes test rest ]) (passes item refl)
+  any-at (item ∷ rest) (suc at) below passes = step (test item) (any-at rest at (omega only below) passes)
+    where
+      step : (first : Bool) → any_passes test rest ≡ true
+          → elim first [ true ↦ true | false ↦ any_passes test rest ] ≡ true
+      step true _ = refl
+      step false later = later
+
+  none-first : (at : ℕ) (items : List T) → None ≡ first_index test at items → any_passes test items ≡ false
+  none-first at [] _ = refl
+  none-first at (item ∷ rest) same = step (test item) same (none-first (at + 1) rest)
+    where
+      step : (first : Bool)
+          → None ≡ elim first [ true ↦ Some at | false ↦ first_index test (at + 1) rest ]
+          → (None ≡ first_index test (at + 1) rest → any_passes test rest ≡ false)
+          → elim first [ true ↦ true | false ↦ any_passes test rest ] ≡ false
+      step true never _ = cc
+      step false later next = next later
+
+  pub any-fails : (items : List T)
+      → any_passes (fails test) items ≡ opposite (all_pass test items)
+  any-fails [] = refl
+  any-fails (item ∷ rest) = step (test item) (any-fails rest)
+    where
+      step : (first : Bool)
+          → any_passes (fails test) rest ≡ opposite (all_pass test rest)
+          → Either (opposite first) (any_passes (fails test) rest)
+            ≡ opposite (Both first (all_pass test rest))
+      step true later = later
+      step false _ = refl
+
+  last-snoc : (at : ℕ) (items : List T) (item : T)
+      → last_index test at (items ++ [ item ])
+        ≡ elim (test item) [ true ↦ Some (at + length items) | false ↦ last_index test at items ]
+  last-snoc at [] item = step (test item)
+    where
+      step : (first : Bool)
+          → picked first at ≡ elim first [ true ↦ Some (at + 0) | false ↦ None ]
+      step true = ap (λ it. Some it) omega
+      step false = refl
+  last-snoc at (first ∷ rest) item = step (test item) (last-snoc (at + 1) rest item)
+    where
+      step : (passes : Bool)
+          → last_index test (at + 1) (rest ++ [ item ])
+            ≡ elim passes [ true ↦ Some (at + 1 + length rest) | false ↦ last_index test (at + 1) rest ]
+          → Later (picked (test first) at) (last_index test (at + 1) (rest ++ [ item ]))
+            ≡ elim passes [ true ↦ Some (at + suc (length rest)) | false ↦ Later (picked (test first) at) (last_index test (at + 1) rest) ]
+      step true later = ap (Later (picked (test first) at)) later ∙ ap (λ it. Some it) omega
+      step false later = ap (Later (picked (test first) at)) later
+
+take-next : {T : Type 0} (items : List T) (at : ℕ) (item : T) → get_elem? items at ≡ Some item
+    → take (suc at) items ≡ take at items ++ [ item ]
+take-next [] at item never = cc
+take-next (first ∷ rest) zero item is = cc
+take-next (first ∷ rest) (suc at) item is = ap (λ it. first ∷ it) (take-next rest at item is)
+
+take-all : {T : Type 0} (items : List T) → take (length items) items ≡ items
+take-all [] = refl
+take-all (item ∷ rest) = ap (λ it. item ∷ it) (take-all rest)
+
+taken : {T : Type 0} (items : List T) (at : ℕ) → at ≤ length items → length (take at items) ≡ at
+taken items zero _ = refl
+taken [] (suc at) never = absurd (omega only never)
+taken (_ ∷ rest) (suc at) below = ap suc (taken rest at (omega only below))
+
+elem-at : {T : Type 0} (items : List T) (at : ℕ) → at < length items
+    → (item : T) × (get_elem? items at ≡ Some item)
+elem-at [] at never = absurd (omega only never)
+elem-at (item ∷ rest) zero _ = (item, refl)
+elem-at (_ ∷ rest) (suc at) below = elem-at rest at (omega only below)
+
+mod _ {T : Type 0} (test : T → Bool) (post : ℕ → Option ℕ → Type 0) (whole : List T)
+    (gives : (at : ℕ) (output : Option ℕ) → post at output
+      → (item : T) → get_elem? whole at ≡ Some item → output ≡ picked (test item) at) where
+  abbrev Next : ℕ → List T → Option ℕ → Option ℕ → Type 0
+  Next at rest answer output =
+      elim output [ None ↦ Finds post (at + 1) (length rest) answer | Some value ↦ answer ≡ Some value ]
+
+  pub finds-first : (at : ℕ) (rest : List T) (answer : Option ℕ)
+      → ((ahead : ℕ) → get_elem? whole (at + ahead) ≡ get_elem? rest ahead)
+      → Finds post at (length rest) answer
+      → answer ≡ first_index test at rest
+  finds-first at [] answer same none = none
+  finds-first at (item ∷ rest) answer same (output, does, later) =
+      let here : get_elem? whole at ≡ Some item =
+        subst (λ it. get_elem? whole it ≡ Some item) omega (same 0) in
+      step (test item) (subst (Next at rest answer) (gives at output does item here) later)
+        (finds-first (at + 1) rest answer
+          (λ ahead. subst (λ it. get_elem? whole it ≡ get_elem? rest ahead) omega (same (suc ahead))))
+    where
+      step : (passes : Bool) → Next at rest answer (picked passes at)
+          → (Finds post (at + 1) (length rest) answer → answer ≡ first_index test (at + 1) rest)
+          → answer ≡ elim passes [ true ↦ Some at | false ↦ first_index test (at + 1) rest ]
+      step true later _ = later
+      step false later next = next later
+
+  pub hits-any : (yes : Bool) → Hits post (length whole) yes → yes ≡ any_passes test whole
+  hits-any true (at, value, below, does) =
+      sym (any-at test whole at below (λ item is. picked-some (test item) at value (gives at (Some value) does item is)))
+  hits-any false none = sym (none-first test 0 whole (finds-first 0 whole None
+      (λ ahead. ap (get_elem? whole) omega) none))
+
+mod _ {T : Type 0} (test : T → Bool) (post : ℕ → Option ℕ → Type 0) (whole : List T)
+    (gives : (rank : ℕ) (output : Option ℕ) → post rank output
+      → (item : T) → get_elem? whole (length whole - 1 - rank) ≡ Some item
+      → output ≡ picked (test item) (length whole - 1 - rank)) where
+  abbrev Before : ℕ → ℕ → Option ℕ → Option ℕ → Type 0
+  Before rank count answer output =
+      elim output [ None ↦ Finds post (rank + 1) count answer | Some value ↦ answer ≡ Some value ]
+
+  -- Counting ranks up from the end walks the items backwards.
+  pub finds-last : (rank count : ℕ) (answer : Option ℕ)
+      → rank + count ≡ length whole
+      → Finds post rank count answer
+      → answer ≡ last_index test 0 (take count whole)
+  finds-last rank zero answer _ none = none
+  finds-last rank (suc count) answer sum (output, does, later) =
+      let place : length whole - 1 - rank ≡ count = omega only sum in
+      let found = elem-at whole count (omega only sum) in
+      let item = found.0 in
+      let answers : output ≡ picked (test item) count =
+        subst (λ it. output ≡ picked (test item) it) place
+          (gives rank output does item (subst (λ it. get_elem? whole it ≡ Some item) (sym place) found.1)) in
+      step item (test item) (subst (Before rank count answer) answers later)
+          (finds-last (rank + 1) count answer (omega only sum))
+        ∙ sym (last-snoc test 0 (take count whole) item)
+        ∙ ap (last_index test 0) (sym (take-next whole count item found.1))
+    where
+      step : (item : T) (passes : Bool) → Before rank count answer (picked passes count)
+          → (Finds post (rank + 1) count answer → answer ≡ last_index test 0 (take count whole))
+          → answer ≡ elim passes [ true ↦ Some (0 + length (take count whole)) | false ↦ last_index test 0 (take count whole) ]
+      step _ true later _ =
+          later ∙ ap (λ it. Some it) (sym (omega only (taken whole count (omega only sum))))
+      step _ false later next = next later
+
+  pub finds-last-all : (answer : Option ℕ) → Finds post 0 (length whole) answer → answer ≡ last_index test 0 whole
+  finds-last-all answer finds =
+      finds-last 0 (length whole) answer omega finds ∙ ap (last_index test 0) (take-all whole)
+
+abbrev After : {U : Type 0} → Option U → Option U → Option U
+After here later = elim later [ None ↦ here | Some found ↦ Some found ]
+
+last-hit-snoc : {T U : Type 0} (hit : T → Option U) (items : List T) (item : T)
+    → last_hit hit (items ++ [ item ]) ≡ elim (hit item) [ None ↦ last_hit hit items | Some value ↦ Some value ]
+last-hit-snoc {T} {U} hit [] item = step (hit item)
+  where
+    step : (first : Option U) → first ≡ elim first [ None ↦ None | Some value ↦ Some value ]
+    step None = refl
+    step (Some _) = refl
+last-hit-snoc {T} {U} hit (first ∷ rest) item = step (hit item) (last-hit-snoc hit rest item)
+  where
+    step : (last : Option U)
+        → last_hit hit (rest ++ [ item ]) ≡ elim last [ None ↦ last_hit hit rest | Some value ↦ Some value ]
+        → After (hit first) (last_hit hit (rest ++ [ item ]))
+          ≡ elim last [ None ↦ After (hit first) (last_hit hit rest) | Some value ↦ Some value ]
+    step None later = ap (After (hit first)) later
+    step (Some _) later = ap (After (hit first)) later
+
+mod _ {T U : Type 0} (hit : T → Option U) (post : ℕ → Option U → Type 0) (whole : List T) where
+  abbrev Onward : ℕ → ℕ → Option U → Option U → Type 0
+  Onward at count answer output =
+      elim output [ None ↦ Finds post (at + 1) count answer | Some value ↦ answer ≡ Some value ]
+
+  pub finds-hit : ((at : ℕ) (output : Option U) → post at output
+        → (item : T) → get_elem? whole at ≡ Some item → output ≡ hit item)
+      → (at : ℕ) (rest : List T) (answer : Option U)
+      → ((ahead : ℕ) → get_elem? whole (at + ahead) ≡ get_elem? rest ahead)
+      → Finds post at (length rest) answer
+      → answer ≡ first_hit hit rest
+  finds-hit gives at [] answer same none = none
+  finds-hit gives at (item ∷ rest) answer same (output, does, later) =
+      let here : get_elem? whole at ≡ Some item =
+        subst (λ it. get_elem? whole it ≡ Some item) omega (same 0) in
+      step (hit item) (subst (Onward at (length rest) answer) (gives at output does item here) later)
+        (finds-hit gives (at + 1) rest answer
+          (λ ahead. subst (λ it. get_elem? whole it ≡ get_elem? rest ahead) omega (same (suc ahead))))
+    where
+      step : (first : Option U) → Onward at (length rest) answer first
+          → (Finds post (at + 1) (length rest) answer → answer ≡ first_hit hit rest)
+          → answer ≡ elim first [ None ↦ first_hit hit rest | Some value ↦ Some value ]
+      step None later next = next later
+      step (Some _) later _ = later
+
+  mod _ (gives : (rank : ℕ) (output : Option U) → post rank output
+      → (item : T) → get_elem? whole (length whole - 1 - rank) ≡ Some item → output ≡ hit item) where
+    finds-hit-last : (rank count : ℕ) (answer : Option U) → rank + count ≡ length whole
+        → Finds post rank count answer → answer ≡ last_hit hit (take count whole)
+    finds-hit-last rank zero answer _ none = none
+    finds-hit-last rank (suc count) answer sum (output, does, later) =
+        let place : length whole - 1 - rank ≡ count = omega only sum in
+        let found = elem-at whole count (omega only sum) in
+        let item = found.0 in
+        let answers : output ≡ hit item =
+          gives rank output does item (subst (λ it. get_elem? whole it ≡ Some item) (sym place) found.1) in
+        step (hit item) (subst (Onward rank count answer) answers later)
+            (finds-hit-last (rank + 1) count answer (omega only sum))
+          ∙ sym (last-hit-snoc hit (take count whole) item)
+          ∙ ap (last_hit hit) (sym (take-next whole count item found.1))
+      where
+        step : (last : Option U) → Onward rank count answer last
+            → (Finds post (rank + 1) count answer → answer ≡ last_hit hit (take count whole))
+            → answer ≡ elim last [ None ↦ last_hit hit (take count whole) | Some value ↦ Some value ]
+        step None later next = next later
+        step (Some _) later _ = later
+
+    pub finds-hit-last-all : (answer : Option U) → Finds post 0 (length whole) answer → answer ≡ last_hit hit whole
+    finds-hit-last-all answer finds =
+        finds-hit-last 0 (length whole) answer omega finds ∙ ap (last_hit hit) (take-all whole)

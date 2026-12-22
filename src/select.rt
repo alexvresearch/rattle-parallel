@@ -1,89 +1,94 @@
+ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from Rattle.core.specs.Traits.Clone use IsEquality };
+ghost { from Rattle.pool.specs.Map use Accepts, Maps };
+ghost { from RattleLemmas.Quantifiers use All, AllZip };
+ghost { from native.List use drop, get_elem?, length };
+ghost { from std.List use List, [], ◌++◌, ◌∷◌ };
+ghost { from std.Path use ◌≡◌ };
+
 use crate::Pool;
 
 impl Pool {
     /// Keep every Some output in input order. The callback runs once per item.
+    #[partial]
     pub fn filter_map<'a, T, U, F>(&self, input: &'a [T], f: F) -> Vec<U>
     where
         T: Sync,
-        U: Send,
-        F: Fn(&'a T) -> Option<U> + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+        requires accepts { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) f) input.now }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures kept { mapping_specs.Kept (F-Fn.post f) input.now [] result }
     {
-        if self.serial(input.len()) {
-            return input.iter().filter_map(f).collect();
-        }
-        gather::flatten(self.filtered_parts(input, f))
+        let size = self.block_size(input.len());
+        mapping::filter_map(&self.inner, size, input, f)
     }
 
     /// Replace the output in input order. Reuse its capacity when the results fit.
     /// Parallel workers each build a temporary vector of surviving items.
+    #[partial]
     pub fn filter_map_into<'a, T, U, F>(&self, input: &'a [T], output: &mut Vec<U>, f: F)
     where
         T: Sync,
-        U: Send,
-        F: Fn(&'a T) -> Option<U> + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+        requires accepts { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) f) input.now }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures kept { mapping_specs.Kept (F-Fn.post f) input.now [] output.new }
     {
-        if self.serial(input.len()) {
-            output.clear();
-            output.extend(input.iter().filter_map(f));
-            return;
-        }
-        gather::flatten_into(self.filtered_parts(input, f), output);
+        let size = self.block_size(input.len());
+        mapping::filter_map_into(&self.inner, size, input, output, f)
     }
 
-    fn filtered_parts<'a, T, U, F>(&self, input: &'a [T], f: F) -> Vec<Vec<U>>
-    where
-        T: Sync,
-        U: Send,
-        F: Fn(&'a T) -> Option<U> + Sync,
-    {
-        self.map_partitions(input, |_, items| {
-            let mut kept = Vec::with_capacity(items.len());
-            for item in items {
-                if let Some(value) = f(item) {
-                    kept.push(value);
-                }
-            }
-            kept
-        })
+    // Inputs per block when each partition is one block.
+    pub(crate) fn block_size(&self, len: usize) -> usize {
+        len.div_ceil(self.partitions(len).max(1))
     }
 
+    #[partial]
     pub fn filter<T, F>(&self, input: &[T], keep: F) -> Vec<T>
     where
-        T: Clone + Send + Sync,
-        F: Fn(&T) -> bool + Sync,
+        T: Drop + Clone + Send + Sync,
+        F: Drop + Fn<0>(&T) -> bool + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre keep arguments }
+        requires keep_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        ensures selected { (function : _) → IsEquality T-Clone.is_clone → mapping_specs.Computes (F-Fn.post keep) function → result ≡ mapping_specs.selected function input.now }
     {
-        self.filter_map(input, |x| if keep(x) { Some(x.clone()) } else { None })
+        mapping::filter(&self.inner, self.block_size(input.len()), input, keep)
     }
 
     /// Replace the output with clones of retained items, preserving input order.
+    #[partial]
     pub fn filter_into<T, F>(&self, input: &[T], output: &mut Vec<T>, keep: F)
     where
-        T: Clone + Send + Sync,
-        F: Fn(&T) -> bool + Sync,
+        T: Drop + Clone + Send + Sync,
+        F: Drop + Fn<0>(&T) -> bool + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre keep arguments }
+        requires keep_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        ensures selected { (function : _) → IsEquality T-Clone.is_clone → mapping_specs.Computes (F-Fn.post keep) function → output.new ≡ mapping_specs.selected function input.now }
     {
-        self.filter_map_into(input, output, |x| if keep(x) { Some(x.clone()) } else { None });
+        let size = self.block_size(input.len());
+        mapping::filter_into(&self.inner, size, input, output, keep);
     }
 
     /// Split the input into passing and failing values. Both outputs are stable.
+    #[partial]
     pub fn partition<T, F>(&self, input: &[T], keep: F) -> (Vec<T>, Vec<T>)
     where
-        T: Clone + Send + Sync,
-        F: Fn(&T) -> bool + Sync,
+        T: Drop + Clone + Send + Sync,
+        F: Drop + Fn<0>(&T) -> bool + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre keep arguments }
+        requires keep_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        ensures selected { (function : _) → IsEquality T-Clone.is_clone → mapping_specs.Computes (F-Fn.post keep) function → result.0 ≡ mapping_specs.selected function input.now }
+        ensures rejected { (function : _) → IsEquality T-Clone.is_clone → mapping_specs.Computes (F-Fn.post keep) function → result.1 ≡ mapping_specs.rejected function input.now }
     {
-        let parts = self.map_partitions(input, |_, items| {
-            let mut yes = Vec::new();
-            let mut no = Vec::new();
-            for x in items {
-                if keep(x) { yes.push(x.clone()); } else { no.push(x.clone()); }
-            }
-            (yes, no)
-        });
-        let mut accepted = Vec::new();
-        let mut rejected = Vec::new();
-        for (yes, no) in parts {
-            accepted.extend(yes);
-            rejected.extend(no);
-        }
-        (accepted, rejected)
+        mapping::partition(&self.inner, self.block_size(input.len()), input, keep)
     }
 }
