@@ -116,11 +116,16 @@ operand order, including for associative operations such as concatenation.
 | `position_first(xs, matches)`, `position_last(xs, matches)` | Earliest or latest matching index, or `None`. |
 | `any(xs, matches)`, `all(xs, matches)` | Existence or universal test. Empty inputs return false and true respectively. |
 
-Searches share a cutoff between workers. First and last search from
-opposite ends. After a match, workers can skip blocks that could only
-produce a worse index. For `any` and `all`, one decisive result can stop
-all searches. Callbacks in progress can still run, including pipeline
-stages. Avoid depending on a particular count of evaluations.
+With one worker or fewer than two grains of input, searches scan the
+slice directly. First searches start on the left. Last searches start on
+the right and preserve original indices. A serial search stops at its
+first decisive result, including in a filtered pipeline.
+
+When work splits across partitions, workers share a cutoff. After a match,
+they can skip blocks that could only produce a worse index. For `any` and
+`all`, one decisive result can stop all searches. Callbacks in progress can
+still run, including pipeline stages. Avoid relying on a particular number
+of parallel evaluations.
 
 Scans take an identity value, return a vector of the input length, and
 combine local prefixes with offsets from preceding blocks.

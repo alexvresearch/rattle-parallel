@@ -36,7 +36,7 @@ component proofs.
 
 - [Layout](layout/src/lib.rt) is total. Its contracts specify the endpoints
   and sizes of balanced partitions, including the remainder, empty input
-  and invalid indices. For [ordered search](src/indexed.rt), `search_stop`
+  and invalid indices. In [partitioned search](src/indexed.rt), `search_stop`
   proves the exact next block endpoint, progress while work remains and
   a maximum width of 64. It stops at the end or the supplied cutoff.
   `reverse_index` proves the exact index from the right for a valid rank
@@ -52,7 +52,9 @@ component proofs.
 
 The public [library target](BUILD.bazel) is unproved. These component
 proofs rely on the toolchain and upstream dependencies. They assume the
-given cutoff and input vectors. [Search tests](tests/search.rt) check how
-workers share the cutoff. [Collection tests](tests/reuse.rt) check filtering,
-callback counts and retained capacity. Scheduling, sorting and end-to-end
-parallel execution also have runtime coverage only.
+given cutoff and input vectors. [Search tests](tests/search.rt) check
+serial traversal order and how workers share the cutoff. The serial
+path uses slice iterators and has runtime coverage only.
+[Collection tests](tests/reuse.rt) check filtering, callback counts
+and retained capacity. Scheduling, sorting and end-to-end parallel
+execution also have runtime coverage only.
