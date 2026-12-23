@@ -1,12 +1,13 @@
 -- Joining the spans' outputs gives one output per index.
 mod Ranges where
-from Rattle.mapping.specs use MapsCount, Spans
+from Rattle.mapping.specs use Covers, MapsCount, Spans
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
 from native.List use length, length-append
 from RattleLemmas.Lists use flat_map
 from RattleLemmas.Proofs.Quantifiers use All-cons, All-nil
 from RattleLemmas.Quantifiers use All, AllZip
 from std.List use List, [], ◌∷◌, ◌++◌
+from std.Logic use inl, inr, ◌⊎◌
 from std.Path use ◌≡◌, refl, subst, sym
 
 pub spans-inside : (start stop : ℕ) (spans : List (ℕ × ℕ)) → Spans start stop spans
@@ -47,3 +48,28 @@ mod _ {U : Type 0} (post : ℕ → U → Type 0) where
         maps_count-append start part (flat_map (λ it. it) parts)
           (subst (λ it. MapsCount post it part) at here)
           (subst (λ it. MapsCount post it (flat_map (λ it. it) parts)) joins more.1))
+
+-- One index more.
+pub covers-next : (holds : ℕ → Type 0) (start index next : ℕ) → next ≡ index + 1
+    → Covers holds start index → holds index → Covers holds start next
+covers-next holds start index next is done here = λ at from below. step at (done at from) (grind only (is, below))
+  where
+    step : (at : ℕ) → (at < index → holds at) → (index ≡ at) ⊎ (at < index) → holds at
+    step at _ (inl same) = subst holds same here
+    step at before (inr past) = before past
+
+pub covers-spans : (holds : ℕ → Type 0) {P : Type 0} (start stop : ℕ) (spans : List (ℕ × ℕ)) (parts : List P)
+    → Spans start stop spans → AllZip (λ span _. Covers holds span.0 span.1) spans parts
+    → Covers holds start stop
+covers-spans _ start stop [] [] at _ = λ index from below. absurd (omega only (at, from, below))
+covers-spans _ _ _ [] (_ ∷ _) _ none = absurd none
+covers-spans _ _ _ (_ ∷ _) [] _ none = absurd none
+covers-spans holds start stop (span ∷ spans) (_ ∷ parts) (at, _, later) (here, rest) =
+    λ index from below. step index from (covers-spans holds span.1 stop spans parts later rest index) below split
+  where
+    split : {index : ℕ} → (index < span.1) ⊎ (span.1 ≤ index)
+    split = grind only
+    step : (index : ℕ) → start ≤ index → (span.1 ≤ index → index < stop → holds index) → index < stop
+        → (index < span.1) ⊎ (span.1 ≤ index) → holds index
+    step index from _ _ (inl early) = here index (omega only (at, from)) early
+    step index _ after below (inr late) = after late below

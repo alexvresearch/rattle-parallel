@@ -50,19 +50,10 @@ impl Pool {
         F: Drop + Fn<0>(usize) + Sync,
         requires accepts { (arguments : _) → F-Fn.pre f arguments }
         requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { mapping_specs.Covers (λ index. F-Fn.post f index tt) range.start range.end }
     {
         let stop = range.end.max(range.start);
         let parts = self.partitions(stop - range.start);
-        mapping::fold_range(
-            &self.inner,
-            parts,
-            range.start,
-            stop,
-            || panics_only_if { ⊥ } { () },
-            |total, index|
-                requires { (arguments : _) → F-Fn.pre f.now arguments }
-                panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
-            { f(index) },
-        );
+        mapping::visit_range(&self.inner, parts, range.start, stop, f);
     }
 }

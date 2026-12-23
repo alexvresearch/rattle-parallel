@@ -54,5 +54,18 @@ fn main() {
             assert_eq!(records, expected);
         }
     }
+    // Past the serial cutoff, with long runs of equal keys that cross blocks.
+    for threads in [2usize, 5, 8] {
+        let workers = Pool::new(threads);
+        for (n, keys) in [(65_535usize, 3usize), (65_536, 2), (65_537, 7), (200_003, 5), (300_000, 1)] {
+            let mut records: Vec<(usize, usize)> = (0..n).map(|i| (i / 100 * 31 % keys, i)).collect();
+            workers.sort_by_key(&mut records, |item| item.0);
+            assert_eq!(records.len(), n);
+            for pair in records.windows(2) {
+                // Equal keys keep their first order, so each pair ascends.
+                assert!(pair[0] < pair[1]);
+            }
+        }
+    }
     println!("stable sort ok");
 }

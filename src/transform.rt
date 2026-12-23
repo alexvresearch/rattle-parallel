@@ -1,3 +1,4 @@
+ghost { use Rattle.streams.specs as streams_specs };
 ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
 ghost { from RattleLemmas.Lists use flat_map };
 ghost { from RattleLemmas.Quantifiers use All, AllZip };
@@ -33,21 +34,8 @@ impl Pool {
         I::IntoIter: Drop,
         F: Drop + Fn<0>(&'a T) -> I + Sync,
         requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        ensures { streams_specs.Expands (streams_specs.Unrolls (F-Fn.post f) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) input.now result }
     {
-        gather::flatten(mapping::map_partitions_aside(
-            &self.inner,
-            self.partitions(input.len()),
-            input,
-            |_, items|
-                requires { (arguments : _) → F-Fn.pre f.now arguments }
-                panics_only_if { ⊤ }
-            {
-                let mut output = Vec::new();
-                for item in items {
-                    output.extend(f(item));
-                }
-                output
-            },
-        ))
+        streams::expand(&self.inner, self.partitions(input.len()), input, f)
     }
 }

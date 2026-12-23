@@ -1,0 +1,12 @@
+ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from Prim.Native.Nat use ◌+◌ };
+ghost { from RattleGenerated.Prelude use Some };
+ghost { from std.Path use ◌≡◌ };
+
+/// The exact total of a slice.
+#[partial]
+pub fn total(pool: &parallel::Pool, values: &[usize]) -> usize
+    ensures { result ≡ mapping_specs.sum values.now }
+{
+    pool.par_iter(values).map(|value| requires { ⊤ } ensures { result ≡ value.now } panics_only_if { ⊥ } { *value }).sum()
+}

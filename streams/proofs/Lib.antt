@@ -1,0 +1,157 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub mod Blocks
+pub mod Sums
+pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
+use Rattle.streams.crate.needs {𝓁} as goal
+use Rattle.mapping.specs as mapping_specs
+use Rattle.streams.specs as specs
+from Rattle.core.specs.Traits.Iterator use Lifted, Steps, YieldsFirst
+from Rattle.goal_lemmas.specs.Bridge {𝓁} use maps_each
+from Rattle.streams.crate.proofs.Blocks use alone, each-part, expands-append, grown, same-blocks, same-items, visits-blocks
+from Rattle.streams.crate.proofs.Sums use collected, drains-kept, drains-list, same-totals, total-blocks
+from Rattle.streams.types use Outputs
+from native.List use length
+from RattleLemmas.Lists use flat_map
+from std.List use [], append-nil, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub visit_each-step-allowed : goal.visit_each-step-allowed-goal
+visit_each-step-allowed generics known = λ does. inl (_, _, does)
+
+pub visit_each-act-allowed : goal.visit_each-act-allowed-goal
+visit_each-act-allowed generics known = λ does. inr (inl (_, _, does))
+
+pub visit-returns : goal.visit-returns-goal
+visit-returns generics known =
+    let (blocks, cuts, each) = known.map_partitions-done.ensures.cut in
+    let post = generics.F-Fn.post known.args.step in
+    let acts = λ (item : generics.U.Value). generics.G-Fn.post known.args.act item tt in
+    subst (λ it. specs.Visits post acts it) cuts.0
+      (visits-blocks post acts (λ block. block.1.now) blocks known.map_partitions-done.result
+        (maps_each (λ block part. specs.Visits post acts block.1.now) (λ block part gives. gives.lower)
+          blocks known.map_partitions-done.result each))
+
+pub expand_each-loop-input-preserved : goal.expand_each-loop-input-preserved-goal
+expand_each-loop-input-preserved generics known = λ tail later.
+    let steps : known.loop-input.input-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let gives = specs.Unrolls (generics.F-Fn.post known.args.f.now) generics.I-IntoIterator.into_iter_gives
+      generics.I-IntoIter-Iterator.next_gives in
+    let (made, into, (added, drains, grew)) = known.extend.ensures.value in
+    let plain : known.borrow-extend.new ≡ known.loop-input.items ++ added =
+      grew ∙ ap (λ it. known.loop-input.items ++ it) (same-items added) in
+    subst (λ it. specs.Expands gives known.args.inputs.now it)
+      (grown known.loop-input.items known.borrow-extend.new added tail plain)
+      (known.loop-input.invariant (added ++ tail)
+        (rw steps (added, tail, (known.f.result, known.f.ensures.value, made, into, drains), later, refl)))
+
+pub expand_each-invariant_of-result : goal.expand_each-invariant_of-result-goal
+expand_each-invariant_of-result generics known =
+    let ended : known.loop-input.input-iterator ≡ [] = (rw known.in-None.is at known.next.ensures.value.lower).0 in
+    let gives = specs.Unrolls (generics.F-Fn.post known.args.f.now) generics.I-IntoIterator.into_iter_gives
+      generics.I-IntoIter-Iterator.next_gives in
+    record {
+      gives = subst (λ it. specs.Expands gives known.args.inputs.now it) (append-nil known.loop-input.items)
+        (known.loop-input.invariant [] (rw ended (record { lower = refl })));
+    }
+
+pub join_parts-loop-part-2-preserved : goal.join_parts-loop-part-2-preserved-goal
+join_parts-loop-part-2-preserved generics known =
+    let part = known.in-Some-next-2.field-0 in
+    let steps : known.loop-part-2.part-iterator ≡ part ∷ known.borrow-next-2.new =
+      rw known.in-Some-next-2.is at known.next-2.ensures.value.lower in
+    let gives = λ (f : generics.F.Value). specs.Unrolls (generics.F-Fn.post f) generics.I-IntoIterator.into_iter_gives
+      generics.I-IntoIter-Iterator.next_gives in
+    let same = rw steps at known.loop-part-2.invariant.0 in
+    let here = subst (λ f. specs.Expands (gives f.now) part.inputs.now part.items) same.0 known.ranges-part.part-invariant.gives in
+    ( same.1
+    , λ tail later.
+        subst (λ it. specs.Expands (gives known.args.f.now) (flat_map (λ part. part.inputs.now) known.args.parts) it)
+          (grown known.loop-part-2.joined known.borrow-append-2.new part.items tail known.append.ensures.elements)
+          (known.loop-part-2.invariant.1 (part.items ++ tail)
+            (rw steps (expands-append (gives known.args.f.now) part.inputs.now
+              (flat_map (λ part. part.inputs.now) known.borrow-next-2.new) part.items tail here later))) )
+
+pub join_parts-returns-in-Some : goal.join_parts-returns-in-Some-goal
+join_parts-returns-in-Some generics known =
+    let part = known.in-Some.field-0 in
+    let one : length known.args.parts ≡ 1 = sym known.len.ensures.value ∙ known.if-len-eq1.is in
+    let only : known.args.parts ≡ part ∷ [] =
+      alone known.args.parts part one (sym known.pop.ensures.last ∙ known.in-Some.is) in
+    let gives = λ (f : generics.F.Value). specs.Unrolls (generics.F-Fn.post f) generics.I-IntoIterator.into_iter_gives
+      generics.I-IntoIter-Iterator.next_gives in
+    let same = rw only at known.requires in
+    let here = subst (λ f. specs.Expands (gives f.now) part.inputs.now part.items) same.0 known.ranges-part.part-invariant.gives in
+    rw only (subst (λ it. specs.Expands (gives known.args.f.now) it part.items) (sym (append-nil part.inputs.now)) here)
+
+pub join_parts-returns : goal.join_parts-returns-goal
+join_parts-returns generics known =
+    let ended : known.loop-part-2.part-iterator ≡ [] = (rw known.in-None-next-2.is at known.next-2.ensures.value.lower).0 in
+    let gives = specs.Unrolls (generics.F-Fn.post known.args.f.now) generics.I-IntoIterator.into_iter_gives
+      generics.I-IntoIter-Iterator.next_gives in
+    subst (λ it. specs.Expands gives (flat_map (λ part. part.inputs.now) known.args.parts) it)
+      (append-nil known.loop-part-2.joined)
+      (known.loop-part-2.invariant.1 [] (rw ended (record { lower = refl })))
+
+pub expand-join_parts-requires : goal.expand-join_parts-requires-goal
+expand-join_parts-requires generics known =
+    let (blocks, _, each) = known.map_partitions_aside-parts.ensures.cut in
+    each-part (λ part. part.f ≡ record { now = known.args.f }) blocks known.map_partitions_aside-parts.result
+      (maps_each (λ _ part. part.f ≡ record { now = known.args.f }) (λ block part gives. gives.lower.1)
+        blocks known.map_partitions_aside-parts.result each)
+
+pub expand-returns : goal.expand-returns-goal
+expand-returns generics known =
+    let (blocks, cuts, each) = known.map_partitions_aside-parts.ensures.cut in
+    let parts = known.map_partitions_aside-parts.result in
+    let gives = specs.Unrolls (generics.F-Fn.post known.args.f) generics.I-IntoIterator.into_iter_gives
+      generics.I-IntoIter-Iterator.next_gives in
+    subst (λ it. specs.Expands gives it known.join_parts.result)
+      (same-blocks (λ block. block.1.now) (λ part. part.inputs.now) blocks parts
+        (maps_each (λ block part. part.inputs.now ≡ block.1.now) (λ block part gives. ap (λ it. it.now) gives.lower.0)
+          blocks parts each) ∙ cuts.0)
+      known.join_parts.ensures.value
+
+pub sum_each-returns : goal.sum_each-returns-goal
+sum_each-returns generics known = λ kept function zero computes by.
+    let steps : Steps {𝓁} (Outputs generics.T.Value generics.U.Value generics.F.Value) generics.U.Value =
+      Lifted λ before it after. specs.Passes (generics.F-Fn.post before.step.now) before.rest it after.rest
+        × (after.step ≡ before.step) in
+    let (items, drains, same) = collected generics.U-Sum.start_gives generics.U-Sum.step_gives function zero by
+      steps (record { rest = known.iter.result; step = known.args.step }) known.sum.result known.sum.ensures.value in
+    same ∙ ap (λ it. mapping_specs.folded function zero it)
+      (drains-kept (generics.F-Fn.post known.args.step.now) kept computes steps (λ it. it.rest)
+          (λ it. it.step ≡ known.args.step)
+          (λ before output after holds stepped.
+            ( subst (λ it. specs.Passes (generics.F-Fn.post it.now) before.rest output after.rest) holds stepped.lower.0
+            , stepped.lower.1 ∙ holds ))
+          _ items refl drains
+        ∙ ap (λ it. mapping_specs.survivors kept it) known.iter.ensures.value)
+
+pub sum_parts-returns : goal.sum_parts-returns-goal
+sum_parts-returns generics known = λ function zero by.
+    let whole : known.into_iter.result ≡ known.args.parts = grind_qf in
+    let (items, drains, same) = collected generics.U-Sum.start_gives generics.U-Sum.step_gives function zero by
+      (Lifted {𝓁} YieldsFirst) known.into_iter.result known.sum.result known.sum.ensures.value in
+    same ∙ ap (λ it. mapping_specs.folded function zero it)
+      (drains-list known.into_iter.result items drains ∙ whole)
+
+pub sum-returns-clause-grouped : goal.sum-returns-clause-grouped-goal
+sum-returns-clause-grouped generics known = λ kept function zero computes by.
+    let (blocks, cuts, each) = known.map_partitions_aside-totals.ensures.cut in
+    let parts = known.map_partitions_aside-totals.result in
+    ( blocks
+    , cuts
+    , known.sum_parts.ensures.value function zero by
+        ∙ ap (λ it. mapping_specs.folded function zero it)
+          (same-totals kept function zero blocks parts
+            (maps_each (λ block part. part ≡ mapping_specs.folded function zero (mapping_specs.survivors kept block.1.now))
+              (λ block part gives. gives.lower kept function zero computes by) blocks parts each)) )
+
+pub sum-returns-clause-total : goal.sum-returns-clause-total-goal
+sum-returns-clause-total generics known = λ kept function zero computes by associative identity.
+    let (blocks, cuts, same) = sum-returns-clause-grouped generics known kept function zero computes by in
+    same ∙ total-blocks function zero associative identity kept zero blocks
+      ∙ ap (λ it. mapping_specs.folded function zero (mapping_specs.survivors kept it)) cuts.0

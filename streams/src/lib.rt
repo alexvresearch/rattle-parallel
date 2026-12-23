@@ -1,0 +1,244 @@
+//! Loops over a pipeline: for its effects, for nested items and for a total.
+
+ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from Rattle.core.specs.Traits.Iterator use Lifted };
+ghost { from RattleLemmas.Lists use flat_map };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Path use ◌≡◌ };
+
+/// Run `act` on what `step` keeps, on this thread.
+#[partial]
+#[inline(always)]
+fn visit_each<'a, T, U: Drop, F: Drop + Fn<0>(&'a T) -> Option<U>, G: Drop + Fn<0>(U)>(inputs: &'a [T], step: &F, act: &G)
+    requires steps { (arguments : _) → F-Fn.pre step.now arguments }
+    requires acts { (arguments : _) → G-Fn.pre act.now arguments }
+    ensures { specs.Visits (F-Fn.post step.now) (λ item. G-Fn.post act.now item tt) inputs.now }
+    panics_only_if {
+        ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × (arguments : _) × G-Fn.call-allows this-call it arguments panic)
+          ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+    }
+{
+    for input in inputs {
+        if let Some(item) = step(input) {
+            act(item);
+        }
+    }
+}
+
+/// Run `act` on what `step` keeps from each of `parts` blocks, on any thread.
+#[partial]
+#[never_panics]
+pub fn visit<'a, T: Sync, U: Drop, F: Drop + Fn<0>(&'a T) -> Option<U> + Sync, G: Drop + Fn<0>(U) + Sync>(
+    workers: &pool::Pool,
+    parts: usize,
+    inputs: &'a [T],
+    step: F,
+    act: G,
+)
+    requires steps { (arguments : _) → F-Fn.pre step arguments }
+    requires acts { (arguments : _) → G-Fn.pre act arguments }
+    requires step_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires act_never_panics { (call : _) (it : _) (arguments : _) → G-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures { specs.Visits (F-Fn.post step) (λ item. G-Fn.post act item tt) inputs.now }
+{
+    let done = mapping::map_partitions(
+        workers,
+        parts,
+        inputs,
+        |_, items|
+            requires steps { (arguments : _) → F-Fn.pre step.now arguments }
+            requires acts { (arguments : _) → G-Fn.pre act.now arguments }
+            ensures { specs.Visits (F-Fn.post step.now) (λ item. G-Fn.post act.now item tt) items.now }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × (arguments : _) × G-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        { visit_each(items, &step, &act) },
+    );
+    drop(done);
+}
+
+/// The items that `f` gives for one block of inputs. The block stays with
+/// them, so the parts can tell what the whole input gives.
+#[derive_where(Drop)]
+#[keyed_by(Fn, IntoIterator)]
+struct Part<'s, 'a, T, I: IntoIterator, F: Fn<0>(&'a T) -> I>
+where
+    I::Item: Drop,
+{
+    items: Vec<I::Item>,
+    inputs: &'a [T],
+    f: &'s F,
+    ghost gives: { specs.Expands (specs.Unrolls (F-Fn.post f.now) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) inputs.now items },
+}
+
+/// Collect the items that `f` gives for each input, on this thread.
+#[partial]
+fn expand_each<'s, 'a, T, I, F>(inputs: &'a [T], f: &'s F) -> Part<'s, 'a, T, I, F>
+where
+    I: Drop + IntoIterator,
+    I::Item: Drop,
+    I::IntoIter: Drop,
+    F: Drop + Fn<0>(&'a T) -> I,
+    requires { (arguments : _) → F-Fn.pre f.now arguments }
+    ensures { (result.inputs ≡ inputs) × (result.f ≡ f) }
+{
+    let mut items = Vec::new();
+    for input in inputs {
+        items.extend(f(input));
+    }
+    Part { items, inputs, f }
+}
+
+/// Move the items of every part into one vector, in order. A single part
+/// keeps its buffer. Otherwise reserve the combined length once.
+fn join_parts<'s, 'a, T, I, F>(mut parts: Vec<Part<'s, 'a, T, I, F>>, f: &'s F) -> Vec<I::Item>
+where
+    I: Drop + IntoIterator,
+    I::Item: Drop,
+    F: Drop + Fn<0>(&'a T) -> I,
+    requires { specs.Each (λ part. part.f ≡ f) parts }
+    ensures { specs.Expands (specs.Unrolls (F-Fn.post f.now) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) (flat_map (λ part. part.inputs.now) parts) result }
+{
+    if parts.len() == 1 {
+        if let Some(part) = parts.pop() {
+            return part.items;
+        }
+    }
+    let mut joined = Vec::new();
+    let mut capacity = 0usize;
+    for part in &parts {
+        capacity = capacity.saturating_add(part.items.len());
+    }
+    joined.reserve_exact(capacity);
+    for part in parts {
+        let mut items = part.items;
+        joined.append(&mut items);
+    }
+    joined
+}
+
+/// Collect the items that `f` gives for each input, on any thread, in input
+/// order.
+#[partial]
+pub fn expand<'a, T, I, F>(workers: &pool::Pool, parts: usize, inputs: &'a [T], f: F) -> Vec<I::Item>
+where
+    T: Sync,
+    I: Drop + IntoIterator,
+    I::Item: Drop + Send,
+    I::IntoIter: Drop,
+    F: Drop + Fn<0>(&'a T) -> I + Sync,
+    requires { (arguments : _) → F-Fn.pre f arguments }
+    ensures { specs.Expands (specs.Unrolls (F-Fn.post f) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) inputs.now result }
+{
+    let parts = mapping::map_partitions_aside(
+        workers,
+        parts,
+        inputs,
+        |_, items|
+            requires { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures { (result.inputs ≡ items) × (result.f ≡ f) }
+            panics_only_if { ⊤ }
+        { expand_each(items, &f) },
+    );
+    join_parts(parts, &f)
+}
+
+/// What a step keeps of some inputs, one at a time.
+#[derive_where(Drop)]
+#[keyed_by(Fn)]
+struct Outputs<'s, 'a, T, U, F: Fn<0>(&'a T) -> Option<U>> {
+    rest: std::slice::Iter<'a, T>,
+    step: &'s F,
+    ghost accepts: { (arguments : _) → F-Fn.pre step.now arguments },
+}
+
+impl<'s, 'a, T, U, F: Fn<0>(&'a T) -> Option<U>> Iterator for Outputs<'s, 'a, T, U, F> {
+    type Item = U;
+
+    ghost next_gives = {
+        Lifted λ before it after.
+            specs.Passes (F-Fn.post before.step.now) before.rest it after.rest × (after.step ≡ before.step)
+    };
+
+    #[partial]
+    fn next(&mut self) -> Option<U> {
+        loop {
+            let input = self.rest.next()?;
+            if let Some(output) = (self.step)(input) {
+                return Some(output);
+            }
+        }
+    }
+}
+
+/// Add what `step` keeps, on this thread.
+#[partial]
+fn sum_each<'a, T, U: Drop + std::iter::Sum<U>, F: Drop + Fn<0>(&'a T) -> Option<U>>(inputs: &'a [T], step: &F) -> U
+    requires { (arguments : _) → F-Fn.pre step.now arguments }
+    ensures {
+        (kept : _) (function : _) (zero : _)
+          → mapping_specs.Computes (F-Fn.post step.now) kept
+          → specs.SumsBy U-Sum.start_gives U-Sum.step_gives function zero
+          → result ≡ mapping_specs.folded function zero (mapping_specs.survivors kept inputs.now)
+    }
+{
+    Outputs { rest: inputs.iter(), step }.sum()
+}
+
+/// Add the parts in order.
+#[partial]
+fn sum_parts<U: Drop + std::iter::Sum<U>>(parts: Vec<U>) -> U
+    ensures {
+        (function : _) (zero : _) → specs.SumsBy U-Sum.start_gives U-Sum.step_gives function zero
+          → result ≡ mapping_specs.folded function zero parts
+    }
+{
+    parts.into_iter().sum()
+}
+
+/// Add what `step` keeps from each of `parts` blocks on any thread, then add
+/// those totals in order.
+#[partial]
+pub fn sum<'a, T: Sync, U: Drop + Send + std::iter::Sum<U>, F: Drop + Fn<0>(&'a T) -> Option<U> + Sync>(
+    workers: &pool::Pool,
+    parts: usize,
+    inputs: &'a [T],
+    step: F,
+) -> U
+    requires { (arguments : _) → F-Fn.pre step arguments }
+    ensures grouped {
+        (kept : _) (function : _) (zero : _)
+          → mapping_specs.Computes (F-Fn.post step) kept
+          → specs.SumsBy U-Sum.start_gives U-Sum.step_gives function zero
+          → (blocks : _) × mapping_specs.Cuts inputs.now blocks
+            × (result ≡ mapping_specs.folded function zero (specs.subtotals kept function zero blocks))
+    }
+    ensures total {
+        (kept : _) (function : _) (zero : _)
+          → mapping_specs.Computes (F-Fn.post step) kept
+          → specs.SumsBy U-Sum.start_gives U-Sum.step_gives function zero
+          → mapping_specs.Associative function → mapping_specs.Identity function zero
+          → result ≡ mapping_specs.folded function zero (mapping_specs.survivors kept inputs.now)
+    }
+{
+    let totals = mapping::map_partitions_aside(
+        workers,
+        parts,
+        inputs,
+        |_, items|
+            requires { (arguments : _) → F-Fn.pre step.now arguments }
+            ensures {
+                (kept : _) (function : _) (zero : _)
+                  → mapping_specs.Computes (F-Fn.post step.now) kept
+                  → specs.SumsBy U-Sum.start_gives U-Sum.step_gives function zero
+                  → result ≡ mapping_specs.folded function zero (mapping_specs.survivors kept items.now)
+            }
+            panics_only_if { ⊤ }
+        { sum_each(items, &step) },
+    );
+    sum_parts(totals)
+}

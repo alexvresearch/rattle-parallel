@@ -1,0 +1,57 @@
+from Prim.Native.Nat use ℕ
+from Rattle.core.specs.Traits.Iterator use Drains, Steps
+from Rattle.mapping.specs use folded, survivors
+from RattleGenerated.Prelude use None, Option, Some, ⊤
+from RattleOwnership.References use RefValue
+from std.Bool use Bool, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use Lift
+from std.Path use ◌≡◌
+
+-- Each input went through the step, and each item that it gave through the action.
+abbrev pub Visits : {T U : Type 0} → (RefValue T → Option U → Type 0) → (U → Type 0) → List T → Type 0
+Visits _ _ [] = ⊤
+Visits {T} {U} post acts (input ∷ rest) =
+    ((output : Option U) × post (record { now = input }) output ×
+      elim output [ None ↦ ⊤ | Some item ↦ acts item ])
+    × Visits post acts rest
+
+-- `answer` is what each input gives, in input order, joined into one list.
+abbrev pub Expands {ℓ} : {T U : Type 0} → (RefValue T → List U → Type ℓ) → List T → List U → Type ℓ
+Expands _ [] answer = Lift {0, ℓ} (answer ≡ [])
+Expands {T} {U} gives (input ∷ rest) answer =
+    (here more : List U) × gives (record { now = input }) here × Expands gives rest more
+      × (answer ≡ here ++ more)
+
+-- What the iterator made from a callback's answer goes through until it ends.
+abbrev pub Unrolls {ℓ} : {T U I S : Type 0} → (RefValue T → I → Type 0) → (I → S → Type 0) → Steps {ℓ} S U
+    → RefValue T → List U → Type ℓ
+Unrolls {T} {U} {I} {S} post into steps input items =
+    (given : I) × post input given × (made : S) × into given made × Drains steps made items
+
+-- One call to `next`. It passes over the inputs for which the step gives nothing.
+abbrev pub Passes : {T U : Type 0} → (RefValue T → Option U → Type 0) → List T → Option U → List T → Type 0
+Passes _ [] output after = (output ≡ None) × (after ≡ [])
+Passes {T} {U} post (input ∷ rest) output after =
+    (middle : Option U) × post (record { now = input }) middle ×
+      elim middle [
+        None ↦ Passes post rest output after
+      | Some value ↦ (output ≡ Some value) × (after ≡ rest)
+      ]
+
+-- The type's own sum starts at `zero`, and adds each item with `function`.
+abbrev pub SumsBy : {U : Type 0} → (Option U → Type 0) → (U → U → Bool → U → Type 0) → (U → U → U) → U → Type 0
+SumsBy {U} starts adds function zero =
+    ((start : Option U) → starts start → start ≡ Some zero)
+    × ((before item : U) (more : Bool) (after : U) → adds before item more after
+        → (after ≡ function before item) × (more ≡ true))
+
+-- The sum of each block, in order.
+abbrev pub subtotals : {T U : Type 0} → (T → Option U) → (U → U → U) → U → List (ℕ × RefValue (List T)) → List U
+subtotals _ _ _ [] = []
+subtotals kept function zero (block ∷ rest) =
+    folded function zero (survivors kept block.1.now) ∷ subtotals kept function zero rest
+
+abbrev pub Each : {T : Type 0} → (T → Type 0) → List T → Type 0
+Each _ [] = ⊤
+Each holds (item ∷ rest) = holds item × Each holds rest

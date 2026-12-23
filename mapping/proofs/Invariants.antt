@@ -191,6 +191,15 @@ fold_span generics = record {
   };
 }
 
+abbrev pub visit_span : (generics : _) → goal.visit_span-given {0} generics
+visit_span generics = record {
+  loop-index = λ now. record {
+    from : now.args.start ≤ now.index;
+    inside : now.index ≤ now.stop;
+    done : specs.Covers (λ index. generics.F-Fn.post now.f.now index tt) now.args.start now.index;
+  };
+}
+
 abbrev pub totals_after : (generics : _) → goal.totals_after-given {0} generics
 totals_after generics = record {
   loop-input = λ now. (function : _) → IsEquality generics.T-Clone.is_clone

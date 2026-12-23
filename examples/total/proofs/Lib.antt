@@ -1,0 +1,32 @@
+from RattleGenerated.Prelude use Some, None, Option, ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
+use Rattle.total.crate.needs {𝓁} as goal
+use Rattle.mapping.specs as specs
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleOwnership.References use RefValue
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+everything : (values : List ℕ) → specs.survivors (λ it. Some it) values ≡ values
+everything [] = refl
+everything (first ∷ rest) = ap (λ it. first ∷ it) (everything rest)
+
+adds-up : (start : ℕ) (values : List ℕ) → specs.folded (λ a b. a + b) start values ≡ start + specs.sum values
+adds-up start [] = omega
+adds-up start (first ∷ rest) = omega only (adds-up (start + first) rest)
+
+pub total-returns : goal.total-returns-goal
+total-returns known =
+    let same = known.map.ensures.same_input ∙ known.par_iter.ensures.same_input in
+    known.sum.ensures.total (λ it. Some it) (λ a b. a + b) 0
+        (λ input output gives.
+          let (middle, given, later) = known.map.ensures.staged input output gives in
+          let whole = known.par_iter.ensures.everything input middle given in
+          let (value, same, made) = rw whole at later in
+          made ∙ ap (λ it. Some it) same.lower)
+        (λ start is. is, λ before item more after added. added)
+        (λ a b c. omega) (λ it. (omega, omega))
+      ∙ ap (λ it. specs.folded (λ a b. a + b) 0 (specs.survivors (λ it. Some it) it.now)) same
+      ∙ ap (λ it. specs.folded (λ a b. a + b) 0 it) (everything known.args.values.now)
+      ∙ omega only (adds-up 0 known.args.values.now)

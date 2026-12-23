@@ -1,0 +1,37 @@
+from RattleGenerated.Prelude use Option, Some, None, ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.goal_lemmas.specs.Loops as loops
+use Rattle.streams.crate.given {𝓁} as goal
+use Rattle.streams.specs as specs
+from RattleLemmas.Lists use flat_map
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub visit_each : (generics : _) → goal.visit_each-given {0} generics
+visit_each generics = record {
+  loop-input = λ now.
+    specs.Visits (generics.F-Fn.post now.step.now) (λ item. generics.G-Fn.post now.act.now item tt) now.input-iterator
+      → specs.Visits (generics.F-Fn.post now.step.now) (λ item. generics.G-Fn.post now.act.now item tt) now.inputs.now;
+}
+
+abbrev pub expand_each : (generics : _) → goal.expand_each-given {𝓁} generics
+expand_each generics = record {
+  loop-input = λ now. (tail : List _)
+    → specs.Expands (specs.Unrolls (generics.F-Fn.post now.f.now) generics.I-IntoIterator.into_iter_gives generics.I-IntoIter-Iterator.next_gives) now.input-iterator tail
+    → specs.Expands (specs.Unrolls (generics.F-Fn.post now.f.now) generics.I-IntoIterator.into_iter_gives generics.I-IntoIter-Iterator.next_gives) now.inputs.now (now.items ++ tail);
+}
+
+abbrev pub join_parts : (generics : _) → goal.join_parts-given {𝓁} generics
+join_parts generics = record {
+  loop-part = λ now. Unit;
+  loop-part-2 = λ now. specs.Each (λ part. part.f ≡ now.f) now.part-iterator × ((tail : List _)
+    → specs.Expands (specs.Unrolls (generics.F-Fn.post now.f.now) generics.I-IntoIterator.into_iter_gives generics.I-IntoIter-Iterator.next_gives) (flat_map (λ part. part.inputs.now) now.part-iterator) tail
+    → specs.Expands (specs.Unrolls (generics.F-Fn.post now.f.now) generics.I-IntoIterator.into_iter_gives generics.I-IntoIter-Iterator.next_gives) (flat_map (λ part. part.inputs.now) now.args.parts) (now.joined ++ tail));
+}
+
+abbrev pub impl-Iterator-for-Outputs-s-a-T-U-F-next : (generics : _) → goal.impl-Iterator-for-Outputs-s-a-T-U-F-next-given {0} generics
+impl-Iterator-for-Outputs-s-a-T-U-F-next generics = record {
+  loop-self = λ now. (output : Option _) (after : List _)
+    → specs.Passes (generics.F-Fn.post now.args.self.old.step.now) now.self.old.rest output after
+    → specs.Passes (generics.F-Fn.post now.args.self.old.step.now) now.args.self.old.rest output after;
+}

@@ -1,0 +1,66 @@
+-- What the blocks give, joined in order, is what the whole input gives.
+mod Blocks where
+from Rattle.streams.specs use Each, Expands, Visits
+from RattleGenerated.Prelude use Option, Some, ⊤
+from RattleLemmas.Lists use flat_map
+from RattleLemmas.Quantifiers use AllZip
+from RattleOwnership.References use RefValue
+from Prim.Native.Nat use ◌-◌
+from native.List use get_elem?, length
+from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {T U : Type 0} (post : RefValue T → Option U → Type 0) (acts : U → Type 0) where
+  visits-append : (front back : List T)
+      → Visits post acts front → Visits post acts back → Visits post acts (front ++ back)
+  visits-append [] _ _ later = later
+  visits-append (_ ∷ rest) back (here, more) later = (here, visits-append rest back more later)
+
+  pub visits-blocks : {B P : Type 0} (items : B → List T) (blocks : List B) (parts : List P)
+      → AllZip (λ block _. Visits post acts (items block)) blocks parts
+      → Visits post acts (flat_map items blocks)
+  visits-blocks _ [] [] _ = tt
+  visits-blocks _ [] (_ ∷ _) none = absurd none
+  visits-blocks _ (_ ∷ _) [] none = absurd none
+  visits-blocks items (block ∷ blocks) (_ ∷ parts) (here, later) =
+      visits-append (items block) (flat_map items blocks) here (visits-blocks items blocks parts later)
+
+mod _ {ℓ} {T U : Type 0} (gives : RefValue T → List U → Type ℓ) where
+  pub expands-append : (front back : List T) (first second : List U)
+      → Expands gives front first → Expands gives back second → Expands gives (front ++ back) (first ++ second)
+  expands-append [] back first second none later =
+      subst (λ it. Expands gives back (it ++ second)) (sym none.lower) later
+  expands-append (_ ∷ rest) back first second (here, more, given, others, whole) later =
+      ( here, more ++ second, given, expands-append rest back more second others later
+      , ap (λ it. it ++ second) whole ∙ append_assoc here more second )
+
+pub same-items : {A : Type 0} (list : List A) → map (λ it. it) list ≡ list
+same-items [] = refl
+same-items (first ∷ rest) = ap (λ it. first ∷ it) (same-items rest)
+
+-- A vector grew by `added`, and `tail` comes after it.
+pub grown : {A : Type 0} (old new added tail : List A) → new ≡ old ++ added → old ++ (added ++ tail) ≡ new ++ tail
+grown old new added tail same = sym (append_assoc old added tail) ∙ ap (λ it. it ++ tail) (sym same)
+
+pub each-part : {B P : Type 0} (holds : P → Type 0) (blocks : List B) (parts : List P)
+    → AllZip (λ _ part. holds part) blocks parts → Each holds parts
+each-part _ [] [] _ = tt
+each-part _ [] (_ ∷ _) none = absurd none
+each-part _ (_ ∷ _) [] none = absurd none
+each-part holds (_ ∷ blocks) (_ ∷ parts) (here, later) = (here, each-part holds blocks parts later)
+
+pub same-blocks : {B P T : Type 0} (items : B → List T) (kept : P → List T) (blocks : List B) (parts : List P)
+    → AllZip (λ block part. kept part ≡ items block) blocks parts
+    → flat_map kept parts ≡ flat_map items blocks
+same-blocks _ _ [] [] _ = refl
+same-blocks _ _ [] (_ ∷ _) none = absurd none
+same-blocks _ _ (_ ∷ _) [] none = absurd none
+same-blocks items kept (block ∷ blocks) (part ∷ parts) (here, later) =
+    ap (λ it. it ++ flat_map kept parts) here
+      ∙ ap (λ it. items block ++ it) (same-blocks items kept blocks parts later)
+
+pub alone : {P : Type 0} (parts : List P) (last : P)
+    → length parts ≡ 1 → get_elem? parts (length parts - 1) ≡ Some last → parts ≡ last ∷ []
+alone [] _ none _ = absurd (omega only none)
+alone (first ∷ []) last _ same = grind only same
+alone (_ ∷ _ ∷ _) _ many _ = absurd (omega only many)

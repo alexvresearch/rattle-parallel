@@ -1,0 +1,135 @@
+-- A type's own sum, over what a step keeps.
+mod Sums where
+from Rattle.core.specs.Lemmas.Traits.Iterator use then_drains
+from Rattle.core.specs.Traits.Iterator use Collects, Drains, Lifted, Steps, Takes, YieldsFirst
+from Rattle.mapping.specs use Associative, Computes, Identity, folded, survivors
+from Rattle.streams.specs use Passes, SumsBy, subtotals
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use None, Option, Some
+from RattleLemmas.Lists use flat_map
+from RattleLemmas.Quantifiers use AllZip
+from RattleOwnership.References use RefValue
+from std.Bool use Bool
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+mod _ {U : Type 0} (starts : Option U → Type 0) (adds : U → U → Bool → U → Type 0)
+    (function : U → U → U) (zero : U) (by : SumsBy starts adds function zero) where
+  takes-folded : (before : U) (items : List U) (after : U)
+      → Takes adds before items after → after ≡ folded function before items
+  takes-folded _ [] _ same = sym same
+  takes-folded before (item ∷ rest) after (next, added, others) =
+      takes-folded next rest after others
+        ∙ ap (λ it. folded function it rest) (by.1 before item _ next added).0
+
+  pub collected {ℓ} : {S : Type 0} (steps : Steps {ℓ} S U) (source : S) (result : U)
+      → Collects adds steps starts source result
+      → (items : List U) × Drains steps source items × (result ≡ folded function zero items)
+  collected _ _ _ (inl never) = absurd (grind only (by.0 _ never))
+  collected steps source result (inr (_, _, so_far, (start, items, started, yields, takes), inl ended)) =
+      let same : start ≡ zero = grind only (by.0 _ started) in
+      ( items
+      , then_drains steps source items yields ended.0
+      , ended.1 ∙ takes-folded start items so_far takes ∙ ap (λ it. folded function it items) same )
+  collected _ _ _ (inr (_, _, so_far, _, inr (item, _, refused))) =
+      absurd (grind only (by.1 so_far item _ _ refused).1)
+
+pub drains-list {ℓ} : {U : Type 0} (source items : List U)
+    → Drains (Lifted {ℓ} YieldsFirst) source items → items ≡ source
+drains-list source [] (_, stepped) = sym stepped.lower.0
+drains-list source (first ∷ rest) (next, stepped, others) =
+    ap (λ it. first ∷ it) (drains-list next rest others) ∙ sym stepped.lower
+
+mod _ {T U : Type 0} (post : RefValue T → Option U → Type 0) (kept : T → Option U)
+    (computes : Computes post kept) where
+  abbrev Tells : List T → Option U → List T → Type 0
+  Tells inputs output after = elim output [
+      None ↦ survivors kept inputs ≡ []
+    | Some value ↦ survivors kept inputs ≡ value ∷ survivors kept after
+    ]
+
+  ahead : (input : T) (rest : List T) (middle : Option U) → middle ≡ kept input
+      → survivors kept (input ∷ rest) ≡ elim middle [ None ↦ survivors kept rest | Some value ↦ value ∷ survivors kept rest ]
+  ahead _ rest _ same =
+      ap (λ it. elim it [ None ↦ survivors kept rest | Some value ↦ value ∷ survivors kept rest ]) (sym same)
+
+  shift : (inputs rest : List T) (output : Option U) (after : List T)
+      → survivors kept inputs ≡ survivors kept rest → Tells rest output after → Tells inputs output after
+  shift _ _ None _ same tells = same ∙ tells
+  shift _ _ (Some _) _ same tells = same ∙ tells
+
+  pub passes-kept : (inputs : List T) (output : Option U) (after : List T)
+      → Passes post inputs output after → Tells inputs output after
+  passes-kept [] _ after (same, _) = subst (λ it. Tells [] it after) (sym same) refl
+  passes-kept (input ∷ rest) output after (None, given, later) =
+      shift (input ∷ rest) rest output after (ahead input rest None (computes _ _ given))
+        (passes-kept rest output after later)
+  passes-kept (input ∷ rest) _ after (Some value, given, (same, left)) =
+      subst (λ it. Tells (input ∷ rest) it after) (sym same)
+        (ahead input rest (Some value) (computes _ _ given)
+          ∙ ap (λ it. value ∷ survivors kept it) (sym left))
+
+  pub drains-kept {ℓ} : {S : Type 0} (steps : Steps {ℓ} S U) (view : S → List T) (Holds : S → Type 0)
+      → ((before : S) (output : Option U) (after : S) → Holds before → steps before output after
+          → Passes post (view before) output (view after) × Holds after)
+      → (source : S) (items : List U) → Holds source → Drains steps source items
+      → items ≡ survivors kept (view source)
+  drains-kept steps view Holds each source [] holds (after, stepped) =
+      sym (passes-kept (view source) None (view after) (each source None after holds stepped).0)
+  drains-kept steps view Holds each source (first ∷ rest) holds (next, stepped, others) =
+      let (passed, holding) = each source (Some first) next holds stepped in
+      ap (λ it. first ∷ it) (drains-kept steps view Holds each next rest holding others)
+        ∙ sym (passes-kept (view source) (Some first) (view next) passed)
+
+mod _ {U : Type 0} (function : U → U → U) (zero : U) where
+  folded-append : (start : U) (front back : List U)
+      → folded function start (front ++ back) ≡ folded function (folded function start front) back
+  folded-append _ [] _ = refl
+  folded-append start (item ∷ rest) back = folded-append (function start item) rest back
+
+  mod _ (associative : Associative function) (identity : Identity function zero) where
+    regroup : (start : U) (items : List U)
+        → function start (folded function zero items) ≡ folded function start items
+    regroup start [] = (identity start).1
+    regroup start (item ∷ rest) =
+        ap (λ it. function start (folded function it rest)) (identity item).0
+          ∙ ap (λ it. function start it) (sym (regroup item rest))
+          ∙ sym (associative start item (folded function zero rest))
+          ∙ regroup (function start item) rest
+
+    mod _ {T : Type 0} (kept : T → Option U) where
+      survivors-append : (front back : List T)
+          → survivors kept (front ++ back) ≡ survivors kept front ++ survivors kept back
+      survivors-append [] back = refl
+      survivors-append (item ∷ rest) back = step (kept item) (survivors-append rest back)
+        where
+          step : (answer : Option U)
+              → survivors kept (rest ++ back) ≡ survivors kept rest ++ survivors kept back
+              → elim answer [ None ↦ survivors kept (rest ++ back) | Some value ↦ value ∷ survivors kept (rest ++ back) ]
+                ≡ elim answer [ None ↦ survivors kept rest | Some value ↦ value ∷ survivors kept rest ] ++ survivors kept back
+          step None later = later
+          step (Some value) later = ap (λ it. value ∷ it) later
+
+      pub total-blocks : (start : U) (blocks : List (ℕ × RefValue (List T)))
+          → folded function start (subtotals kept function zero blocks)
+            ≡ folded function start (survivors kept (flat_map (λ block. block.1.now) blocks))
+      total-blocks _ [] = refl
+      total-blocks start (block ∷ rest) =
+          let here = survivors kept block.1.now in
+          let more = flat_map (λ it. it.1.now) rest in
+          ap (λ it. folded function it (subtotals kept function zero rest)) (regroup start here)
+            ∙ total-blocks (folded function start here) rest
+            ∙ sym (folded-append start here (survivors kept more))
+            ∙ ap (λ it. folded function start it) (sym (survivors-append block.1.now more))
+
+pub same-totals : {T U : Type 0} (kept : T → Option U) (function : U → U → U) (zero : U)
+    (blocks : List (ℕ × RefValue (List T))) (parts : List U)
+    → AllZip (λ block part. part ≡ folded function zero (survivors kept block.1.now)) blocks parts
+    → parts ≡ subtotals kept function zero blocks
+same-totals _ _ _ [] [] _ = refl
+same-totals _ _ _ [] (_ ∷ _) none = absurd none
+same-totals _ _ _ (_ ∷ _) [] none = absurd none
+same-totals kept function zero (block ∷ blocks) (part ∷ parts) (here, later) =
+    ap (λ it. it ∷ parts) here
+      ∙ ap (λ it. folded function zero (survivors kept block.1.now) ∷ it) (same-totals kept function zero blocks parts later)

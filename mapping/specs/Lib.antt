@@ -3,7 +3,7 @@ from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from std.Bool use Bool, false, true
 from RattleOwnership.References use RefValue
 from native.List use length
-from Prim.Native.Nat use ◌≤◌, suc, zero
+from Prim.Native.Nat use ◌<◌, ◌≤◌, suc, zero
 from RattleLemmas.Lists use flat_map
 from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
@@ -197,3 +197,23 @@ survivors kept (item ∷ rest) =
 abbrev pub is_kept : {U : Type 0} → Option U → Bool
 is_kept None = false
 is_kept (Some _) = true
+
+-- What a pipeline stage gives: nothing for an input that an earlier stage
+-- skipped, and otherwise what `then` tells of the item.
+abbrev pub Staged : {T U V : Type 0} → (RefValue T → Option U → Type 0) → (U → Option V → Type 0)
+    → RefValue T → Option V → Type 0
+Staged {T} {U} {V} post then input output =
+    (middle : Option U) × post input middle ×
+      elim middle [ None ↦ output ≡ None | Some item ↦ then item output ]
+
+abbrev pub Mapped : {U V : Type 0} → (U → V → Type 0) → U → Option V → Type 0
+Mapped {U} {V} post item output = (value : V) × post item value × (output ≡ Some value)
+
+abbrev pub Filtered : {U : Type 0} → (RefValue U → Bool → Type 0) → U → Option U → Type 0
+Filtered post item output =
+    (answer : Bool) × post (record { now = item }) answer ×
+      (output ≡ elim answer [ true ↦ Some item | false ↦ None ])
+
+-- It holds of each index from `start` up to `stop`.
+abbrev pub Covers : (ℕ → Type 0) → ℕ → ℕ → Type 0
+Covers holds start stop = (index : ℕ) → start ≤ index → index < stop → holds index

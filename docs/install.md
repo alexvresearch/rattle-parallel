@@ -6,7 +6,7 @@ Use Git, tar and Docker with Linux x86-64 and AVX2 support. On Apple silicon
 the Linux container runs under translation. The community macOS port is untested.
 
 ```sh
-git clone --branch v0.2.0 https://github.com/alexvresearch/rattle-parallel.git
+git clone --branch v0.3.0 https://github.com/alexvresearch/rattle-parallel.git
 cd rattle-parallel
 ./run examples/pipeline.rt
 ```
@@ -47,7 +47,7 @@ In `sample/MODULE.bazel`, declare the local library.
 module(name = "sample")
 
 bazel_dep(name = "rattle")
-bazel_dep(name = "rattle_parallel", version = "0.2.0")
+bazel_dep(name = "rattle_parallel", version = "0.3.0")
 local_path_override(
     module_name = "rattle_parallel",
     path = "../rattle-parallel",
@@ -86,6 +86,10 @@ The sample application uses `proved = False`. The library itself is proved.
 Run `./run prove` in the library checkout to check it.
 
 ## Call the library from proved code
+
+Set `logic = "@rattle//compiler:front_logic"` on your own target too. Without
+it the contracts check fails, since the library is checked in that logic. The [exact total](../examples/total/BUILD.bazel) is a small proved
+target to copy from.
 
 To build your own target with proofs, meet the `requires` clauses in the
 [source](../src). Most operations ask that callbacks accept every item and

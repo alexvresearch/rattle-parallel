@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "total",
+    visibility = ["//visibility:public"],
+    logic = "@rattle//compiler:front_logic",
+    deps = [
+        "//:parallel",
+        "//mapping:mapping",
+        "//streams:streams",
+        "@rattle//compiler/lemmas/goals:goal_lemmas",
+        "@rattle//library/std",
+    ],
+)

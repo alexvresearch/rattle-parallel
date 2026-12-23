@@ -18,7 +18,7 @@ from Rattle.mapping.crate.proofs.Scans use pairs-weaken, preceding-append, runni
 from Rattle.mapping.crate.proofs.Survivors use survivors-blocks, survivors-count
 from Rattle.mapping.crate.proofs.Pairs use found-at, maps_pairs
 from Rattle.mapping.crate.proofs.Tries use flattened, tried_blocks
-from Rattle.mapping.crate.proofs.Ranges use span_blocks, spans-inside
+from Rattle.mapping.crate.proofs.Ranges use covers-next, covers-spans, span_blocks, spans-inside
 from RattleGenerated.Prelude use Err, None, Ok, Option, Some
 from Rattle.alloc.specs.Lemmas.Global use never_panics
 from Rattle.core.specs.Traits.Clone use IsEquality
@@ -911,3 +911,46 @@ map_partitions_aside-returns-clause-cut generics known =
     , cuts
     , maps_each (generics.F-Fn.post known.args.f) (λ block part gives. gives.lower)
         known.deref.result.now known.map_aside.result known.map_aside.ensures.value )
+
+pub visit_span-f-allowed : goal.visit_span-f-allowed-goal
+visit_span-f-allowed generics known = λ does. (_, _, does)
+
+pub visit_span-loop-index-init : goal.visit_span-loop-index-init-goal
+visit_span-loop-index-init generics known =
+    record { from = omega; inside = known.requires.ascending; done = λ index from below. absurd (omega only (from, below)) }
+
+pub visit_span-loop-index-preserved : goal.visit_span-loop-index-preserved-goal
+visit_span-loop-index-preserved generics known =
+    let before = known.loop-index.invariant in
+    let from = before.from in
+    let is = known.index.is in
+    record {
+      from = omega only (from, is);
+      inside = grind default_tactic;
+      done = covers-next (λ index. generics.F-Fn.post known.args.f.now index tt) known.args.start
+        known.loop-index.index known.index.result (omega only is) before.done known.f.ensures.value;
+    }
+
+pub visit_span-returns : goal.visit_span-returns-goal
+visit_span-returns generics known =
+    let inside = known.loop-index.invariant.inside in
+    let ended : known.loop-index.index ≡ known.args.stop = grind default_tactic in
+    subst (λ it. specs.Covers (λ index. generics.F-Fn.post known.args.f.now index tt) known.args.start it) ended
+      known.loop-index.invariant.done
+
+pub visit_range-map-done-requires-clause-accepts : goal.visit_range-map-done-requires-clause-accepts-goal
+visit_range-map-done-requires-clause-accepts generics known =
+    let cut : specs.Spans known.args.start known.args.stop known.deref.result.now = grind_qf in
+    let inside = (spans-inside known.args.start known.args.stop known.deref.result.now cut).1 in
+    λ i default within reference same. record { lower = rw same (record {
+      ascending = (inside i default within).1;
+      accepts = known.requires.accepts;
+    }) }
+
+pub visit_range-returns : goal.visit_range-returns-goal
+visit_range-returns generics known =
+    let cut : specs.Spans known.args.start known.args.stop known.deref.result.now = grind_qf in
+    let holds = λ (index : ℕ). generics.F-Fn.post known.args.f index tt in
+    covers-spans holds known.args.start known.args.stop known.deref.result.now known.map-done.result cut
+      (maps_each (λ span _. specs.Covers holds span.0 span.1) (λ span part gives. gives.lower)
+        known.deref.result.now known.map-done.result known.map-done.ensures.value)

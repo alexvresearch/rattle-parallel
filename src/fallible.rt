@@ -45,6 +45,7 @@ impl Pool {
         requires accepts { (arguments : _) → F-Fn.pre f arguments }
         requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
         requires drop_never_panics { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
+        ensures tried { (answer : _) × mapping_specs.Tries (F-Fn.post f) 0 input.now [] answer × ((done : _) → result ≡ Ok done → (values : _) × (answer ≡ Ok values)) × ((failure : _) → result ≡ Err failure → answer ≡ Err (failure.index, failure.error)) }
     {
         match self.try_map(input, f) {
             Ok(_) => Ok(()),

@@ -14,7 +14,7 @@ compile() {
     esac
     test -f "$file" || { echo "missing program: $file" >&2; exit 2; }
     echo "Compiling $file" >&2
-    COPYFILE_DISABLE=1 tar -cf - src layout/src gather/src mapping/src inplace/src owning/src searching/src sorting/src "$file" |
+    COPYFILE_DISABLE=1 tar -cf - src layout/src gather/src mapping/src inplace/src owning/src searching/src sorting/src streams/src "$file" |
         docker run --rm -i --network none --cap-drop ALL --platform linux/amd64 "$image" sh -ec '
             tar --no-same-owner --warning=no-unknown-keyword -xf -
             main=$1
@@ -36,7 +36,8 @@ compile() {
                 "owning=$PWD/owning/src/lib.rt,core,os,std,pool,inplace" \
                 "searching=$PWD/searching/src/lib.rt,core,os,std,pool,layout" \
                 "sorting=$PWD/sorting/src/lib.rt,core,os,std,pool,inplace" \
-                "parallel=$PWD/src/lib.rt,core,os,std,pool,layout,gather,mapping,inplace,owning,searching,sorting" \
+                "streams=$PWD/streams/src/lib.rt,core,os,std,pool,mapping" \
+                "parallel=$PWD/src/lib.rt,core,os,std,pool,layout,mapping,inplace,owning,searching,sorting,streams" \
                 "app=$PWD/$main,core,os,std,parallel,layout,gather" >&2
             if test "$mode" = release; then exec cat /tmp/app; fi
             exec /tmp/app
@@ -63,7 +64,7 @@ case "${1-example}" in
         exec ./run prove
         ;;
     prove)
-        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src proofs layout gather mapping inplace owning searching sorting |
+        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src proofs layout gather mapping inplace owning searching sorting streams examples/total |
             docker run --rm -i --network none --cap-drop ALL --platform linux/amd64 "$image" sh -ec '
                 work=$(mktemp -d)
                 cd "$work"
@@ -83,8 +84,8 @@ case "${1-example}" in
                 echo toolchain > .bazelignore
                 exec bazel --batch build --override_module=rattle="$work/toolchain/rattle" \
                     //layout:layout //gather:gather //mapping:mapping \
-                    //inplace:inplace //owning:owning //searching:searching //sorting:sorting \
-                    //:parallel
+                    //inplace:inplace //owning:owning //searching:searching //sorting:sorting //streams:streams \
+                    //:parallel //examples/total:total
             '
         ;;
     *.rt) compile "$1" debug ;;

@@ -2,6 +2,17 @@
 
 [Installation](docs/install.md) · [User guide](docs/README.md) · [Roadmap](ROADMAP.md) · [Project history](docs/history.md)
 
+## 0.3.0
+
+- Every operation now has a contract for its result. New ones cover `sum`,
+  `min`, `max`, `flat_map`, `try_for_each`, `for_each`, `for_each_range` and
+  the adapters `map`, `filter` and `filter_map`. The
+  [proof coverage](CONTRIBUTING.md#proof-coverage) lists their conditions.
+- Add a [proved caller](examples/total/src/lib.rt) and say which `logic` a
+  proved target needs.
+- Test sorts of up to 300,000 items with many equal keys.
+- `for_each_range` takes about 10% less time.
+
 ## 0.2.0
 
 - Rewrite the library, tests, examples and benchmarks in plain Rattle. No

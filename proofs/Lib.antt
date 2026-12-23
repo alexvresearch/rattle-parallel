@@ -7,15 +7,6 @@ from std.Path use subst, sym, ◌≡◌
 from std.Logic use ◌↔◌
 use Rattle.core.specs.Lemmas.Traits.Cmp as laws
 
-pub iter-impl-ParIter-p-a-T-F-2-for_each-closure-1-Fn-call-step-allowed : goal.iter-impl-ParIter-p-a-T-F-2-for_each-closure-1-Fn-call-step-allowed-goal
-iter-impl-ParIter-p-a-T-F-2-for_each-closure-1-Fn-call-step-allowed generics known = λ does. inl (_, _, does)
-
-pub iter-impl-ParIter-p-a-T-F-2-for_each-closure-1-Fn-call-f-allowed : goal.iter-impl-ParIter-p-a-T-F-2-for_each-closure-1-Fn-call-f-allowed-goal
-iter-impl-ParIter-p-a-T-F-2-for_each-closure-1-Fn-call-f-allowed generics known = λ does. inr (inl (_, _, does))
-
-pub ranges-impl-Pool-for_each_range-closure-2-Fn-call-f-allowed : goal.ranges-impl-Pool-for_each_range-closure-2-Fn-call-f-allowed-goal
-ranges-impl-Pool-for_each_range-closure-2-Fn-call-f-allowed generics known = λ does. (_, _, does)
-
 pub iter-impl-ParIter-p-a-T-F-2-min-closure-1-Fn-call-cmp-allowed : goal.iter-impl-ParIter-p-a-T-F-2-min-closure-1-Fn-call-cmp-allowed-goal
 iter-impl-ParIter-p-a-T-F-2-min-closure-1-Fn-call-cmp-allowed generics known = λ does. inl (_, _, does)
 

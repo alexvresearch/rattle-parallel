@@ -43,9 +43,10 @@ the results.
 | --- | --- |
 | [Layout](layout/src/lib.rt) | Endpoints and sizes of balanced partitions, search block endpoints and reverse indices |
 | [Gather](gather/src/lib.rt) | Worker vectors joined in order, into a new or an existing vector |
-| [Mapping](mapping/src/lib.rt) | Maps, filters, partitions, counts, folds, reductions, scans and the first failure of `try_map` |
+| [Mapping](mapping/src/lib.rt) | Maps, filters, partitions, counts, folds, reductions, scans, range visits and the first failure of `try_map` |
 | [In place](inplace/src/lib.rt) | Chunks, windows, mutable access and writes into existing slices |
 | [Owning](owning/src/lib.rt) | `map_owned` and `join` |
+| [Pipelines](streams/src/lib.rt) | `for_each`, `flat_map` and `sum` |
 | [Searching](searching/src/lib.rt) | First and last matches, `any` and `all` |
 | [Sorting](sorting/src/lib.rt) | The result is a permutation in sorted order, and equal items keep their order |
 
@@ -54,12 +55,20 @@ associative operator. Searches and filters need a predicate that gives the
 same answer for the same item. Sorts need a total order. Results that clone
 items need clones equal to the originals.
 
-These operations have no contract for their result, and runtime tests cover
-them instead: `sum`, `min`, `max`, `flat_map`, `try_for_each`, the iterator's
-`for_each`, `for_each_range`, and the adapters `map`, `filter` and
-`filter_map` on an iterator. The terminal operations state what a whole
-pipeline returns. How often callbacks run, retained capacity and speed
-also have runtime coverage only.
+The [public functions](src) restate these results. On an iterator, `map`,
+`filter` and `filter_map` link the combined step to the callbacks passed in,
+so a whole pipeline can be followed from `par_iter` to its result. `min` and
+`max` need no condition on the order, since `Ord` already promises a total
+one. `sum` is exact when the type's own sum adds with an associative operator
+from its identity, as it does for integers. For other types, such as floats,
+the contract gives the sum of each partition and the order they are added in.
+`for_each` and `for_each_range` state that every item had its call.
+The [exact total](examples/total/src/lib.rt) is a caller that is proved from
+these contracts.
+
+No contract says how often a callback runs, how much capacity a vector keeps
+or how fast anything is. Runtime tests cover the first two. The pool settings
+`new`, `with_min_len`, `threads` and `partitions` have no contract either.
 
 The proofs rely on the toolchain, its standard library and the compiler's
 worker pool. The tests, examples and benchmarks are plain Rattle too, but

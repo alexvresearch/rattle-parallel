@@ -987,6 +987,44 @@ pub fn fold_range<A: Send + Drop, I: Drop + Fn<0>() -> A + Sync, S: Drop + Fn<0>
     )
 }
 
+/// Call `f` with each index from `start` up to `stop` on this thread.
+#[inline(always)]
+#[partial]
+fn visit_span<F: Drop + Fn<0>(usize)>(start: usize, stop: usize, f: &F)
+    requires ascending { start ≤ stop }
+    requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+    ensures { specs.Covers (λ index. F-Fn.post f.now index tt) start stop }
+    panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+{
+    let mut index = start;
+    while index < stop {
+        f(index);
+        index += 1;
+    }
+}
+
+/// Call `f` once per index, in `parts` balanced spans on any thread.
+#[partial]
+#[never_panics]
+pub fn visit_range<F: Drop + Fn<0>(usize) + Sync>(workers: &pool::Pool, parts: usize, start: usize, stop: usize, f: F)
+    requires ascending { start ≤ stop }
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    ensures { specs.Covers (λ index. F-Fn.post f index tt) start stop }
+{
+    let jobs = cut_range(start, stop, parts);
+    let done = workers.map(
+        &jobs,
+        |job|
+            requires ascending { job.now.0 ≤ job.now.1 }
+            requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures { specs.Covers (λ index. F-Fn.post f.now index tt) job.now.0 job.now.1 }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        { visit_span(job.0, job.1, &f) },
+    );
+    drop(done);
+}
+
 /// Combine the inputs one by one onto `start`. Keep the total after each.
 #[partial]
 #[inline(always)]

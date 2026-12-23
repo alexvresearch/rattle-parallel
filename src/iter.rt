@@ -1,3 +1,5 @@
+ghost { use Rattle.streams.specs as streams_specs };
+ghost { use Rattle.core.specs.Traits.Cmp as cmp_specs };
 ghost { use Rattle.searching.specs as searching_specs };
 ghost { from RattleGenerated.Prelude use None, Some };
 ghost { use Rattle.mapping.specs as mapping_specs };
@@ -23,8 +25,12 @@ impl Pool {
     pub fn par_iter<'p, 'a, T: Sync>(
         &'p self,
         input: &'a [T],
-    ) -> ParIter<'p, 'a, T, impl Drop + Fn<0>(&'a T) -> Option<&'a T> + Sync> {
-        ParIter { pool: self, input, step: |x| Some(x) }
+    ) -> ParIter<'p, 'a, T, impl Drop + Fn<0>(&'a T) -> Option<&'a T> + Sync>
+        ensures same_input { result.input ≡ input }
+        ensures accepts { (arguments : _) → result-Fn.pre result.step arguments }
+        ensures everything { (item : _) (output : _) → result-Fn.post result.step item output → output ≡ Some item }
+    {
+        ParIter { pool: self, input, step: |x| ensures { result ≡ Some x } { Some(x) } }
     }
 }
 
@@ -36,6 +42,9 @@ where
     pub fn map<V, G>(self, f: G) -> ParIter<'p, 'a, T, impl Drop + Fn<0>(&'a T) -> Option<V> + Sync>
     where
         G: Drop + Fn<0>(U) -> V + Sync,
+        ensures same_input { result.input ≡ self.input }
+        ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre f arguments) → (arguments : _) → result-Fn.pre result.step arguments }
+        ensures staged { (input : _) (output : _) → result-Fn.post result.step input output → mapping_specs.Staged (F-Fn.post self.step) (mapping_specs.Mapped (G-Fn.post f)) input output }
     {
         let step = self.step;
         ParIter {
@@ -44,6 +53,7 @@ where
             step: move |x|
                 requires accepts { (arguments : _) → F-Fn.pre step arguments }
                 requires tests { (arguments : _) → G-Fn.pre f arguments }
+                ensures { mapping_specs.Staged (F-Fn.post step) (mapping_specs.Mapped (G-Fn.post f)) x result }
             {
                 match step(x) {
                     Some(item) => Some(f(item)),
@@ -57,6 +67,9 @@ where
     pub fn filter<G>(self, keep: G) -> ParIter<'p, 'a, T, impl Drop + Fn<0>(&'a T) -> Option<U> + Sync>
     where
         G: Drop + Fn<0>(&U) -> bool + Sync,
+        ensures same_input { result.input ≡ self.input }
+        ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre keep arguments) → (arguments : _) → result-Fn.pre result.step arguments }
+        ensures staged { (input : _) (output : _) → result-Fn.post result.step input output → mapping_specs.Staged (F-Fn.post self.step) (mapping_specs.Filtered (G-Fn.post keep)) input output }
     {
         let step = self.step;
         ParIter {
@@ -65,6 +78,7 @@ where
             step: move |x|
                 requires accepts { (arguments : _) → F-Fn.pre step arguments }
                 requires tests { (arguments : _) → G-Fn.pre keep arguments }
+                ensures { mapping_specs.Staged (F-Fn.post step) (mapping_specs.Filtered (G-Fn.post keep)) x result }
             {
                 match step(x) {
                     Some(item) => if keep(&item) { Some(item) } else { None },
@@ -78,6 +92,9 @@ where
     pub fn filter_map<V, G>(self, f: G) -> ParIter<'p, 'a, T, impl Drop + Fn<0>(&'a T) -> Option<V> + Sync>
     where
         G: Drop + Fn<0>(U) -> Option<V> + Sync,
+        ensures same_input { result.input ≡ self.input }
+        ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre f arguments) → (arguments : _) → result-Fn.pre result.step arguments }
+        ensures staged { (input : _) (output : _) → result-Fn.post result.step input output → mapping_specs.Staged (F-Fn.post self.step) (G-Fn.post f) input output }
     {
         let step = self.step;
         ParIter {
@@ -86,6 +103,7 @@ where
             step: move |x|
                 requires accepts { (arguments : _) → F-Fn.pre step arguments }
                 requires tests { (arguments : _) → G-Fn.pre f arguments }
+                ensures { mapping_specs.Staged (F-Fn.post step) (G-Fn.post f) x result }
             {
                 match step(x) {
                     Some(item) => f(item),
@@ -113,40 +131,21 @@ where
     where
         U: Drop + Send + std::iter::Sum<U>,
         requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
-    {
-        let (pool, input, step) = (self.pool, self.input, self.step);
-        mapping::map_partitions_aside(
-            &pool.inner,
-            pool.partitions(input.len()),
-            input,
-            |_, items|
-                requires { (arguments : _) → F-Fn.pre step.now arguments }
-                panics_only_if { ⊤ }
-            { Outputs { rest: items.iter(), step: &step }.sum::<U>() },
-        ).into_iter().sum()
-    }
-}
-
-/// What a pipeline makes of some inputs, one at a time.
-#[derive_where(Drop)]
-#[keyed_by(Fn)]
-struct Outputs<'s, 'a, T, U, F: Fn<0>(&'a T) -> Option<U>> {
-    rest: std::slice::Iter<'a, T>,
-    step: &'s F,
-    ghost accepts: { (arguments : _) → F-Fn.pre step.now arguments },
-}
-
-impl<'s, 'a, T, U, F: Fn<0>(&'a T) -> Option<U>> Iterator for Outputs<'s, 'a, T, U, F> {
-    type Item = U;
-
-    #[partial]
-    fn next(&mut self) -> Option<U> {
-        loop {
-            let input = self.rest.next()?;
-            if let Some(output) = (self.step)(input) {
-                return Some(output);
-            }
+        ensures grouped {
+            (kept : _) (function : _) (zero : _) → mapping_specs.Computes (F-Fn.post self.step) kept
+              → streams_specs.SumsBy U-Sum.start_gives U-Sum.step_gives function zero
+              → (blocks : _) × mapping_specs.Cuts self.input.now blocks
+                × (result ≡ mapping_specs.folded function zero (streams_specs.subtotals kept function zero blocks))
         }
+        ensures total {
+            (kept : _) (function : _) (zero : _) → mapping_specs.Computes (F-Fn.post self.step) kept
+              → streams_specs.SumsBy U-Sum.start_gives U-Sum.step_gives function zero
+              → mapping_specs.Associative function → mapping_specs.Identity function zero
+              → result ≡ mapping_specs.folded function zero (mapping_specs.survivors kept self.input.now)
+        }
+    {
+        let (pool, input) = (self.pool, self.input);
+        streams::sum(&pool.inner, pool.partitions(input.len()), input, self.step)
     }
 }
 
@@ -290,28 +289,10 @@ impl<'p, 'a, T: Sync, F> ParIter<'p, 'a, T, F> {
         requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
         requires tests { (arguments : _) → G-Fn.pre f arguments }
         requires test_never_panics { (call : _) (it : _) (arguments : _) → G-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { streams_specs.Visits (F-Fn.post self.step) (λ item. G-Fn.post f item tt) self.input.now }
     {
-        let (pool, input, step) = (self.pool, self.input, self.step);
-        mapping::map_partitions(
-            &pool.inner,
-            pool.partitions(input.len()),
-            input,
-            |_, items|
-                requires accepts { (arguments : _) → F-Fn.pre step.now arguments }
-                requires tests { (arguments : _) → G-Fn.pre f.now arguments }
-                panics_only_if {
-                    ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
-                      ⊎ ((it : _) × (arguments : _) × G-Fn.call-allows this-call it arguments panic)
-                      ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
-                }
-            {
-                for x in items {
-                    if let Some(item) = step(x) {
-                        f(item);
-                    }
-                }
-            },
-        );
+        let (pool, input) = (self.pool, self.input);
+        streams::visit(&pool.inner, pool.partitions(input.len()), input, self.step, f);
     }
 
     /// An empty pipeline passes. Other workers may finish in-flight callbacks.
@@ -341,6 +322,7 @@ impl<'p, 'a, T: Sync, F> ParIter<'p, 'a, T, F> {
         requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
         requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
         requires compare_never_panics { (call : _) (it : _) (other : _) → U-Ord.cmp-allows call it other panic → ⊥ }
+        ensures { (kept : _) → mapping_specs.Computes (F-Fn.post self.step) kept → result ≡ mapping_specs.reduced (cmp_specs.least U-Ord.cmp) (mapping_specs.survivors kept self.input.now) }
     {
         let size = self.pool.block_size(self.input.len());
         mapping::reduce_some(
@@ -349,6 +331,7 @@ impl<'p, 'a, T: Sync, F> ParIter<'p, 'a, T, F> {
             self.input,
             self.step,
             |a, b|
+                ensures { result ≡ cmp_specs.least U-Ord.cmp a b }
                 panics_only_if {
                     ((it : _) × (other : _) × U-Ord.cmp-allows this-call it other panic)
                       ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
@@ -366,6 +349,7 @@ impl<'p, 'a, T: Sync, F> ParIter<'p, 'a, T, F> {
         requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
         requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
         requires compare_never_panics { (call : _) (it : _) (other : _) → U-Ord.cmp-allows call it other panic → ⊥ }
+        ensures { (kept : _) → mapping_specs.Computes (F-Fn.post self.step) kept → result ≡ mapping_specs.reduced (cmp_specs.greatest U-Ord.cmp) (mapping_specs.survivors kept self.input.now) }
     {
         let size = self.pool.block_size(self.input.len());
         mapping::reduce_some(
@@ -374,6 +358,7 @@ impl<'p, 'a, T: Sync, F> ParIter<'p, 'a, T, F> {
             self.input,
             self.step,
             |a, b|
+                ensures { result ≡ cmp_specs.greatest U-Ord.cmp a b }
                 panics_only_if {
                     ((it : _) × (other : _) × U-Ord.cmp-allows this-call it other panic)
                       ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)

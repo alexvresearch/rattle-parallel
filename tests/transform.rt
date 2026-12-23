@@ -24,5 +24,11 @@ fn main() {
             assert_eq!(expanded, labels.iter().flat_map(|s| 0..s.len()).collect::<Vec<_>>());
         }
     }
+    // Every partition may give nothing, or all of the items.
+    let pool = Pool::with_min_len(4, 1);
+    let sizes: Vec<usize> = vec![0, 0, 0, 0, 0, 0, 0, 9000, 0, 0, 0, 0];
+    let all: Vec<usize> = pool.flat_map(&sizes, |n| 0..*n);
+    assert_eq!(all, (0..9000).collect::<Vec<usize>>());
+    assert!(pool.flat_map(&sizes[..7], |n| 0..*n).is_empty());
     println!("owned maps and expansion ok");
 }
