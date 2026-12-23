@@ -2,6 +2,12 @@
 
 [Installation](docs/install.md) · [User guide](docs/README.md) · [Roadmap](ROADMAP.md) · [Project history](docs/history.md)
 
+## 0.3.1
+
+- Every public function now has a contract. New ones cover `Pool::new`,
+  `with_min_len`, `threads` and `partitions`.
+- The contract of `zip_map_into` now says which lengths its error holds.
+
 ## 0.3.0
 
 - Every operation now has a contract for its result. New ones cover `sum`,

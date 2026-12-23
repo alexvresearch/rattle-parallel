@@ -66,9 +66,12 @@ the contract gives the sum of each partition and the order they are added in.
 The [exact total](examples/total/src/lib.rt) is a caller that is proved from
 these contracts.
 
+A new pool has at least one thread and at most the budget. The system can
+refuse to start some of them, so no contract promises the full budget.
+`partitions` gives the exact number of pieces for the pool's settings.
+
 No contract says how often a callback runs, how much capacity a vector keeps
-or how fast anything is. Runtime tests cover the first two. The pool settings
-`new`, `with_min_len`, `threads` and `partitions` have no contract either.
+or how fast anything is. Runtime tests cover the first two.
 
 The proofs rely on the toolchain, its standard library and the compiler's
 worker pool. The tests, examples and benchmarks are plain Rattle too, but

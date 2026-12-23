@@ -4,6 +4,7 @@ ghost { use Rattle.inplace.specs as inplace_specs };
 ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
 ghost { from RattleLemmas.Quantifiers use All, AllZip };
 ghost { from native.List use drop, get_elem?, length };
+ghost { from std.Logic use ◌⊎◌ };
 ghost { from std.Path use ◌≡◌ };
 
 use crate::{LengthMismatch, Pool};
@@ -106,7 +107,11 @@ impl Pool {
         requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
         ensures ordered { result ≡ Ok tt → inplace_specs.MapsPairs (F-Fn.post f) left.now right.now output.new }
         ensures decided { length left.now ≡ length right.now → length left.now ≡ length output.old → result ≡ Ok tt }
-        ensures refused { (it : _) → result ≡ Err it → output.new ≡ output.old }
+        ensures refused {
+            (it : _) → result ≡ Err it → (output.new ≡ output.old)
+              × (it.left ≡ length left.now)
+              × ((it.right ≡ length right.now) ⊎ ((length left.now ≡ length right.now) × (it.right ≡ length output.old)))
+        }
     {
         match inplace::zip_map_into(&self.inner, self.block_size(left.len()).max(1), left, right, output, f) {
             Ok(()) => Ok(()),

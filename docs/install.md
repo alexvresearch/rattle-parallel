@@ -6,7 +6,7 @@ Use Git, tar and Docker with Linux x86-64 and AVX2 support. On Apple silicon
 the Linux container runs under translation. The community macOS port is untested.
 
 ```sh
-git clone --branch v0.3.0 https://github.com/alexvresearch/rattle-parallel.git
+git clone --branch v0.3.1 https://github.com/alexvresearch/rattle-parallel.git
 cd rattle-parallel
 ./run examples/pipeline.rt
 ```
@@ -47,7 +47,7 @@ In `sample/MODULE.bazel`, declare the local library.
 module(name = "sample")
 
 bazel_dep(name = "rattle")
-bazel_dep(name = "rattle_parallel", version = "0.3.0")
+bazel_dep(name = "rattle_parallel", version = "0.3.1")
 local_path_override(
     module_name = "rattle_parallel",
     path = "../rattle-parallel",

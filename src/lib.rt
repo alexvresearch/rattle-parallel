@@ -1,14 +1,20 @@
 
 //! Ordered parallel operations on slices with a reusable set of workers.
 ghost { use Rattle.mapping.specs as mapping_specs };
-ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use max, min };
+ghost { from std.Bool use true };
+ghost { from std.Logic use ◌⊎◌, ◌↔◌ };
+ghost { from std.Path use ◌≡◌ };
 ghost { from Rattle.pool.specs.Map use Accepts, Maps };
 ghost { from RattleLemmas.Quantifiers use All, AllZip };
 
 #[derive(Drop)]
 pub struct Pool {
     inner: pool::Pool,
+    threads: usize,
     min_len: usize,
+    ghost working: { 0 < threads },
     ghost positive: { 0 < min_len },
 }
 
@@ -31,25 +37,48 @@ pub use layout::bounds;
 
 impl Pool {
     /// The thread budget includes the caller. Zero selects one thread.
-    pub fn new(threads: usize) -> Self {
+    pub fn new(threads: usize) -> Self
+        ensures budget { (0 < result.threads) × (result.threads ≤ max threads 1) }
+        ensures least { result.min_len ≡ 1024 }
+    {
         Self::with_min_len(threads, 1024)
     }
 
     /// Minimum number of input elements per partition. Zero selects one.
-    pub fn with_min_len(threads: usize, min_len: usize) -> Self {
-        Self { inner: pool::Pool::new(threads.max(1)), min_len: min_len.max(1) }
+    pub fn with_min_len(threads: usize, min_len: usize) -> Self
+        ensures budget { (0 < result.threads) × (result.threads ≤ max threads 1) }
+        ensures least { result.min_len ≡ max min_len 1 }
+    {
+        let budget = threads.max(1);
+        let inner = pool::Pool::new(budget);
+        // The system can refuse to start some of the threads.
+        let threads = inner.threads().max(1).min(budget);
+        Self { inner, threads, min_len: min_len.max(1) }
     }
 
-    pub fn threads(&self) -> usize {
-        self.inner.threads()
+    /// The threads that the pool has, the caller included.
+    pub fn threads(&self) -> usize
+        ensures same { result ≡ self.now.threads }
+        ensures some { 0 < result }
+    {
+        self.threads
     }
 
-    fn serial(&self, len: usize) -> bool {
+    fn serial(&self, len: usize) -> bool
+        ensures { (result ≡ true) ↔ ((self.now.threads ≡ 1) ⊎ (len / self.now.min_len < 2)) }
+    {
         self.threads() == 1 || len / self.min_len < 2
     }
 
     /// Number of balanced partitions used for fused operations on this input.
-    pub fn partitions(&self, len: usize) -> usize {
+    pub fn partitions(&self, len: usize) -> usize
+        ensures empty { len ≡ 0 → result ≡ 0 }
+        ensures serial { 0 < len → (self.now.threads ≡ 1) ⊎ (len / self.now.min_len < 2) → result ≡ 1 }
+        ensures split {
+            1 < self.now.threads → 2 ≤ len / self.now.min_len
+              → result ≡ min (self.now.threads * 8) (len / self.now.min_len)
+        }
+    {
         if len == 0 {
             return 0;
         }

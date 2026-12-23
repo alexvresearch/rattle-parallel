@@ -30,12 +30,12 @@ toolchain requires AVX2. It runs under translation on Apple silicon.
 The community macOS port is untested.
 
 ```sh
-git clone --branch v0.3.0 https://github.com/alexvresearch/rattle-parallel.git
+git clone --branch v0.3.1 https://github.com/alexvresearch/rattle-parallel.git
 cd rattle-parallel
 ./run
 ```
 
-Omit `--branch v0.3.0` to try `main`. The example runs with `--unproved`.
+Omit `--branch v0.3.1` to try `main`. The example runs with `--unproved`.
 The library is written in plain Rattle. You can import it from plain
 Rattle and from files that use the Rust dialect. Run `./run prove` to check its
 [AnTT contracts](CONTRIBUTING.md#proof-coverage), which cover the result of
