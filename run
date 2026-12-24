@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-image=ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8
+. "$(dirname "$0")/toolchain.sh"
 cd "$(dirname "$0")"
 
 # Stream just the sources. Docker can run in a VM without host bind mounts.
@@ -15,11 +15,11 @@ compile() {
     test -f "$file" || { echo "missing program: $file" >&2; exit 2; }
     echo "Compiling $file" >&2
     COPYFILE_DISABLE=1 tar -cf - src layout/src gather/src mapping/src inplace/src owning/src searching/src sorting/src streams/src "$file" |
-        docker run --rm -i --network none --cap-drop ALL --platform linux/amd64 "$image" sh -ec '
+        with_rattle sh -ec '
             tar --no-same-owner --warning=no-unknown-keyword -xf -
             main=$1
             mode=$2
-            set -- build --unproved --crate-name app --output /tmp/app \
+            set -- build --unproved --crate-name app --output "$PWD/app" \
                 --library-crates core,os,access,heap,global,alloc,std
             if test "$mode" = release; then set -- "$@" -O3; fi
             for dep in core os access heap global alloc std; do
@@ -39,8 +39,8 @@ compile() {
                 "streams=$PWD/streams/src/lib.rt,core,os,std,pool,mapping" \
                 "parallel=$PWD/src/lib.rt,core,os,std,pool,layout,mapping,inplace,owning,searching,sorting,streams" \
                 "app=$PWD/$main,core,os,std,parallel,layout,gather" >&2
-            if test "$mode" = release; then exec cat /tmp/app; fi
-            exec /tmp/app
+            if test "$mode" = release; then exec cat "$PWD/app"; fi
+            exec "$PWD/app"
         ' sh "$file" "$2"
 }
 
@@ -64,8 +64,14 @@ case "${1-example}" in
         exec ./run prove
         ;;
     prove)
+        if [ -n "${RATTLE_SOURCE-}" ]; then
+            prove_from_source //layout:layout //gather:gather //mapping:mapping \
+                //inplace:inplace //owning:owning //searching:searching //sorting:sorting //streams:streams \
+                //:parallel //examples/total:total
+            exit
+        fi
         COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src proofs layout gather mapping inplace owning searching sorting streams examples/total |
-            docker run --rm -i --network none --cap-drop ALL --platform linux/amd64 "$image" sh -ec '
+            with_rattle sh -ec '
                 work=$(mktemp -d)
                 cd "$work"
                 tar --no-same-owner --warning=no-unknown-keyword -xf -

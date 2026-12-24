@@ -2,6 +2,11 @@
 
 [Installation](docs/install.md) · [User guide](docs/README.md) · [Roadmap](ROADMAP.md) · [Project history](docs/history.md)
 
+## Unreleased
+
+- `./run` can use a [compiler that you built](docs/install.md#use-a-compiler-that-you-built)
+  from Anthropic's source. Set `RATTLE_SOURCE` to the checkout.
+
 ## 0.3.1
 
 - Every public function now has a contract. New ones cover `Pool::new`,

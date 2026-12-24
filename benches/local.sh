@@ -6,7 +6,7 @@ export COPYFILE_DISABLE=1
 
 rust=rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a
 python=python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
-rattle=$(sed -n 's/^image=//p' run)
+rattle=$(sed -n 's/^image=//p' toolchain.sh)
 revision=$(git rev-parse --verify HEAD 2>/dev/null || echo unversioned)
 if test -n "$(git status --porcelain -- run ':(glob)**/src/**' benches/query.rt benches/search.rt \
         benches/compare.py benches/test_compare.py benches/local.sh benches/rayon 2>/dev/null)"; then

@@ -28,6 +28,8 @@ finish out of order.
 with Bazel or try the example with Docker. The pinned Linux x86-64
 toolchain requires AVX2. It runs under translation on Apple silicon.
 The community macOS port is untested.
+You can also [use a compiler that you built](docs/install.md#use-a-compiler-that-you-built)
+from Anthropic's source, without Docker.
 
 ```sh
 git clone --branch v0.3.1 https://github.com/alexvresearch/rattle-parallel.git

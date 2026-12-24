@@ -6,6 +6,9 @@ Use Docker with Linux x86-64 and AVX2. Run commands from the checkout root.
 The [runner](run) pins the Rattle image. It streams the source into each
 container, so the Docker daemon does not need a host directory mount.
 
+To check with your own build of the compiler instead of the pinned image,
+set [`RATTLE_SOURCE`](docs/install.md#use-a-compiler-that-you-built).
+
 | Command | What it checks |
 | --- | --- |
 | `./run tests/sort.rt` | One program, including assertions about stable ties and uneven splits |
