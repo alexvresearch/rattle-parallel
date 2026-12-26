@@ -3,7 +3,7 @@ mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
 use Rattle.total.crate.needs {𝓁} as goal
 use Rattle.mapping.specs as specs
-from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.Nat use ℕ, max, ◌+◌
 from RattleOwnership.References use RefValue
 from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -30,3 +30,9 @@ total-returns known =
       ∙ ap (λ it. specs.folded (λ a b. a + b) 0 (specs.survivors (λ it. Some it) it.now)) same
       ∙ ap (λ it. specs.folded (λ a b. a + b) 0 it) (everything known.args.values.now)
       ∙ omega only (adds-up 0 known.args.values.now)
+
+pub largest-returns-clause-maximum : goal.largest-returns-clause-maximum-goal
+largest-returns-clause-maximum known = λ peak success.
+    let (values, tried, accumulated) = known.try_map_reduce.ensures.folded peak success in
+    (values, tried, accumulated 0 max (λ args value gives. gives.lower)
+      (λ args value gives. gives.lower) (λ a b c. omega) (λ value. (omega, omega)))

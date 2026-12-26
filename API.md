@@ -143,11 +143,21 @@ operand order, including for associative operations such as concatenation.
 | `fold(xs, init, step)` | One accumulator per nonempty partition, with `init()` called independently. |
 | `reduce(xs, combine)` | Clone and combine the items. Empty slices yield `None`. |
 | `map_reduce(xs, identity, map, combine)` | Map and reduce within each partition, then combine partials. Supply a fresh two-sided identity for each fold and the final reduction. |
+| `try_map_reduce(xs, identity, map, combine)` (main) | Return `Ok(total)` or the first mapping error with its original input index. Empty input gives `Ok(identity())`. |
 | `scan_inclusive(xs, identity, combine)` | Prefix totals through each input item. |
 | `scan_exclusive(xs, identity, combine)` | Prefix totals before each input item. The first output is the identity when nonempty. |
 | `count(xs, matches)` | Number of matches. |
 | `position_first(xs, matches)`, `position_last(xs, matches)` | Earliest or latest matching index, or `None`. |
 | `any(xs, matches)`, `all(xs, matches)` | Existence or universal test. Empty inputs return false and true respectively. |
+
+In [`try_map_reduce`](examples/byte_total.rt), only `map` is fallible.
+It takes `&T` and returns `Result<U, E>`. The pool returns
+`Result<U, IndexedError<E>>`. Each block folds its inputs from left to
+right and stops at its first error. Other blocks can still run. The pool
+keeps one result per block and combines partials in input order. If any
+block fails, the lowest input index wins and the pool drops the remaining
+values and errors. Supply a fresh two-sided identity for each fold and an
+associative `combine(U, U) -> U`. Commutativity is unnecessary.
 
 With one worker or fewer than two grains of input, searches scan the
 slice directly. First searches start on the left. Last searches start on

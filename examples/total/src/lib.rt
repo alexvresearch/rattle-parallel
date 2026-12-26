@@ -1,6 +1,8 @@
 ghost { use Rattle.mapping.specs as mapping_specs };
-ghost { from Prim.Native.Nat use ◌+◌ };
-ghost { from RattleGenerated.Prelude use Some };
+ghost { from Prim.Native.Nat use max, ◌+◌ };
+ghost { from RattleGenerated.Prelude use Err, Ok, Some };
+ghost { from std.List use [] };
+ghost { from std.Logic use Lift };
 ghost { from std.Path use ◌≡◌ };
 
 /// The exact total of a slice.
@@ -9,4 +11,27 @@ pub fn total(pool: &parallel::Pool, values: &[usize]) -> usize
     ensures { result ≡ mapping_specs.sum values.now }
 {
     pool.par_iter(values).map(|value| requires { ⊤ } ensures { result ≡ value.now } panics_only_if { ⊥ } { *value }).sum()
+}
+
+/// The largest decoded size, zero for an empty batch, or the first decoding error.
+#[partial]
+pub fn largest(
+    pool: &parallel::Pool, sizes: &[Result<usize, usize>],
+) -> Result<usize, parallel::IndexedError<usize>>
+    ensures maximum {
+        (peak : _) → result ≡ Ok peak → (values : _) ×
+          mapping_specs.Tries (λ input output. Lift (output ≡ input.now)) 0 sizes.now [] (Ok values) ×
+          peak ≡ mapping_specs.folded max 0 values
+    }
+    ensures failed {
+        (failure : _) → result ≡ Err failure →
+          mapping_specs.Tries (λ input output. Lift (output ≡ input.now)) 0 sizes.now [] (Err (failure.index, failure.error))
+    }
+{
+    pool.try_map_reduce(
+        sizes,
+        || requires { ⊤ } ensures { result ≡ 0 } panics_only_if { ⊥ } { 0usize },
+        |size| requires { ⊤ } ensures { result ≡ size.now } panics_only_if { ⊥ } { *size },
+        |a, b| requires { ⊤ } ensures { result ≡ max a b } panics_only_if { ⊥ } { a.max(b) },
+    )
 }

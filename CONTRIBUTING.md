@@ -46,7 +46,7 @@ the results.
 | --- | --- |
 | [Layout](layout/src/lib.rt) | Endpoints and sizes of balanced partitions, search block endpoints and reverse indices |
 | [Gather](gather/src/lib.rt) | Worker vectors joined in order, into a new or an existing vector |
-| [Mapping](mapping/src/lib.rt) | Maps, filters, partitions, counts, folds, reductions, scans, range visits and the first failure of `try_map`, `try_filter_map` and `try_filter_map_into` |
+| [Mapping](mapping/src/lib.rt) | Maps, filters, partitions, counts, folds, reductions, scans, range visits and the first failure of `try_map`, `try_map_reduce`, `try_filter_map` and `try_filter_map_into` |
 | [In place](inplace/src/lib.rt) | Chunks, windows, mutable access and writes into existing slices |
 | [Owning](owning/src/lib.rt) | `map_owned` and `join` |
 | [Pipelines](streams/src/lib.rt) | `for_each`, `flat_map` and `sum` |
@@ -66,8 +66,14 @@ one. `sum` is exact when the type's own sum adds with an associative operator
 from its identity, as it does for integers. For other types, such as floats,
 the contract gives the sum of each partition and the order they are added in.
 `for_each` and `for_each_range` state that every item had its call.
-The [exact total](examples/total/src/lib.rt) is a caller that is proved from
-these contracts.
+The [proved callers](examples/total/src/lib.rt) use these contracts to
+compute an exact sum and to find the largest decoded size or report the
+first decoding error.
+
+For `try_map_reduce`, the proof records the mapped values in input order.
+With an associative operator and two-sided identity, the result equals a
+serial fold over those values. The first failing input and its error are
+determined independently of those algebraic laws.
 
 For `try_filter_map_into`, success gives the exact retained sequence and
 bounds its length by the input length. Failure leaves the vector unchanged

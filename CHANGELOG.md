@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Add [`Pool::try_map_reduce`](examples/byte_total.rt) to reduce fallible
+  transforms without collecting mapped values. The first input error wins.
 - Add [`Pool::try_filter_map_into`](examples/reading_batches.rt) to reuse
   a vector across batches and keep its previous contents on error.
 - Add [`Pool::try_filter_map`](examples/optional_readings.rt) to skip missing

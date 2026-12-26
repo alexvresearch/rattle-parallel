@@ -22,6 +22,7 @@ where to split the work.
 | Find the first or last match after filtering | `find_first` or `find_last` | [Sensor alerts](../examples/search.rt) |
 | Return the first bad field with its position | `try_map` | [Parsing](../examples/parse.rt) |
 | Skip blanks and report the first malformed reading | `try_filter_map` (main) | [Optional readings](../examples/optional_readings.rt) |
+| Sum parsed values or report the first invalid field | `try_map_reduce` (main) | [Byte total](../examples/byte_total.rt) |
 | Keep the last good batch if parsing fails | `try_filter_map_into` (main) | [Reading batches](../examples/reading_batches.rt) |
 | Divide a task recursively or compute two results | `join` | [Fork and join](../examples/fork_join.rt) |
 | Parse two columns and report one error | `try_join` (main) | [Column parsing](../examples/try_join.rt) |
@@ -114,6 +115,11 @@ Combine these partials in a final pass. Supply a two-sided identity to
 `map_reduce` or the scans, such as zero for addition. A sum can regroup
 terms at partition boundaries. If a calculation needs a specific
 floating-point order, collect mapped values and add them sequentially.
+
+On main, use [`try_map_reduce`](../examples/byte_total.rt) when parsing can
+fail and you only need the total. Each block adds valid byte counts directly
+to its accumulator. If two fields are invalid, the earlier field's index
+and parse error reach the caller. No vector of parsed sizes is needed.
 
 ## Set a thread budget
 

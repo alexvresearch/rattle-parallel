@@ -1,0 +1,17 @@
+use parallel::Pool;
+
+fn main() {
+    let pool = Pool::with_min_len(3, 2);
+    let sizes = ["128", "512", "0", "64", "?", "80", "bad"];
+    let parse = |field: &&str| field.parse::<u64>();
+
+    // Sum valid byte counts directly, without a vector of parsed sizes.
+    let bytes = pool.try_map_reduce(&sizes[..4], || 0, parse, |a, b| a + b).unwrap();
+    assert_eq!(bytes, 704);
+    println!("{bytes} bytes");
+
+    // Both "?" and "bad" fail. Report the first field in the file.
+    let failure = pool.try_map_reduce(&sizes, || 0, parse, |a, b| a + b).unwrap_err();
+    assert_eq!(failure.index, 4);
+    println!("invalid byte count at index {}", failure.index);
+}
