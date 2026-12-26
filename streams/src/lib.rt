@@ -1,6 +1,7 @@
 //! Loops over a pipeline: for its effects, for nested items and for a total.
 
 ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from RattleGenerated.Prelude use None, Some };
 ghost { from Rattle.core.specs.Traits.Iterator use Lifted };
 ghost { from RattleLemmas.Lists use flat_map };
 ghost { from std.Logic use ◌⊎◌ };
@@ -171,6 +172,137 @@ where
             panics_only_if { ⊤ }
         { Some(f(input)) },
     )
+}
+
+/// A missing subtotal contributes nothing, even when it spans a whole block.
+#[inline(always)]
+#[partial]
+fn merge<U: Drop, G: Drop + Fn<0>(U, U) -> U>(left: Option<U>, right: Option<U>, combine: &G) -> Option<U>
+    requires { (arguments : _) → G-Fn.pre combine.now arguments }
+    ensures { (function : _) → mapping_specs.Operates (G-Fn.post combine.now) function → result ≡ mapping_specs.merge function left right }
+{
+    match (left, right) {
+        (Some(a), Some(b)) => Some(combine(a, b)),
+        (None, part) => part,
+        (part, None) => part,
+    }
+}
+
+/// Continue the block's running total through a single local iterator.
+#[inline(always)]
+#[partial]
+fn reduce_group<I, G>(group: I, mut total: Option<I::Item>, combine: &G) -> Option<I::Item>
+where
+    I: Drop + IntoIterator,
+    I::Item: Drop,
+    I::IntoIter: Drop,
+    G: Drop + Fn<0>(I::Item, I::Item) -> I::Item,
+    requires { (arguments : _) → G-Fn.pre combine.now arguments }
+    ensures {
+        (items : _) × specs.Emitted I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives (Some group) items
+          × specs.Accumulates (G-Fn.post combine.now) total items result
+    }
+{
+    for item in group {
+        total = merge(total, Some(item), combine);
+    }
+    total
+}
+
+/// The expanded sequence exists only in the proof. Each block returns one total.
+#[derive_where(Drop)]
+#[keyed_by(Fn, IntoIterator)]
+struct Total<'s, 'a, T, I: IntoIterator, F: Fn<0>(&'a T) -> Option<I>, G: Fn<0>(I::Item, I::Item) -> I::Item>
+where
+    I::Item: Drop,
+{
+    value: Option<I::Item>,
+    inputs: &'a [T],
+    f: &'s F,
+    combine: &'s G,
+    ghost reduced: {
+        specs.Reduces (specs.UnrollsSome (F-Fn.post f.now) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives)
+          (G-Fn.post combine.now) inputs.now None value
+    },
+}
+
+#[partial]
+fn reduce_each<'s, 'a, T, I, F, G>(inputs: &'a [T], f: &'s F, combine: &'s G) -> Total<'s, 'a, T, I, F, G>
+where
+    I: Drop + IntoIterator,
+    I::Item: Drop,
+    I::IntoIter: Drop,
+    F: Drop + Fn<0>(&'a T) -> Option<I>,
+    G: Drop + Fn<0>(I::Item, I::Item) -> I::Item,
+    requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+    requires combines { (arguments : _) → G-Fn.pre combine.now arguments }
+    ensures { (result.inputs ≡ inputs) × (result.f ≡ f) × (result.combine ≡ combine) }
+{
+    let mut total = None;
+    for input in inputs {
+        if let Some(group) = f(input) {
+            total = reduce_group(group, total, combine);
+        }
+    }
+    Total { value: total, inputs, f, combine }
+}
+
+#[partial]
+fn join_totals<'s, 'a, T, I, F, G>(parts: Vec<Total<'s, 'a, T, I, F, G>>, f: &'s F, combine: &'s G) -> Option<I::Item>
+where
+    I: Drop + IntoIterator,
+    I::Item: Drop,
+    F: Drop + Fn<0>(&'a T) -> Option<I>,
+    G: Drop + Fn<0>(I::Item, I::Item) -> I::Item,
+    requires same { specs.Each (λ part. (part.f ≡ f) × (part.combine ≡ combine)) parts }
+    requires combines { (arguments : _) → G-Fn.pre combine.now arguments }
+    ensures {
+        specs.Reduces (specs.UnrollsSome (F-Fn.post f.now) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives)
+          (G-Fn.post combine.now) (flat_map (λ part. part.inputs.now) parts) None result
+    }
+{
+    let mut total = None;
+    for part in parts {
+        total = merge(total, part.value, combine);
+    }
+    total
+}
+
+/// Reduce expanded items on their worker, then merge the subtotals in order.
+#[partial]
+pub fn reduce_expanded<'a, T, I, F, G>(
+    workers: &pool::Pool,
+    parts: usize,
+    inputs: &'a [T],
+    f: F,
+    combine: G,
+) -> Option<I::Item>
+where
+    T: Sync,
+    I: Drop + IntoIterator,
+    I::Item: Drop + Send,
+    I::IntoIter: Drop,
+    F: Drop + Fn<0>(&'a T) -> Option<I> + Sync,
+    G: Drop + Fn<0>(I::Item, I::Item) -> I::Item + Sync,
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires combines { (arguments : _) → G-Fn.pre combine arguments }
+    ensures {
+        specs.Reduces (specs.UnrollsSome (F-Fn.post f) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives)
+          (G-Fn.post combine) inputs.now None result
+    }
+{
+    let totals = mapping::map_partitions_aside(
+        workers,
+        parts,
+        inputs,
+        |_, items|
+            requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+            requires combines { (arguments : _) → G-Fn.pre combine.now arguments }
+            ensures { (result.inputs ≡ items) × (result.f ≡ f) × (result.combine ≡ combine) }
+            panics_only_if { ⊤ }
+        { reduce_each(items, &f, &combine) },
+    );
+    join_totals(totals, &f, &combine)
 }
 
 /// What a step keeps of some inputs, one at a time.

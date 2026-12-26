@@ -9,6 +9,7 @@ use Rattle.streams.specs as specs
 from Rattle.core.specs.Traits.Iterator use Lifted, Steps, YieldsFirst
 from Rattle.goal_lemmas.specs.Bridge {𝓁} use maps_each
 from Rattle.streams.crate.proofs.Blocks use all-present, alone, each-part, expands-append, grown, same-blocks, same-items, visits-blocks
+from Rattle.streams.crate.proofs.Blocks use accumulated, merged, unchanged
 from Rattle.streams.crate.proofs.Sums use collected, drains-kept, drains-list, same-totals, total-blocks
 from Rattle.streams.types use Outputs
 from native.List use length
@@ -127,6 +128,86 @@ pub expand-returns : goal.expand-returns-goal
 expand-returns generics known =
     all-present (generics.F-Fn.post known.args.f) generics.I-IntoIterator.into_iter_gives
       generics.I-IntoIter-Iterator.next_gives known.args.inputs.now known.expand_some.result known.expand_some.ensures.value
+
+pub reduce_group-loop-item-preserved : goal.reduce_group-loop-item-preserved-goal
+reduce_group-loop-item-preserved generics known = λ tail result drains later.
+    let item = known.in-Some.field-0 in
+    let op = generics.G-Fn.post known.args.combine.now in
+    let start = known.loop-item.total in
+    let next = known.merge-total.result in
+    known.loop-item.invariant (item ∷ tail) result
+      (known.borrow-next.new, rw known.in-Some.is at known.next.ensures.value, drains)
+      (accumulated op start next result [ item ] tail
+        (merged op start (Some item) next [ item ] (λ _ _ _. refl) known.merge-total.ensures.value)
+        later)
+
+pub reduce_group-returns : goal.reduce_group-returns-goal
+reduce_group-returns generics known =
+    known.loop-item.invariant [] known.loop-item.total
+      (known.borrow-next.new, rw known.in-None.is at known.next.ensures.value)
+      (unchanged (generics.G-Fn.post known.args.combine.now) known.loop-item.total)
+
+pub reduce_each-loop-input-preserved : goal.reduce_each-loop-input-preserved-goal
+reduce_each-loop-input-preserved generics known = λ result later.
+    let steps : known.loop-input.input-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let op = generics.G-Fn.post known.args.combine.now in
+    let (tail, others, rest) = later in
+    elim known.after-match-f.branch [
+      inl kept ↦
+        let (items, emitted, here) = kept.reduce_group-total.ensures.value in
+        known.loop-input.invariant result (rw steps
+          ( items ++ tail
+          , (items, tail, (Some kept.in-Some-f.field-0, rw kept.in-Some-f.is at known.f.ensures.value, emitted), others, refl)
+          , accumulated op known.loop-input.total kept.reduce_group-total.result result items tail here
+              (rw kept.total-is at rest) ))
+    | inr skipped ↦
+        known.loop-input.invariant result (rw steps
+          ( tail
+          , ([], tail, (None, rw skipped.in-None.is at known.f.ensures.value, record { lower = refl }), others, refl)
+          , rw skipped.total-is at rest ))
+    ]
+
+pub join_totals-loop-part-preserved : goal.join_totals-loop-part-preserved-goal
+join_totals-loop-part-preserved generics known =
+    let part = known.in-Some.field-0 in
+    let steps : known.loop-part.part-iterator ≡ part ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let same = rw steps at known.loop-part.invariant.0 in
+    let gives = specs.UnrollsSome (generics.F-Fn.post known.args.f.now) generics.I-IntoIterator.into_iter_gives
+      generics.I-IntoIter-Iterator.next_gives in
+    let op = generics.G-Fn.post known.args.combine.now in
+    let (items, here, reduced) = known.ranges-part.part-invariant.reduced in
+    let block = merged op known.loop-part.total part.value known.merge-total.result items
+      (rw same.0.1 at reduced) known.merge-total.ensures.value in
+    ( same.1
+    , λ result later.
+        let (tail, others, rest) = later in
+        known.loop-part.invariant.1 result (rw steps
+          ( items ++ tail
+          , expands-append gives part.inputs.now (flat_map (λ part. part.inputs.now) known.borrow-next.new)
+              items tail (rw same.0.0 at here) others
+          , accumulated op known.loop-part.total known.merge-total.result result items tail block rest )) )
+
+pub reduce_expanded-join_totals-requires-clause-same : goal.reduce_expanded-join_totals-requires-clause-same-goal
+reduce_expanded-join_totals-requires-clause-same generics known =
+    let (blocks, _, each) = known.map_partitions_aside-totals.ensures.cut in
+    each-part (λ part. (part.f ≡ record { now = known.args.f }) × (part.combine ≡ record { now = known.args.combine }))
+      blocks known.map_partitions_aside-totals.result
+      (maps_each (λ _ part. (part.f ≡ record { now = known.args.f }) × (part.combine ≡ record { now = known.args.combine }))
+        (λ block part gives. (gives.lower.1, gives.lower.2)) blocks known.map_partitions_aside-totals.result each)
+
+pub reduce_expanded-returns : goal.reduce_expanded-returns-goal
+reduce_expanded-returns generics known =
+    let (blocks, cuts, each) = known.map_partitions_aside-totals.ensures.cut in
+    let parts = known.map_partitions_aside-totals.result in
+    let gives = specs.UnrollsSome (generics.F-Fn.post known.args.f) generics.I-IntoIterator.into_iter_gives
+      generics.I-IntoIter-Iterator.next_gives in
+    subst (λ it. specs.Reduces gives (generics.G-Fn.post known.args.combine) it None known.join_totals.result)
+      (same-blocks (λ block. block.1.now) (λ part. part.inputs.now) blocks parts
+        (maps_each (λ block part. part.inputs.now ≡ block.1.now) (λ block part gives. ap (λ it. it.now) gives.lower.0)
+          blocks parts each) ∙ cuts.0)
+      known.join_totals.ensures.value
 
 pub sum_each-returns : goal.sum_each-returns-goal
 sum_each-returns generics known = λ kept function zero computes by.

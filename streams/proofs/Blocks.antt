@@ -1,9 +1,9 @@
 -- What the blocks give, joined in order, is what the whole input gives.
 mod Blocks where
 from Rattle.core.specs.Traits.Iterator use Steps
-from Rattle.mapping.specs use Mapped
-from Rattle.streams.specs use Each, Emitted, Expands, Unrolls, UnrollsSome, Visits
-from RattleGenerated.Prelude use Option, Some, ⊤
+from Rattle.mapping.specs use Associative, Mapped, Operates, folded, merge, reduced
+from Rattle.streams.specs use Accumulates, Each, Emitted, Expands, Unrolls, UnrollsSome, Visits, running
+from RattleGenerated.Prelude use None, Option, Some, ⊤
 from RattleLemmas.Lists use flat_map
 from RattleLemmas.Quantifiers use AllZip
 from RattleOwnership.References use RefValue
@@ -36,6 +36,59 @@ mod _ {ℓ} {T U : Type 0} (gives : RefValue T → List U → Type ℓ) where
   expands-append (_ ∷ rest) back first second (here, more, given, others, whole) later =
       ( here, more ++ second, given, expands-append rest back more second others later
       , ap (λ it. it ++ second) whole ∙ append_assoc here more second )
+
+-- Inside a block each item immediately advances the running reduction.
+mod _ {U : Type 0} (function : U → U → U) where
+  running-empty : (start : Option U) → start ≡ running function start []
+  running-empty None = refl
+  running-empty (Some _) = refl
+
+  running-step : (start : Option U) (item : U) (rest : List U)
+      → running function (merge function start (Some item)) rest ≡ running function start (item ∷ rest)
+  running-step None _ _ = refl
+  running-step (Some _) _ _ = refl
+
+  running-append : (start : Option U) (front back : List U)
+      → running function (running function start front) back ≡ running function start (front ++ back)
+  running-append start [] back = ap (λ it. running function it back) (sym (running-empty start))
+  running-append start (item ∷ rest) back =
+      ap (λ it. running function it back) (sym (running-step start item rest))
+        ∙ running-append (merge function start (Some item)) rest back
+        ∙ running-step start item (rest ++ back)
+
+  -- Associativity permits replacing a complete block by its one subtotal.
+  mod _ (associative : Associative function) where
+    fold-shift : (start item : U) (rest : List U)
+        → function start (folded function item rest) ≡ folded function (function start item) rest
+    fold-shift _ _ [] = refl
+    fold-shift start item (next ∷ rest) =
+        fold-shift start (function item next) rest
+          ∙ ap (λ it. folded function it rest) (sym (associative start item next))
+
+    regroup : (start : Option U) (items : List U)
+        → merge function start (reduced function items) ≡ running function start items
+    regroup None _ = refl
+    regroup (Some _) [] = refl
+    regroup (Some start) (item ∷ rest) = ap (λ it. Some it) (fold-shift start item rest)
+
+mod _ {U : Type 0} (op : U × U → U → Type 0) where
+  pub unchanged : (start : Option U) → Accumulates op start [] start
+  unchanged start function _ _ = running-empty function start
+
+  pub accumulated : (start next result : Option U) (front back : List U)
+      → Accumulates op start front next → Accumulates op next back result
+      → Accumulates op start (front ++ back) result
+  accumulated start next result front back here later function by assoc =
+      later function by assoc ∙ ap (λ it. running function it back) (here function by assoc)
+        ∙ running-append function start front back
+
+  pub merged : (start part result : Option U) (items : List U)
+      → Accumulates op None items part
+      → ((function : _) → Operates op function → result ≡ merge function start part)
+      → Accumulates op start items result
+  merged start part result items block joined function by assoc =
+      joined function by ∙ ap (merge function start) (block function by assoc)
+        ∙ regroup function assoc start items
 
 -- Eager expansion always produces a group. Forget its Some wrapper.
 mod _ {ℓ} {T U I S : Type 0} (post : RefValue T → I → Type 0)

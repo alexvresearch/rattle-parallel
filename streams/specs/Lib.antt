@@ -1,6 +1,6 @@
 from Prim.Native.Nat use ℕ
 from Rattle.core.specs.Traits.Iterator use Drains, Steps
-from Rattle.mapping.specs use folded, survivors
+from Rattle.mapping.specs use Associative, Operates, folded, reduced, survivors
 from RattleGenerated.Prelude use None, Option, Some, ⊤
 from RattleOwnership.References use RefValue
 from std.Bool use Bool, true
@@ -39,6 +39,23 @@ abbrev pub UnrollsSome {ℓ} : {T U I S : Type 0} → (RefValue T → Option I �
     → RefValue T → List U → Type ℓ
 UnrollsSome {T} {U} {I} {S} post into steps input items =
     (given : Option I) × post input given × Emitted into steps given items
+
+-- Continue the reduction from a possibly empty prefix. With None as the
+-- starting value the right side is exactly the serial reduction of items.
+abbrev pub running : {U : Type 0} → (U → U → U) → Option U → List U → Option U
+running function None items = reduced function items
+running function (Some start) items = Some (folded function start items)
+
+abbrev pub Accumulates : {U : Type 0} → (U × U → U → Type 0) → Option U → List U → Option U → Type 0
+Accumulates {U} op start items result =
+    (function : U → U → U) → Operates op function → Associative function
+      → result ≡ running function start items
+
+-- Use the same inner sequences as collection, including empty and skipped groups.
+abbrev pub Reduces {ℓ} : {T U : Type 0} → (RefValue T → List U → Type ℓ) → (U × U → U → Type 0)
+    → List T → Option U → Option U → Type ℓ
+Reduces {T} {U} gives op inputs start result =
+    (items : List U) × Expands gives inputs items × Accumulates op start items result
 
 -- One call to `next`. It passes over the inputs for which the step gives nothing.
 abbrev pub Passes : {T U : Type 0} → (RefValue T → Option U → Type 0) → List T → Option U → List T → Type 0

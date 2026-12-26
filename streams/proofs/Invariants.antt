@@ -3,6 +3,7 @@ mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.goal_lemmas.specs.Loops as loops
 use Rattle.streams.crate.given {𝓁} as goal
 use Rattle.streams.specs as specs
+from Rattle.core.specs.Traits.Iterator use Drains
 from RattleLemmas.Lists use flat_map
 from std.List use List, ◌++◌
 from std.Path use ◌≡◌
@@ -27,6 +28,35 @@ join_parts generics = record {
   loop-part-2 = λ now. specs.Each (λ part. part.f ≡ now.f) now.part-iterator × ((tail : List _)
     → specs.Expands (specs.UnrollsSome (generics.F-Fn.post now.f.now) generics.I-IntoIterator.into_iter_gives generics.I-IntoIter-Iterator.next_gives) (flat_map (λ part. part.inputs.now) now.part-iterator) tail
     → specs.Expands (specs.UnrollsSome (generics.F-Fn.post now.f.now) generics.I-IntoIterator.into_iter_gives generics.I-IntoIter-Iterator.next_gives) (flat_map (λ part. part.inputs.now) now.args.parts) (now.joined ++ tail));
+}
+
+-- Extending the current total by the remaining items completes the original reduction.
+abbrev pub reduce_group : (generics : _) → goal.reduce_group-given {𝓁} generics
+reduce_group generics = record {
+  loop-item = λ now. (tail : List _) (result : _)
+    → Drains generics.I-IntoIter-Iterator.next_gives now.item-iterator tail
+    → specs.Accumulates (generics.G-Fn.post now.combine.now) now.total tail result
+    → (items : _) × specs.Emitted generics.I-IntoIterator.into_iter_gives generics.I-IntoIter-Iterator.next_gives (Some now.args.group) items
+      × specs.Accumulates (generics.G-Fn.post now.combine.now) now.args.total items result;
+}
+
+abbrev pub reduce_each : (generics : _) → goal.reduce_each-given {𝓁} generics
+reduce_each generics = record {
+  loop-input = λ now. (result : _)
+    → specs.Reduces (specs.UnrollsSome (generics.F-Fn.post now.f.now) generics.I-IntoIterator.into_iter_gives generics.I-IntoIter-Iterator.next_gives)
+        (generics.G-Fn.post now.combine.now) now.input-iterator now.total result
+    → specs.Reduces (specs.UnrollsSome (generics.F-Fn.post now.f.now) generics.I-IntoIterator.into_iter_gives generics.I-IntoIter-Iterator.next_gives)
+        (generics.G-Fn.post now.combine.now) now.inputs.now None result;
+}
+
+abbrev pub join_totals : (generics : _) → goal.join_totals-given {𝓁} generics
+join_totals generics = record {
+  loop-part = λ now. specs.Each (λ part. (part.f ≡ now.f) × (part.combine ≡ now.combine)) now.part-iterator
+    × ((result : _)
+      → specs.Reduces (specs.UnrollsSome (generics.F-Fn.post now.f.now) generics.I-IntoIterator.into_iter_gives generics.I-IntoIter-Iterator.next_gives)
+          (generics.G-Fn.post now.combine.now) (flat_map (λ part. part.inputs.now) now.part-iterator) now.total result
+      → specs.Reduces (specs.UnrollsSome (generics.F-Fn.post now.f.now) generics.I-IntoIterator.into_iter_gives generics.I-IntoIter-Iterator.next_gives)
+          (generics.G-Fn.post now.combine.now) (flat_map (λ part. part.inputs.now) now.args.parts) None result);
 }
 
 abbrev pub impl-Iterator-for-Outputs-s-a-T-U-F-next : (generics : _) → goal.impl-Iterator-for-Outputs-s-a-T-U-F-next-given {0} generics

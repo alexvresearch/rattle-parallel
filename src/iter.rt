@@ -41,6 +41,52 @@ impl<'p, 'a, T: Sync, F> FlatMap<'p, 'a, T, F> {
         let (pool, input) = (self.outer.pool, self.outer.input);
         streams::expand_some(&pool.inner, pool.partitions(input.len()), input, self.outer.step)
     }
+
+    /// Reduce each group as it is drained. Use an associative operation.
+    /// Return None if no inner iterator yields an item.
+    #[partial]
+    pub fn reduce_with<I, G>(self, combine: G) -> Option<I::Item>
+    where
+        I: Drop + IntoIterator,
+        I::Item: Drop + Send,
+        I::IntoIter: Drop,
+        F: Drop + Fn<0>(&'a T) -> Option<I> + Sync,
+        G: Drop + Fn<0>(I::Item, I::Item) -> I::Item + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre self.outer.step arguments }
+        requires combines { (arguments : _) → G-Fn.pre combine arguments }
+        ensures {
+            streams_specs.Reduces (streams_specs.UnrollsSome (F-Fn.post self.outer.step) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives)
+              (G-Fn.post combine) self.outer.input.now None result
+        }
+    {
+        let (pool, input) = (self.outer.pool, self.outer.input);
+        streams::reduce_expanded(&pool.inner, pool.partitions(input.len()), input, self.outer.step, combine)
+    }
+
+    /// As in reduce_with, calling identity() only when no item was yielded.
+    #[partial]
+    pub fn reduce<I, Z, G>(self, identity: Z, combine: G) -> I::Item
+    where
+        I: Drop + IntoIterator,
+        I::Item: Drop + Send,
+        I::IntoIter: Drop,
+        F: Drop + Fn<0>(&'a T) -> Option<I> + Sync,
+        Z: Drop + FnOnce<0>() -> I::Item,
+        G: Drop + Fn<0>(I::Item, I::Item) -> I::Item + Sync,
+        requires starts { (arguments : _) → Z-FnOnce.pre identity arguments }
+        requires accepts { (arguments : _) → F-Fn.pre self.outer.step arguments }
+        requires combines { (arguments : _) → G-Fn.pre combine arguments }
+        ensures {
+            (answer : _) × streams_specs.Reduces (streams_specs.UnrollsSome (F-Fn.post self.outer.step) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives)
+              (G-Fn.post combine) self.outer.input.now None answer
+              × elim answer [ Some total ↦ result ≡ total | None ↦ Z-FnOnce.post identity tt result ]
+        }
+    {
+        match self.reduce_with(combine) {
+            Some(total) => total,
+            None => identity(),
+        }
+    }
 }
 
 impl Pool {
@@ -136,7 +182,7 @@ where
         }
     }
 
-    /// Expand each surviving item only when the result is collected.
+    /// Expand each surviving item only when the result is collected or reduced.
     pub fn flat_map<I, G>(self, f: G) -> FlatMap<'p, 'a, T, impl Drop + Fn<0>(&'a T) -> Option<I> + Sync>
     where
         I: Drop + IntoIterator,

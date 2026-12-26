@@ -102,9 +102,92 @@ fn retained_values() {
     assert_eq!(owned, expected.iter().map(|text| text.to_string()).collect::<Vec<_>>());
 }
 
+fn reduces_as_items_arrive() {
+    let pool = Pool::new(1);
+    let produced = AtomicUsize::new(0);
+    let combined = AtomicUsize::new(0);
+    let seen = &produced;
+    let merged = &combined;
+    let rows = [(0usize, 2usize), (2, 0), (2, 1), (3, 4)];
+    let answer = pool.par_iter(&rows)
+        .map(|row| {
+            // Each preceding group was drained before mapping this row.
+            assert_eq!(produced.load(Ordering::Relaxed), row.0);
+            row.1
+        })
+        .flat_map(move |n| (0..n).map(move |pos| {
+            // Every earlier item has already gone into the one running total.
+            let before = seen.fetch_add(1, Ordering::Relaxed);
+            assert_eq!(merged.load(Ordering::Relaxed), before.saturating_sub(1));
+            pos.to_string()
+        }))
+        .reduce_with(|left, right| {
+            combined.fetch_add(1, Ordering::Relaxed);
+            left + &right
+        });
+    assert_eq!(answer.unwrap(), "0100123");
+    assert_eq!(combined.load(Ordering::Relaxed), 6);
+}
+
+fn empty_fallback() {
+    let calls = AtomicUsize::new(0);
+    let pool = Pool::with_min_len(3, 1);
+    for (sizes, expected) in [
+        (&[][..], 99usize),
+        (&[0usize, 0, 0][..], 99),
+        (&[7, 8][..], 99),
+        (&[0, 1, 7, 3, 0][..], 3),
+    ] {
+        let value = pool.par_iter(sizes)
+            .filter(|size| **size < 7)
+            .flat_map(|size| 0..*size)
+            .reduce(|| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                99
+            }, |a, b| a + b);
+        assert_eq!(value, expected);
+    }
+    assert_eq!(calls.load(Ordering::Relaxed), 3);
+}
+
+fn ordered_reduction() {
+    let rows = [
+        vec![],
+        vec![String::from("first"), String::from("a")],
+        vec![String::from("skip")],
+        vec![],
+        vec![String::from("b"), String::from("b"), String::from("c")],
+        vec![String::from("d"), String::from("last")],
+        vec![],
+    ];
+    for workers in [1usize, 2, 5] {
+        for grain in [1usize, 2, 8] {
+            let pool = Pool::with_min_len(workers, grain);
+            let joined = pool.par_iter(&rows)
+                .filter_map(|row| if row.len() == 1 { None } else { Some(row) })
+                .flat_map(|row| row.iter().map(|word| word.clone()))
+                .reduce_with(|a, b| a + &b);
+            assert_eq!(joined.unwrap(), "firstabbcdlast");
+            let none = pool.par_iter(&rows)
+                .filter(|row| row.is_empty())
+                .flat_map(|row| row.iter())
+                .reduce_with(|a, _| a);
+            assert!(none.is_none());
+        }
+    }
+    let last = {
+        let pool = Pool::with_min_len(3, 1);
+        pool.par_iter(&rows).flat_map(|row| row.iter()).reduce_with(|_, b| b)
+    };
+    assert_eq!(last, Some(&rows[5][1]));
+}
+
 fn main() {
     callback_timing();
     uneven_groups();
     retained_values();
+    reduces_as_items_arrive();
+    empty_fallback();
+    ordered_reduction();
     println!("lazy expansion ok");
 }
