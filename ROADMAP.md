@@ -10,7 +10,7 @@ and exposes its own API. There is no drop-in compatibility guarantee.
 | Area | Supported today | Limits |
 | --- | --- | --- |
 | Data sources | Borrowed slices, owned vectors, integer ranges, windows and chunks | Lazy chains start from borrowed slices. |
-| Pipelines | Lazy map, filter and filter-map, ordered collection, reductions and search | `flat_map` collects eagerly. Each inner iterator runs locally. |
+| Pipelines | Lazy map, filter, filter-map and [expansion](examples/pick_list.rt), ordered collection, reductions and search | `ParIter::flat_map` ends in `collect()`. Each inner iterator runs locally. |
 | Fallible reductions | [`try_map_reduce`](examples/byte_total.rt) combines one accumulator per block and reports the earliest input error. | Only the map can fail. Combining requires associativity and a two-sided identity. |
 | Output buffers | [Fixed-size transforms](examples/buffers.rt) overwrite slices. [Filtered collections](examples/filtered_batches.rt) replace a vector's contents and can reuse its capacity. [Fallible batches](examples/reading_batches.rt) preserve the last result on error. | Fixed-size transforms require one initialized slot per input. Parallel filters use temporary vectors. Fallible batches need temporary space even on one thread. |
 | Scheduling | Reusable pools, grain control, partitions, nested `join` and [`try_join`](examples/try_join.rt) | Closures must tolerate serial execution. `try_join` waits for both jobs and gives the left error priority. |
@@ -29,7 +29,7 @@ and exposes its own API. There is no drop-in compatibility guarantee.
 ## Later
 
 - Broaden [parallel iterator](https://docs.rs/rayon/1.12.0/rayon/iter/trait.ParallelIterator.html)
-  support to include lazy expansion, more source types and collection targets.
+  support to include reductions after expansion, more source types and collection targets.
 - Explore scoped tasks beyond binary joins. Define what happens when a
   nested task fails before exposing a spawning API.
 

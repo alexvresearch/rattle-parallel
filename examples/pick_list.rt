@@ -1,0 +1,21 @@
+use parallel::Pool;
+
+fn main() {
+    // Each order carries an ID, a release flag and the items in packing order.
+    let orders = [
+        (103, true, "tape glue"),
+        (104, false, "ink"),
+        (105, true, ""),
+        (106, true, "pen pen pad"),
+    ];
+    let pool = Pool::with_min_len(3, 1);
+    let picks = pool.par_iter(&orders)
+        .filter(|order| order.1)
+        .flat_map(|order| order.2.split_whitespace().map(move |sku| (order.0, sku)))
+        .collect();
+
+    assert_eq!(picks, vec![(103, "tape"), (103, "glue"), (106, "pen"), (106, "pen"), (106, "pad")]);
+    for (id, sku) in picks {
+        println!("Order {id}  {sku}");
+    }
+}

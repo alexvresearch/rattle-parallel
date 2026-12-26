@@ -59,10 +59,13 @@ same answer for the same item. Sorts need a total order. Results that clone
 items need clones equal to the originals.
 
 The [public functions](src) restate these results. On an iterator, `map`,
-`filter` and `filter_map` link the combined step to the callbacks passed in,
-so a whole pipeline can be followed from `par_iter` to its result. `min` and
-`max` need no condition on the order, since `Ord` already promises a total
-one. `sum` is exact when the type's own sum adds with an associative operator
+`filter`, `filter_map` and `flat_map` link the combined step to the callbacks
+passed in, so a whole pipeline can be followed from `par_iter` to its result.
+`FlatMap::collect` joins the inner sequences in input order. A skipped input
+contributes an empty sequence.
+
+`min` and `max` need no condition on the order, since `Ord` already promises
+a total one. `sum` is exact when the type's own sum adds with an associative operator
 from its identity, as it does for integers. For other types, such as floats,
 the contract gives the sum of each partition and the order they are added in.
 `for_each` and `for_each_range` state that every item had its call.

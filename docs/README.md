@@ -15,6 +15,7 @@ where to split the work.
 | Combine inputs of equal length | `zip_map` | [Length checks](../tests/indexed.rt) |
 | Collect a changing number of results | `filter_into`, `filter_map_into` or `collect_into_vec` | [Filtered batches](../examples/filtered_batches.rt) |
 | Visit a range or expand a row into many records | `map_range` and `flat_map` | [Word index](../examples/index.rt) |
+| Expand filtered rows in order | `par_iter`, `flat_map` and `collect` (main) | [Pick list](../examples/pick_list.rt) |
 | Split data by a predicate | `filter`, `filter_map` or `partition` | [Selection](../tests/select.rt) |
 | Process fixed batches or sliding windows | `map_chunks` or `map_windows` | [Window boundaries](../tests/chunks.rt) |
 | Change records and compute running totals | `for_each_chunk_mut` and `scan_inclusive` | [Batches](../examples/batches.rt) |
@@ -53,7 +54,7 @@ vector holds `[404, 503]`, then `[404]`, then `[]`. No stale result remains.
 
 Use `filter_into` to keep matching rows. Use `filter_map_into` to produce
 a different type or borrow part of each row. If you already have a chain of
-adapters, end it with `collect_into_vec(&mut output)`. Each call replaces
+maps and filters, end it with `collect_into_vec(&mut output)`. Each call replaces
 the old contents. Reserve the expected output size once if you know it.
 
 For fallible callbacks on main, use `try_filter_map_into`. The
@@ -75,6 +76,11 @@ The pool can finish partitions in any order. Collection puts them back in
 input order. In the [word index](../examples/index.rt), `flat_map` reads
 lines independently and expands each line into words. The stable key sort
 then groups identical words while retaining ascending line numbers.
+
+To expand selected rows on main, add `flat_map` after a filter and finish
+with `collect()`. The [pick list](../examples/pick_list.rt) skips held orders
+before reading their items. Released orders stay in their original order,
+and two pens on one order appear as two consecutive picks.
 
 Write to a file or emit events **after** collecting if their order matters.
 In the [parser](../examples/parse.rt), failures at indices 2 and 4 produce an

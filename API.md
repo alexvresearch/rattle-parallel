@@ -117,8 +117,9 @@ chain once. [Example](examples/pipeline.rt)
 | `map(f)` | Transform an item by value. The initial item type is `&T`. |
 | `filter(keep)` | Borrow an item to decide whether to keep it. For a fresh slice iterator this is `&&T`. |
 | `filter_map(f)` | Transform and optionally discard an item. Later callbacks see only retained items. |
+| `flat_map(f)` (main) | Turn each surviving item into an `IntoIterator`. Returns a lazy `FlatMap` with one terminal, `collect()`. |
 
-| Terminal | Result |
+| `ParIter` terminal | Result |
 | --- | --- |
 | `collect()` | A vector in original relative order. The pipeline may borrow from the input. |
 | `collect_into_vec(output)` | Replace a mutable vector with surviving items in input order. The vector follows the same reuse rules as `filter_map_into`. |
@@ -130,6 +131,28 @@ chain once. [Example](examples/pipeline.rt)
 | `find_first(matches)`, `find_last(matches)` | Borrow each candidate and return the first or last surviving match in input order, or `None`. |
 | `any(matches)`, `all(matches)` | Pass each candidate by value. On an empty pipeline, return false and true respectively. |
 | `for_each(f)` | Run an action for each surviving item. Effects are unordered. |
+
+### Expand retained items (main)
+
+In the [pick list](examples/pick_list.rt), only released orders contribute items.
+
+```rust
+let picks = pool.par_iter(&orders)
+    .filter(|order| order.1)
+    .flat_map(|order| order.2.split_whitespace().map(move |sku| (order.0, sku)))
+    .collect();
+```
+
+`FlatMap::collect()` runs the preceding stages and calls the expansion once
+per surviving item. Empty groups add nothing. Each worker drains an inner
+iterator before advancing to its next input. The result keeps outer and inner
+order, including duplicates. Items can borrow from the input and must be
+`Send`. The iterator itself stays on the worker.
+
+The pool sets partition sizes from the original input length. When work
+splits, the call starts threads and joins their output vectors in order.
+No intermediate vector holds the retained inputs. For immediate expansion
+of every input, use `pool.flat_map(&xs, f)`.
 
 ## Reductions, scans and search
 
