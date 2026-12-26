@@ -16,10 +16,17 @@ thread. Do not depend on the order of its side effects.
 | `parallel::bounds(len, parts, i)` | Half-open range `(start, end)` for part `i`. Earlier parts get any remainder. Returns `(len, len)` if `i >= parts`, including zero parts. |
 | `pool.map_partitions(xs, f)` | Call `f(start, slice)` once for each nonempty balanced partition. The first argument is an absolute element offset. |
 | `pool.join(left, right)` | Invoke two independent `FnOnce` closures, then return their results as a pair in argument order. With one worker, run left first. Nested calls can reuse the same pool. |
+| `pool.try_join(left, right)` (main) | Run both jobs returning `Result<A, E>` and `Result<B, E>`. Return `Ok((a, b))` on success or the error on failure. If both fail, return the left error. |
 
 The budget describes active work. The upstream scheduler may keep spare
 threads for nested calls. The caller participates. Avoid blocking waits
-between callbacks, including in `join`. The pool can execute jobs sequentially.
+between callbacks, including in `join` and `try_join`. The pool can execute
+jobs sequentially.
+
+An `Err` in [`try_join`](examples/try_join.rt) never cancels the other job.
+The pool drops the unused value or error before returning. Neither job
+may panic, and dropping either closure, value or error must be panic-free.
+`try_join` does not catch panics.
 
 With one worker or less than two grains of input, `map` and the balanced
 partition operations take a serial path. Larger plain maps use the upstream

@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Add [`Pool::try_join`](examples/try_join.rt) for two independent fallible
+  jobs. Both run, and the left error wins if both fail.
 - `./run` can use a [compiler that you built](docs/install.md#use-a-compiler-that-you-built)
   from Anthropic's source. Set `RATTLE_SOURCE` to the checkout.
 

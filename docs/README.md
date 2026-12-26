@@ -22,6 +22,7 @@ where to split the work.
 | Find the first or last match after filtering | `find_first` or `find_last` | [Sensor alerts](../examples/search.rt) |
 | Return the first bad field with its position | `try_map` | [Parsing](../examples/parse.rt) |
 | Divide a task recursively or compute two results | `join` | [Fork and join](../examples/fork_join.rt) |
+| Parse two columns and report one error | `try_join` (main) | [Column parsing](../examples/try_join.rt) |
 
 Pass any linked program to the runner, for example `./run examples/index.rt`.
 
@@ -116,6 +117,10 @@ the compute-and-sum median from 2.87 ms to 0.84 ms. Ordinary map had a
 lower median with one worker at the same size. When you repeat a transform
 over batches of equal length, try `map_into` to reuse the destination.
 
-Within `join`, either closure can itself call into the pool. Keep the tasks
-independent. One task waiting for a signal from the other can deadlock if
-the pool runs them sequentially.
+Within `join` or `try_join`, either closure can call into the same pool.
+Keep the tasks independent. One task waiting for a signal from the other
+can deadlock if the pool runs them sequentially.
+
+On main, [`try_join`](../examples/try_join.rt) waits for both callbacks.
+If both columns contain bad data, the left column's error wins even when
+the right column fails on an earlier row. Use `join` to keep both results.

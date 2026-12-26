@@ -1,0 +1,26 @@
+use parallel::Pool;
+
+fn parse_column<'a>(pool: &Pool, name: &'a str, fields: &[&str]) -> Result<Vec<u64>, (&'a str, usize)> {
+    match pool.try_map(fields, |s| s.parse::<u64>()) {
+        Ok(values) => Ok(values),
+        Err(failure) => Err((name, failure.index)),
+    }
+}
+
+fn main() {
+    let pool = Pool::with_min_len(4, 1);
+    let columns = pool.try_join(
+        || parse_column(&pool, "units", &["3", "?"]),
+        || parse_column(&pool, "price", &["missing", "8"]),
+    );
+    // Both columns fail. The left column wins, even with a later bad row.
+    assert_eq!(columns, Err(("units", 1)));
+
+    let (units, prices) = pool.try_join(
+        || parse_column(&pool, "units", &["3", "2"]),
+        || parse_column(&pool, "price", &["5", "8"]),
+    ).unwrap();
+    assert_eq!(units, vec![3, 2]);
+    assert_eq!(prices, vec![5, 8]);
+    println!("units {units:?}, prices {prices:?}");
+}
