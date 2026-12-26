@@ -1,0 +1,109 @@
+use parallel::{IndexedError, Pool};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn check_order(pool: &Pool) {
+    let words = ["a", "bc", "d", "ef", "g", "h", "ij"];
+    for n in 0..=words.len() {
+        let joined = pool.try_map_reduce(
+            &words[..n],
+            || String::new(),
+            |word| Ok::<_, usize>(String::from(*word)),
+            |left, right| left + &right,
+        );
+        let expected = words[..n].iter().fold(String::new(), |left, right| left + right);
+        assert_eq!(joined.unwrap(), expected);
+    }
+}
+
+fn check_failures(pool: &Pool) {
+    let fields = ["ok", "fine", "?", "bad", "ok", "oops", "good", "missing"];
+    for first in [0usize, 2, 3, 5, 7] {
+        let result = pool.try_map_reduce(
+            &fields,
+            || 0usize,
+            |field| {
+                if *field == fields[first] || *field == "missing" {
+                    Err(field)
+                } else {
+                    Ok(field.len())
+                }
+            },
+            |a, b| a + b,
+        );
+        assert_eq!(result.unwrap_err(), IndexedError { index: first, error: &fields[first] });
+    }
+}
+
+struct Tracked<'a> {
+    value: usize,
+    live: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.live.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+fn check_drops(pool: &Pool, fail: bool) {
+    let inputs: Vec<usize> = (0..257).collect();
+    let visits: Vec<_> = inputs.iter().map(|_| AtomicUsize::new(0)).collect();
+    let live = AtomicUsize::new(0);
+    // At most one accumulator and one current item per block. Keeping all
+    // the mapped values until the reduction would exceed this bound.
+    let limit = 2 * pool.partitions(inputs.len());
+    let track = |value| {
+        assert!(live.fetch_add(1, Ordering::Relaxed) < limit);
+        Tracked { value, live: &live }
+    };
+
+    let result = pool.try_map_reduce(
+        &inputs,
+        || track(0),
+        |i| {
+            visits[*i].fetch_add(1, Ordering::Relaxed);
+            if fail && (*i == 12 || *i == 13 || *i == 217) {
+                Err(track(*i + 50))
+            } else {
+                Ok(track(*i))
+            }
+        },
+        |mut left, right| {
+            left.value += right.value;
+            left
+        },
+    );
+    match &result {
+        Ok(total) => {
+            assert!(!fail);
+            assert_eq!(total.value, inputs.iter().sum::<usize>());
+        }
+        Err(failure) => {
+            assert!(fail);
+            assert_eq!(failure.index, 12);
+            assert_eq!(failure.error.value, 62);
+        }
+    }
+    for i in 0..inputs.len() {
+        let calls = visits[i].load(Ordering::Relaxed);
+        assert!(calls <= 1);
+        if !fail || i <= 12 {
+            assert_eq!(calls, 1);
+        }
+    }
+    // All losing errors and intermediate accumulators have been dropped.
+    assert_eq!(live.load(Ordering::Relaxed), 1);
+    drop(result);
+    assert_eq!(live.load(Ordering::Relaxed), 0);
+}
+
+fn main() {
+    for budget in [0usize, 1, 2, 3, 7] {
+        let pool = Pool::with_min_len(budget, 2);
+        check_order(&pool);
+        check_failures(&pool);
+        check_drops(&pool, false);
+        check_drops(&pool, true);
+    }
+    println!("ordered fallible reduction and drops ok");
+}

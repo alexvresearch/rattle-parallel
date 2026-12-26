@@ -8,13 +8,13 @@ from std.List use List, [], ◌∷◌, ◌++◌, append-nil
 from std.Path use ◌≡◌, ◌∙◌, ap, refl, sym
 
 mod _ {T : Type 0} (function : T → T → T) where
-  folded-append : (start : T) (front back : List T)
+  pub folded-append : (start : T) (front back : List T)
       → folded function start (front ++ back) ≡ folded function (folded function start front) back
   folded-append start [] back = refl
   folded-append start (item ∷ rest) back = folded-append (function start item) rest back
 
   mod _ (associative : Associative function) where
-    folded-shift : (a b : T) (rest : List T)
+    pub folded-shift : (a b : T) (rest : List T)
         → folded function (function a b) rest ≡ function a (folded function b rest)
     folded-shift a b [] = refl
     folded-shift a b (item ∷ rest) =

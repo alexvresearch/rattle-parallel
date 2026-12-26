@@ -2,6 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub mod Blocks
 pub mod Reductions
+pub mod TryReduce
 pub mod Pairs
 pub mod Ranges
 pub mod Tries
@@ -14,6 +15,7 @@ from RattleLemmas.Proofs.Quantifiers use AllZip-take_next
 from RattleLemmas.Proofs.Rules use bounds, common_steps
 from Rattle.mapping.crate.proofs.Blocks use all_blocks, all_within, bound_blocks, count_blocks, indexed_blocks, joined_blocks, kept-selected, maps_from-weaken, rejected-append, selected-append, starts-inside, starts-push
 from Rattle.mapping.crate.proofs.Reductions use map_reduce_blocks, reduce_blocks
+from Rattle.mapping.crate.proofs.TryReduce use reduce-blocks, step
 from Rattle.mapping.crate.proofs.Scans use pairs-weaken, preceding-append, running-append, scanned_blocks, zip-length
 from Rattle.mapping.crate.proofs.Survivors use survivors-blocks, survivors-count
 from Rattle.mapping.crate.proofs.Pairs use found-at, maps_pairs
@@ -334,6 +336,95 @@ map_reduce_each-map-allowed generics known = λ does. inr (inl (_, _, does))
 
 pub map_reduce_each-combine-total-allowed : goal.map_reduce_each-combine-total-allowed-goal
 map_reduce_each-combine-total-allowed generics known = λ does. inr (inr (inl (_, _, does)))
+
+pub try_reduce_each-identity-total-allowed : goal.try_reduce_each-identity-total-allowed-goal
+try_reduce_each-identity-total-allowed generics known = λ does. inl (_, _, does)
+
+pub try_reduce_each-map-allowed : goal.try_reduce_each-map-allowed-goal
+try_reduce_each-map-allowed generics known = λ does. inr (inl (_, _, does))
+
+pub try_reduce_each-combine-total-allowed : goal.try_reduce_each-combine-total-allowed-goal
+try_reduce_each-combine-total-allowed generics known = λ does. inr (inr (inl (_, _, does)))
+
+pub try_reduce_each-drop-total-allowed : goal.try_reduce_each-drop-total-allowed-goal
+try_reduce_each-drop-total-allowed generics known = λ does. inr (inr (inr (_, does)))
+
+pub try_reduce_each-loop-input-init : goal.try_reduce_each-loop-input-init-goal
+try_reduce_each-loop-input-init generics known = record {
+    here = grind default_tactic;
+    prefix = ([], (λ start function begins acts assoc identity.
+      begins tt _ known.identity-total.ensures.value), grind default_tactic);
+  }
+
+pub try_reduce_each-loop-input-preserved : goal.try_reduce_each-loop-input-preserved-goal
+try_reduce_each-loop-input-preserved generics known =
+    let post = generics.M-Fn.post known.args.map.now in
+    let init = generics.I-Fn.post known.args.identity.now in
+    let op = generics.C-Fn.post known.args.combine.now in
+    let steps : known.loop-input.input-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let gives = rw known.in-Ok.is at known.map.ensures.value in
+    let left = known.loop-input.invariant.here in
+    let (values, before, done) = known.loop-input.invariant.prefix in
+    let value = known.in-Ok.field-0 in
+    record {
+      here = grind (default_tactic, common_steps);
+      prefix = (values ++ [ value ],
+        step init op values known.loop-input.total value _ before known.combine-total.ensures.value,
+        λ answer later. done answer (rw steps (_, gives,
+          subst (λ it. specs.Tries post it known.borrow-next.new (values ++ [ value ]) answer)
+            known.index.is later)));
+    }
+
+pub try_reduce_each-returns-in-Err-clause-tried : goal.try_reduce_each-returns-in-Err-clause-tried-goal
+try_reduce_each-returns-in-Err-clause-tried generics known =
+    let steps : known.loop-input.input-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let gives = rw known.in-Err.is at known.map.ensures.value in
+    let (_, _, done) = known.loop-input.invariant.prefix in
+    done _ (rw steps (_, gives, refl))
+
+pub try_reduce_each-returns-clause-tried : goal.try_reduce_each-returns-clause-tried-goal
+try_reduce_each-returns-clause-tried generics known =
+    let ended : known.loop-input.input-iterator ≡ [] = grind default_tactic in
+    let (values, before, done) = known.loop-input.invariant.prefix in
+    (values, done _ (rw ended refl), before)
+
+pub try_combine_parts-loop-part-preserved : goal.try_combine_parts-loop-part-preserved-goal
+try_combine_parts-loop-part-preserved generics known =
+    let steps : known.loop-part.part-iterator ≡ known.in-Some.field-0 ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    λ answer later. known.loop-part.invariant answer
+      (rw steps (rw known.in-Ok.is (_, known.combine-total.ensures.value, later)))
+
+pub try_map_reduce-map-parts-requires-clause-accepts : goal.try_map_reduce-map-parts-requires-clause-accepts-goal
+try_map_reduce-map-parts-requires-clause-accepts generics known =
+    let whole : flat_map (λ it. it.1.now) known.deref.result.now ≡ known.args.inputs.now = grind_qf in
+    let starts : specs.Starts 0 known.deref.result.now = grind_qf in
+    let inside = starts-inside 0 known.deref.result.now starts in
+    let long = ap length whole in
+    let total = known.len-total.ensures.value in
+    λ i default within reference same. record { lower = record {
+      fits = rw same (omega only (inside i default within, long, total));
+      starts = known.requires.starts;
+      maps = known.requires.maps;
+      combines = known.requires.combines;
+    } }
+
+pub try_map_reduce-returns-clause-tried : goal.try_map_reduce-returns-clause-tried-goal
+try_map_reduce-returns-clause-tried generics known =
+    let post = generics.M-Fn.post known.args.map in
+    let init = generics.I-Fn.post known.args.identity in
+    let op = generics.C-Fn.post known.args.combine in
+    let parts = known.map-parts.result in
+    let whole : flat_map (λ it. it.1.now) known.deref.result.now ≡ known.args.inputs.now = grind_qf in
+    let starts : specs.Starts 0 known.deref.result.now = grind_qf in
+    let each = maps_each (λ block part. specs.TriedReduction post init op block.0 block.1.now [] part)
+      (λ block part gives. gives.lower) known.deref.result.now parts known.map-parts.ensures.value in
+    subst (λ it. specs.TriedReduction post init op 0 it [] known.try_combine_parts.result) whole
+      (reduce-blocks post init op 0 known.deref.result.now parts [] known.identity.result _ starts each
+        (λ start function begins acts assoc identity. begins tt _ known.identity.ensures.value)
+        known.try_combine_parts.ensures.joined)
 
 pub range_each-f-allowed : goal.range_each-f-allowed-goal
 range_each-f-allowed generics known = λ does. (_, _, does)

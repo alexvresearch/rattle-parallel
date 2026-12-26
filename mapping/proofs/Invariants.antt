@@ -106,6 +106,23 @@ combine_parts generics = record {
     → folded function now.total now.part-iterator ≡ folded function now.args.start now.args.parts;
 }
 
+abbrev pub try_reduce_each : (generics : _) → goal.try_reduce_each-given {0} generics
+try_reduce_each generics = record {
+  loop-input = λ now. record {
+    here : now.index + length now.input-iterator ≤ now.end;
+    prefix : (values : _) × specs.Accumulated (generics.I-Fn.post now.identity.now)
+      (generics.C-Fn.post now.combine.now) values now.total ×
+      ((answer : _) → specs.Tries (generics.M-Fn.post now.map.now) now.index now.input-iterator values answer
+        → specs.Tries (generics.M-Fn.post now.map.now) now.base now.inputs.now [] answer);
+  };
+}
+
+abbrev pub try_combine_parts : (generics : _) → goal.try_combine_parts-given {0} generics
+try_combine_parts generics = record {
+  loop-part = λ now. (answer : _) → specs.Combined (generics.C-Fn.post now.combine.now) now.total now.part-iterator answer
+    → specs.Combined (generics.C-Fn.post now.combine.now) now.args.start now.args.parts answer;
+}
+
 abbrev pub range_each : (generics : _) → goal.range_each-given {0} generics
 range_each generics = record {
   loop-index = λ now. record {

@@ -37,6 +37,44 @@ impl Pool {
         }
     }
 
+    /// Combine successful values in input order without collecting them.
+    /// Use an associative combine and a two-sided identity. Each block stops
+    /// at its first error. The lowest original input index wins.
+    #[partial]
+    pub fn try_map_reduce<'a, T, U, E, Init, Map, Combine>(
+        &self, input: &'a [T], identity: Init, map: Map, combine: Combine,
+    ) -> Result<U, IndexedError<E>>
+    where
+        T: Sync,
+        U: Drop + Send,
+        E: Drop + Send,
+        Init: Drop + Fn<0>() -> U + Sync,
+        Map: Drop + Fn<0>(&'a T) -> Result<U, E> + Sync,
+        Combine: Drop + Fn<0>(U, U) -> U + Sync,
+        requires starts { (arguments : _) → Init-Fn.pre identity arguments }
+        requires maps { (arguments : _) → Map-Fn.pre map arguments }
+        requires combines { (arguments : _) → Combine-Fn.pre combine arguments }
+        requires identity_never_panics { (call : _) (it : _) (arguments : _) → Init-Fn.call-allows call it arguments panic → ⊥ }
+        requires map_never_panics { (call : _) (it : _) (arguments : _) → Map-Fn.call-allows call it arguments panic → ⊥ }
+        requires combine_never_panics { (call : _) (it : _) (arguments : _) → Combine-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures folded {
+            (total : _) → result ≡ Ok total → (values : _) ×
+              mapping_specs.Tries (Map-Fn.post map) 0 input.now [] (Ok values) ×
+              mapping_specs.Accumulated (Init-Fn.post identity) (Combine-Fn.post combine) values total
+        }
+        ensures failed {
+            (failure : _) → result ≡ Err failure →
+              mapping_specs.Tries (Map-Fn.post map) 0 input.now [] (Err (failure.index, failure.error))
+        }
+        ensures inside { (failure : _) → result ≡ Err failure → failure.index < length input.now }
+    {
+        match mapping::try_map_reduce(&self.inner, self.block_size(input.len()), input, identity, map, combine) {
+            Ok(total) => Ok(total),
+            Err((index, error)) => Err(IndexedError { index, error }),
+        }
+    }
+
     /// Keep successful Some values in order. Report the earliest failing
     /// input index, including every skipped input in the count.
     /// Other partitions can still run after an error.

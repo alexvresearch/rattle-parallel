@@ -137,6 +137,31 @@ mod _ {T U E : Type 0} (post : RefValue T → Result U E → Type 0) where
       | Err error ↦ answer ≡ Err (base, error)
       ]
 
+-- Each mapped value contributes to this left fold, including when a
+-- worker starts its own block from the identity.
+abbrev pub Accumulated : {U : Type 0} → (Unit → U → Type 0) → (U × U → U → Type 0)
+    → List U → U → Type 0
+Accumulated {U} init op values total =
+    (start : U) (function : U → U → U) → Always init start → Operates op function
+      → Associative function → Identity function start → total ≡ folded function start values
+
+-- The mapped values are witnesses in the proof only. No algebraic assumption
+-- is needed for the index, error, or successful prefix.
+mod _ {T U E : Type 0} (post : RefValue T → Result U E → Type 0)
+    (init : Unit {0} → U → Type 0) (op : U × U → U → Type 0) where
+  abbrev pub TriedReduction : ℕ → List T → List U → Result U (ℕ × E) → Type 0
+  TriedReduction base inputs kept (Ok total) =
+      (values : List U) × Tries post base inputs kept (Ok values) × Accumulated init op values total
+  TriedReduction base inputs kept (Err error) = Tries post base inputs kept (Err error)
+
+-- Consume one partial accumulator at a time, stopping at the first failed block.
+mod _ {U E : Type 0} (op : U × U → U → Type 0) where
+  abbrev pub Combined : U → List (Result U E) → Result U E → Type 0
+  Combined total [] answer = answer ≡ Ok total
+  Combined total (Err error ∷ _) answer = answer ≡ Err error
+  Combined total (Ok value ∷ rest) answer =
+      (next : U) × op (total, value) next × Combined next rest answer
+
 -- A skip advances the input index without appending an output.
 abbrev pub retain : {U : Type 0} → List U → Option U → List U
 retain kept None = kept
