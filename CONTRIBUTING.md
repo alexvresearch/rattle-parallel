@@ -62,7 +62,10 @@ The [public functions](src) restate these results. On an iterator, `map`,
 `filter`, `filter_map` and `flat_map` link the combined step to the callbacks
 passed in, so a whole pipeline can be followed from `par_iter` to its result.
 `FlatMap::collect` joins the inner sequences in input order. A skipped input
-contributes an empty sequence.
+contributes an empty sequence. With an associative operator,
+`FlatMap::reduce_with` and `FlatMap::reduce` give the serial reduction of that
+same sequence. The first returns `None` for empty output and the second uses
+the supplied fallback.
 
 `min` and `max` need no condition on the order, since `Ord` already promises
 a total one. `sum` is exact when the type's own sum adds with an associative operator

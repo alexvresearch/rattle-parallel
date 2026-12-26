@@ -117,7 +117,7 @@ chain once. [Example](examples/pipeline.rt)
 | `map(f)` | Transform an item by value. The initial item type is `&T`. |
 | `filter(keep)` | Borrow an item to decide whether to keep it. For a fresh slice iterator this is `&&T`. |
 | `filter_map(f)` | Transform and optionally discard an item. Later callbacks see only retained items. |
-| `flat_map(f)` (main) | Turn each surviving item into an `IntoIterator`. Returns a lazy `FlatMap` with one terminal, `collect()`. |
+| `flat_map(f)` (main) | Turn each surviving item into an `IntoIterator`. Returns a lazy `FlatMap` for collection or reduction. |
 
 | `ParIter` terminal | Result |
 | --- | --- |
@@ -143,15 +143,23 @@ let picks = pool.par_iter(&orders)
     .collect();
 ```
 
-`FlatMap::collect()` runs the preceding stages and calls the expansion once
+| `FlatMap` terminal | Result |
+| --- | --- |
+| `collect()` | A vector in outer input order and then inner iterator order, including duplicates. |
+| `reduce_with(combine)` | Combine expanded items in the same order. Return `None` when no iterator yields an item. |
+| `reduce(identity, combine)` | Call `identity()` once if no item was yielded. Otherwise return the combined value. |
+
+All three terminals run the preceding stages and call the expansion once
 per surviving item. Empty groups add nothing. Each worker drains an inner
-iterator before advancing to its next input. The result keeps outer and inner
-order, including duplicates. Items can borrow from the input and must be
-`Send`. The iterator itself stays on the worker.
+iterator before advancing to its next input. Items can borrow from the
+input and must be `Send`. The iterator itself stays on the worker.
 
 The pool sets partition sizes from the original input length. When work
-splits, the call starts threads and joins their output vectors in order.
-No intermediate vector holds the retained inputs. For immediate expansion
+splits, the call starts threads. No intermediate vector holds retained
+inputs. Collection joins the output vectors in order. Both reductions
+combine items as they arrive and keep one optional total per partition.
+They join these totals in input order. Use an associative operator, as
+in the [shipment example](examples/shipment.rt). For immediate expansion
 of every input, use `pool.flat_map(&xs, f)`.
 
 ## Reductions, scans and search

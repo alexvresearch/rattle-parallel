@@ -82,6 +82,11 @@ with `collect()`. The [pick list](../examples/pick_list.rt) skips held orders
 before reading their items. Released orders stay in their original order,
 and two pens on one order appear as two consecutive picks.
 
+For a single answer, finish with `reduce_with` or `reduce` instead.
+The [shipment example](../examples/shipment.rt) totals the weights of
+released packages. Each partition keeps a running total, including when
+one order contains many packages.
+
 Write to a file or emit events **after** collecting if their order matters.
 In the [parser](../examples/parse.rt), failures at indices 2 and 4 produce an
 error at index 2. An action at index 4 might already have happened.

@@ -5,7 +5,9 @@
 ## Unreleased
 
 - Add [`ParIter::flat_map`](examples/pick_list.rt) to expand retained items
-  at collection time and preserve both input and iterator order.
+  on demand and preserve both input and iterator order.
+- Add [`FlatMap::reduce_with` and `FlatMap::reduce`](examples/shipment.rt)
+  to combine expanded items without collecting them.
 - Add [`Pool::try_map_reduce`](examples/byte_total.rt) to reduce fallible
   transforms without collecting mapped values. The first input error wins.
 - Add [`Pool::try_filter_map_into`](examples/reading_batches.rt) to reuse

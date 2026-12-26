@@ -1,0 +1,18 @@
+use parallel::Pool;
+
+fn main() {
+    // Each order carries a release flag and package weights in grams.
+    let orders = [
+        (true, vec![450u64, 200]),
+        (false, vec![800u64]),
+        (true, vec![]),
+        (true, vec![350u64, 125, 125]),
+    ];
+    let pool = Pool::with_min_len(3, 1);
+    let grams = pool.par_iter(&orders)
+        .filter(|order| order.0)
+        .flat_map(|order| order.1.iter().map(|weight| *weight))
+        .reduce(|| 0, |a, b| a + b);
+    assert_eq!(grams, 1250);
+    println!("Shipment weight {grams} g");
+}
