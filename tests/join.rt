@@ -10,9 +10,64 @@ fn tree(pool: &Pool, items: &[u64]) -> u64 {
     a + b
 }
 
+fn fallible_pair(pool: &Pool) {
+    let (mut left, mut right) = (0, 0);
+    let failure = pool.try_join(
+        || { left += 1; Err::<u64, _>("left") },
+        || { right += 1; Err::<bool, _>("right") },
+    );
+    assert_eq!(failure, Err("left"));
+    assert_eq!((left, right), (1, 1));
+
+    let nested_failure = pool.try_join(
+        || Ok(11),
+        || pool.try_join(|| Ok(false), || Err::<u8, _>("right")),
+    );
+    assert_eq!(nested_failure, Err("right"));
+
+    let reused = pool.try_join(
+        || pool.try_join(|| Ok::<_, usize>(7), || Ok(false)),
+        || Ok("ready"),
+    );
+    assert_eq!(reused, Ok(((7, false), "ready")));
+}
+
+struct Tracked<'a>(&'a AtomicUsize);
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn check_drops(pool: &Pool, left_fails: bool, right_fails: bool) {
+    let left_drops = AtomicUsize::new(0);
+    let right_drops = AtomicUsize::new(0);
+    let left = Tracked(&left_drops);
+    let right = Tracked(&right_drops);
+    let result = pool.try_join(
+        move || if left_fails { Err(left) } else { Ok(left) },
+        move || if right_fails { Err(right) } else { Ok(right) },
+    );
+    assert_eq!(result.is_ok(), !left_fails && !right_fails);
+    // The returned error or both successes still belong to the caller.
+    assert_eq!(left_drops.load(Ordering::Relaxed), if !left_fails && right_fails { 1 } else { 0 });
+    assert_eq!(right_drops.load(Ordering::Relaxed), if left_fails { 1 } else { 0 });
+    drop(result);
+    assert_eq!(left_drops.load(Ordering::Relaxed), 1);
+    assert_eq!(right_drops.load(Ordering::Relaxed), 1);
+}
+
 fn main() {
     for threads in [1usize, 2, 4] {
         let pool = Pool::with_min_len(threads, 1);
+        for left in [false, true] {
+            for right in [false, true] {
+                check_drops(&pool, left, right);
+            }
+        }
+        fallible_pair(&pool);
+        println!("try_join ok with thread budget {}", pool.threads());
         let xs: Vec<u64> = (0..271).collect();
         let (mut left, mut right) = (1, 0);
         let pair = pool.join(|| { left += 1; "ok" }, || { right += 2; true });

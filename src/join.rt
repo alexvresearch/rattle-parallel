@@ -1,5 +1,6 @@
-ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
-ghost { from native.List use drop, get_elem?, length };
+ghost { from RattleGenerated.Prelude use Err, Ok };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Path use ◌≡◌ };
 
 use crate::Pool;
 
@@ -26,5 +27,38 @@ impl Pool {
             return (left(), right());
         }
         owning::join(&self.inner, left, right)
+    }
+
+    /// Run both independent jobs to completion. If both fail, return the left error.
+    #[partial]
+    pub fn try_join<A, B, E, Left, Right>(&self, left: Left, right: Right) -> Result<(A, B), E>
+    where
+        A: Drop + Send,
+        B: Drop + Send,
+        E: Drop + Send,
+        Left: Drop + FnOnce<0>() -> Result<A, E> + Send,
+        Right: Drop + FnOnce<0>() -> Result<B, E> + Send,
+        requires left_accepts { (work : _) → Left-FnOnce.pre work tt }
+        requires right_accepts { (work : _) → Right-FnOnce.pre work tt }
+        requires first_never_panics { (call : _) (it : _) → Left-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires second_never_panics { (call : _) (it : _) → Right-FnOnce.call_once-allows call it tt panic → ⊥ }
+        requires answer_drops { ((call : _) (it : _) → A-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → B-Drop.drop-allows call it panic → ⊥) }
+        requires error_drops { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
+        requires work_drops { ((call : _) (it : _) → Left-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → Right-Drop.drop-allows call it panic → ⊥) }
+        ensures success {
+            (a : _) (b : _) → result ≡ Ok (a, b) →
+              Left-FnOnce.post left tt (Ok a) × Right-FnOnce.post right tt (Ok b)
+        }
+        ensures failure {
+            (e : _) → result ≡ Err e →
+              (Left-FnOnce.post left tt (Err e) × ((other : _) × Right-FnOnce.post right tt other))
+              ⊎ (((a : _) × Left-FnOnce.post left tt (Ok a)) × Right-FnOnce.post right tt (Err e))
+        }
+    {
+        match self.join(left, right) {
+            (Ok(a), Ok(b)) => Ok((a, b)),
+            (Err(error), _) => Err(error),
+            (Ok(_), Err(error)) => Err(error),
+        }
     }
 }

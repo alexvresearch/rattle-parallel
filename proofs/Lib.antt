@@ -7,6 +7,14 @@ from std.Path use subst, sym, ◌≡◌
 from std.Logic use ◌↔◌
 use Rattle.core.specs.Lemmas.Traits.Cmp as laws
 
+pub join-impl-Pool-try_join-returns-clause-failure : goal.join-impl-Pool-try_join-returns-clause-failure-goal
+join-impl-Pool-try_join-returns-clause-failure generics known = λ error failed.
+    elim known.match-join.branch [
+      inl success ↦ inr ((success.in-Ok.field-0, rw success.in-Ok.is at known.join.ensures.first),
+        grind default_tactic)
+    | inr failure ↦ inl (grind default_tactic, (known.join.result.1, known.join.ensures.second))
+    ]
+
 pub iter-impl-ParIter-p-a-T-F-2-min-closure-1-Fn-call-cmp-allowed : goal.iter-impl-ParIter-p-a-T-F-2-min-closure-1-Fn-call-cmp-allowed-goal
 iter-impl-ParIter-p-a-T-F-2-min-closure-1-Fn-call-cmp-allowed generics known = λ does. inl (_, _, does)
 
