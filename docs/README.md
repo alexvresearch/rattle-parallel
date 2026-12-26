@@ -21,6 +21,7 @@ where to split the work.
 | Keep ties in their original order | `sort_by_key`, `sort_by` or `sort` | [Equal keys](../tests/sort.rt) |
 | Find the first or last match after filtering | `find_first` or `find_last` | [Sensor alerts](../examples/search.rt) |
 | Return the first bad field with its position | `try_map` | [Parsing](../examples/parse.rt) |
+| Skip blanks and report the first malformed reading | `try_filter_map` (main) | [Optional readings](../examples/optional_readings.rt) |
 | Divide a task recursively or compute two results | `join` | [Fork and join](../examples/fork_join.rt) |
 | Parse two columns and report one error | `try_join` (main) | [Column parsing](../examples/try_join.rt) |
 
@@ -70,6 +71,10 @@ then groups identical words while retaining ascending line numbers.
 Write to a file or emit events **after** collecting if their order matters.
 In the [parser](../examples/parse.rt), failures at indices 2 and 4 produce an
 error at index 2. An action at index 4 might already have happened.
+
+For [optional readings](../examples/optional_readings.rt), return `Ok(None)`
+for a blank field and `Ok(Some(value))` for a valid one. With `try_filter_map`
+on main, an invalid field after two readings and two blanks has index 4.
 
 In the [sensor example](../examples/search.rt), the hottest readings come
 from offline sensors. The pipeline filters those out before checking the

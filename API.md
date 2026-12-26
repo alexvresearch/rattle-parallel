@@ -61,6 +61,7 @@ input. A reversed or empty range runs no callbacks.
 | `filter_map(xs, f)` | Keep `Some` outputs and drop `None`. Can return references into the input. |
 | `partition(xs, keep)` | Return `(accepted, rejected)`. Both vectors preserve order and contain clones. |
 | `try_map(xs, f)` | Collect successful results or return `IndexedError { index, error }` for the lowest failing index. |
+| `try_filter_map(xs, f)` (main) | Keep `Ok(Some(value))` in input order and skip `Ok(None)`. An `Err` returns the lowest failing input index and its error. |
 | `try_for_each(xs, f)` | Like `try_map` for callbacks returning `Result<(), E>`. |
 
 The fixed-size methods `map_into` and `zip_map_into` check all lengths before
@@ -69,9 +70,9 @@ On a mismatch they return `Err(LengthMismatch { left, right })` and leave
 the destination unchanged. Workers overwrite disjoint chunks directly.
 The pool may allocate bookkeeping space for those chunks.
 
-The filtering methods take `&mut Vec<U>` and return `()`. They replace
-the entire destination, including when no item survives. A sufficiently
-large destination keeps its capacity. Otherwise the vector can grow.
+The `filter_into` and `filter_map_into` methods take `&mut Vec<U>` and return
+`()`. They replace the entire destination, including when no item survives.
+A large enough destination keeps its capacity. Otherwise the vector can grow.
 The serial path writes directly. Parallel workers allocate temporary
 vectors and move their results into the destination in partition order.
 [Repeated batches](examples/filtered_batches.rt) show all three APIs.
@@ -79,6 +80,18 @@ vectors and move their results into the destination in partition order.
 Both error types live under `parallel`. Each fallible partition stops at
 its first error. Other partitions can still run. A failure does not roll back
 effects. See [the parsing example](examples/parse.rt).
+
+[`try_filter_map`](examples/optional_readings.rt) takes a callback from
+`&T` to `Result<Option<U>, E>` and returns `Result<Vec<U>, IndexedError<E>>`.
+The index counts every input, including skipped items. The values and errors
+can borrow from the input. An empty slice or a run of only `Ok(None)` gives
+an empty vector.
+
+The serial path grows one vector as values arrive. When work splits, each
+partition grows a temporary vector only for retained values. On success
+the pool allocates the final vector and moves the values into it in order.
+Allow space for the temporary vectors, the result and the partition metadata.
+On failure the pool drops the partial results and any later errors.
 
 ## Iterators
 

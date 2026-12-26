@@ -46,7 +46,7 @@ the results.
 | --- | --- |
 | [Layout](layout/src/lib.rt) | Endpoints and sizes of balanced partitions, search block endpoints and reverse indices |
 | [Gather](gather/src/lib.rt) | Worker vectors joined in order, into a new or an existing vector |
-| [Mapping](mapping/src/lib.rt) | Maps, filters, partitions, counts, folds, reductions, scans, range visits and the first failure of `try_map` |
+| [Mapping](mapping/src/lib.rt) | Maps, filters, partitions, counts, folds, reductions, scans, range visits and the first failure of `try_map` and `try_filter_map` |
 | [In place](inplace/src/lib.rt) | Chunks, windows, mutable access and writes into existing slices |
 | [Owning](owning/src/lib.rt) | `map_owned` and `join` |
 | [Pipelines](streams/src/lib.rt) | `for_each`, `flat_map` and `sum` |

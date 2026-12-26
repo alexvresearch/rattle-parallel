@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Add [`Pool::try_filter_map`](examples/optional_readings.rt) to skip missing
+  values while keeping the original index of the first error.
 - Add [`Pool::try_join`](examples/try_join.rt) for two independent fallible
   jobs. Both run, and the left error wins if both fail.
 - `./run` can use a [compiler that you built](docs/install.md#use-a-compiler-that-you-built)
