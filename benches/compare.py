@@ -222,7 +222,7 @@ def measure(args):
         "cpus": sorted(os.sched_getaffinity(0)),
         "cpu_max": quota.read_text().strip() if quota.is_file() else None,
         "load_before": os.getloadavg(),
-        "rattle_image": os.environ["RATTLE_IMAGE"],
+        "rattle_image": os.environ["RATTLE_IMAGE"] or None,
         "rust_image": os.environ["RUST_IMAGE"],
         "python_image": os.environ["PYTHON_IMAGE"],
         "rayon": next(p["version"] for p in lock["package"] if p["name"] == "rayon"),
@@ -230,6 +230,10 @@ def measure(args):
                    for name, path in programs},
         **vars(args),
     }
+    if compiler := os.environ.get("RATTLE_COMPILER_SHA256"):
+        report["sha256"]["rattle_compiler"] = compiler
+    if args.baseline:
+        report["baseline_rattle_image"] = os.environ["BASELINE_RATTLE_IMAGE"]
     if args.input == "regular":
         data = [(i + args.seed) * 2_654_435_761 % 1_000_003 for i in range(args.size)]
     else:
