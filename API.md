@@ -62,6 +62,7 @@ input. A reversed or empty range runs no callbacks.
 | `partition(xs, keep)` | Return `(accepted, rejected)`. Both vectors preserve order and contain clones. |
 | `try_map(xs, f)` | Collect successful results or return `IndexedError { index, error }` for the lowest failing index. |
 | `try_filter_map(xs, f)` (main) | Keep `Ok(Some(value))` in input order and skip `Ok(None)`. An `Err` returns the lowest failing input index and its error. |
+| `try_filter_map_into(xs, output, f)` (main) | Replace the vector with the retained values in input order. On error, report the first failing input and keep the old vector intact. |
 | `try_for_each(xs, f)` | Like `try_map` for callbacks returning `Result<(), E>`. |
 
 The fixed-size methods `map_into` and `zip_map_into` check all lengths before
@@ -92,6 +93,18 @@ partition grows a temporary vector only for retained values. On success
 the pool allocates the final vector and moves the values into it in order.
 Allow space for the temporary vectors, the result and the partition metadata.
 On failure the pool drops the partial results and any later errors.
+
+[`try_filter_map_into`](examples/reading_batches.rt) takes the same callback
+and a destination of type `&mut Vec<U>`. It returns `Result<(), IndexedError<E>>`.
+An `Ok(())` replaces the whole batch. Empty input and all-skipped batches clear
+the destination. An `Err` leaves its contents and capacity unchanged. Callback
+side effects can still occur.
+
+The pool stages retained values even on one thread so a failed batch leaves
+the previous one available. On success it reuses the destination when the
+values fit. If a serial result outgrows the destination, the pool transfers
+the temporary buffer to the caller. When work splits, it moves the values
+from each partition directly into the destination in order.
 
 ## Iterators
 

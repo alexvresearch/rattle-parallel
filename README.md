@@ -83,6 +83,7 @@ The budget of three includes the calling thread.
 | Reuse a vector across batches of HTTP requests | [Failed requests](examples/filtered_batches.rt) | [Buffer reuse](docs/README.md#reuse-a-vector-when-the-result-length-changes) |
 | Sort records with equal keys in input order | [Word index](examples/index.rt) | [Stable sorting](API.md#mutable-slices-windows-and-sorting) |
 | Skip blanks and report the first malformed reading (main) | [Optional readings](examples/optional_readings.rt) | [Fallible transforms](API.md#transforming-slices) |
+| Keep the last good batch if parsing fails (main) | [Reading batches](examples/reading_batches.rt) | [Buffer reuse](docs/README.md#reuse-a-vector-when-the-result-length-changes) |
 | Run two computations on the same pool | [Nested joins](examples/fork_join.rt) | [Thread budgets](docs/README.md#set-a-thread-budget) |
 
 Run `./run examples/search.rt` to try the sensor example or browse

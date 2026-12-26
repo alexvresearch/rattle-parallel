@@ -22,6 +22,7 @@ where to split the work.
 | Find the first or last match after filtering | `find_first` or `find_last` | [Sensor alerts](../examples/search.rt) |
 | Return the first bad field with its position | `try_map` | [Parsing](../examples/parse.rt) |
 | Skip blanks and report the first malformed reading | `try_filter_map` (main) | [Optional readings](../examples/optional_readings.rt) |
+| Keep the last good batch if parsing fails | `try_filter_map_into` (main) | [Reading batches](../examples/reading_batches.rt) |
 | Divide a task recursively or compute two results | `join` | [Fork and join](../examples/fork_join.rt) |
 | Parse two columns and report one error | `try_join` (main) | [Column parsing](../examples/try_join.rt) |
 
@@ -53,6 +54,12 @@ Use `filter_into` to keep matching rows. Use `filter_map_into` to produce
 a different type or borrow part of each row. If you already have a chain of
 adapters, end it with `collect_into_vec(&mut output)`. Each call replaces
 the old contents. Reserve the expected output size once if you know it.
+
+For fallible callbacks on main, use `try_filter_map_into`. The
+[reading batches](../examples/reading_batches.rt) start with `[18, 21]`.
+The next batch has a blank, a valid reading and two bad fields. The call
+reports index 2 and leaves `[18, 21]` intact. The next valid batch replaces
+it with `[23]`. An empty or all-blank batch clears the vector.
 
 The destination can keep its allocation while the workers still need
 temporary space. On the parallel path, workers accumulate matches in

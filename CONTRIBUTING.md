@@ -46,7 +46,7 @@ the results.
 | --- | --- |
 | [Layout](layout/src/lib.rt) | Endpoints and sizes of balanced partitions, search block endpoints and reverse indices |
 | [Gather](gather/src/lib.rt) | Worker vectors joined in order, into a new or an existing vector |
-| [Mapping](mapping/src/lib.rt) | Maps, filters, partitions, counts, folds, reductions, scans, range visits and the first failure of `try_map` and `try_filter_map` |
+| [Mapping](mapping/src/lib.rt) | Maps, filters, partitions, counts, folds, reductions, scans, range visits and the first failure of `try_map`, `try_filter_map` and `try_filter_map_into` |
 | [In place](inplace/src/lib.rt) | Chunks, windows, mutable access and writes into existing slices |
 | [Owning](owning/src/lib.rt) | `map_owned` and `join` |
 | [Pipelines](streams/src/lib.rt) | `for_each`, `flat_map` and `sum` |
@@ -68,6 +68,10 @@ the contract gives the sum of each partition and the order they are added in.
 `for_each` and `for_each_range` state that every item had its call.
 The [exact total](examples/total/src/lib.rt) is a caller that is proved from
 these contracts.
+
+For `try_filter_map_into`, success gives the exact retained sequence and
+bounds its length by the input length. Failure leaves the vector unchanged
+and reports the earliest failing input with an index inside the slice.
 
 A new pool has at least one thread and at most the budget. The system can
 refuse to start some of them, so no contract promises the full budget.

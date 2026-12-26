@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Add [`Pool::try_filter_map_into`](examples/reading_batches.rt) to reuse
+  a vector across batches and keep its previous contents on error.
 - Add [`Pool::try_filter_map`](examples/optional_readings.rt) to skip missing
   values while keeping the original index of the first error.
 - Add [`Pool::try_join`](examples/try_join.rt) for two independent fallible
