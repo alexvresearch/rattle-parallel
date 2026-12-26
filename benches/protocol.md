@@ -5,6 +5,13 @@ Run `./run benchmark --smoke` to check parity on 8,193 inputs. Run
 prints progress to stderr. Both builds target Linux x86-64-v3. The Docker
 images are pinned by digest and Cargo uses the checked-in lockfile.
 
+With [`RATTLE_SOURCE`](../docs/install.md#use-a-compiler-that-you-built), the
+current Rattle workers are built locally. The report sets `rattle_image` to
+`null` and records the compiler binary digest in `sha256.rattle_compiler`.
+The Rust build and Python timing driver still run in Docker. With
+`--baseline`, the historical runner always uses its own pinned Docker image.
+The report records that image separately in `baseline_rattle_image`.
+
 - `--size N` chooses 1 to 10,000,000 inputs. The default is 1,000,000.
   Pass multiple lengths, such as `--size 1024 8192 65536`, to reuse the
   binaries for a series. One size prints a JSON object. Multiple sizes

@@ -6,9 +6,16 @@ export COPYFILE_DISABLE=1
 
 rust=rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a
 python=python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
-rattle=$(sed -n 's/^image=//p' toolchain.sh)
+. ./toolchain.sh
+rattle=$image
+compiler_sha256=
+if test -n "${RATTLE_SOURCE-}"; then
+    rattle=
+    checksum=$(sha256sum < "$RATTLE_SOURCE/build/rattle")
+    compiler_sha256=${checksum%% *}
+fi
 revision=$(git rev-parse --verify HEAD 2>/dev/null || echo unversioned)
-if test -n "$(git status --porcelain -- run ':(glob)**/src/**' benches/query.rt benches/search.rt \
+if test -n "$(git status --porcelain -- run toolchain.sh ':(glob)**/src/**' benches/query.rt benches/search.rt \
         benches/compare.py benches/test_compare.py benches/local.sh benches/rayon 2>/dev/null)"; then
     revision="$revision-dirty"
 fi
@@ -19,6 +26,7 @@ case "$(uname -s)" in
 esac
 
 baseline=
+baseline_image=
 for arg in "$@"; do
     if test "$arg" = --baseline; then
         ref=${RATTLE_SEARCH_BASELINE:-de9da4d6e3e18b424c800f2371b1c375282ea634}
@@ -34,6 +42,8 @@ done
 ./run build-search >&2
 extra=
 if test -n "$baseline"; then
+    baseline_image=$(git show v0.1.1:run | sed -n 's/^image=//p')
+    test -n "$baseline_image" || { echo 'Missing baseline compiler image' >&2; exit 1; }
     (
         old=$(mktemp -d .work/bench/baseline.XXXXXX)
         trap 'rm -rf "$old"' EXIT
@@ -66,6 +76,8 @@ mv "$tmp" .work/rayon/rayon-bench
 tar -cf - .work/rayon/rayon-bench .work/bench/query .work/bench/search $extra benches/compare.py benches/test_compare.py benches/rayon/Cargo.lock |
     docker run --rm -i --network none --cap-drop ALL --platform linux/amd64 -w /src \
         -e RUST_IMAGE="$rust" -e RATTLE_IMAGE="$rattle" -e PYTHON_IMAGE="$python" \
+        -e RATTLE_COMPILER_SHA256="$compiler_sha256" \
+        -e BASELINE_RATTLE_IMAGE="$baseline_image" \
         -e REVISION="$revision" -e BASELINE="$baseline" -e HOST_CPU="$cpu" "$python" sh -ec '
             tar --no-same-owner --warning=no-unknown-keyword -xf -
             python3 benches/test_compare.py >&2

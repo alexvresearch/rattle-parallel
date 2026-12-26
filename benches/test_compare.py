@@ -1,7 +1,30 @@
-"""Check search results and the separate predicate-count protocol."""
+"""Check benchmark reports, search results and predicate counts."""
+import argparse
+import os
 import unittest
+from unittest.mock import patch
 
 import compare
+
+
+class ReportChecks(unittest.TestCase):
+    @patch.multiple(compare, RATTLE=__file__, RUST=__file__, SEARCH=__file__, BEFORE=__file__)
+    @patch("os.sched_getaffinity", create=True, return_value={0})
+    def test_compiler_provenance(self, _affinity):
+        args = argparse.Namespace(size=1, cases=[], input="regular", seed=42,
+                                  smoke=False, baseline=False, rounds=5)
+        env = dict(REVISION="rev", HOST_CPU="cpu", RUST_IMAGE="rust", PYTHON_IMAGE="python")
+        with patch.dict(os.environ, env, RATTLE_IMAGE="rattle", RATTLE_COMPILER_SHA256=""):
+            report = compare.measure(args)
+            self.assertEqual(report["rattle_image"], "rattle")
+            self.assertNotIn("rattle_compiler", report["sha256"])
+        args.baseline = True
+        with patch.dict(os.environ, env, RATTLE_IMAGE="", RATTLE_COMPILER_SHA256="a" * 64,
+                        BASELINE="rev0", BASELINE_RATTLE_IMAGE="historical"):
+            report = compare.measure(args)
+            self.assertIsNone(report["rattle_image"])
+            self.assertEqual(report["sha256"]["rattle_compiler"], "a" * 64)
+            self.assertEqual(report["baseline_rattle_image"], "historical")
 
 
 class SearchChecks(unittest.TestCase):
