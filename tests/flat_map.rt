@@ -1,0 +1,110 @@
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn callback_timing() {
+    let pool = Pool::with_min_len(3, 1);
+    let sizes = [2usize, 0, 7, 3, 1];
+    let calls = AtomicUsize::new(0);
+    let work = pool.par_iter(&sizes)
+        .filter(|n| **n < 7)
+        .map(|n| *n)
+        .flat_map(|n| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            0..n
+        });
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    assert_eq!(work.collect(), vec![0, 1, 0, 1, 2, 0]);
+    assert_eq!(calls.load(Ordering::Relaxed), 4);
+
+    let idle = pool.par_iter(&sizes).flat_map(|n| {
+        calls.fetch_add(1, Ordering::Relaxed);
+        0..*n
+    });
+    drop(idle);
+    assert_eq!(calls.load(Ordering::Relaxed), 4);
+
+    // On a single worker, each group must finish before the next is opened.
+    let serial = Pool::new(1);
+    let emitted = AtomicUsize::new(0);
+    let count = &emitted;
+    let pairs = serial.par_iter(&[0usize, 1, 2])
+        .flat_map(move |row| {
+            assert_eq!(count.load(Ordering::Relaxed), *row * 2);
+            (0..2).map(move |_| count.fetch_add(1, Ordering::Relaxed))
+        })
+        .collect();
+    assert_eq!(pairs, vec![0, 1, 2, 3, 4, 5]);
+}
+
+fn uneven_groups() {
+    let rows: Vec<_> = (0..131usize).map(|i| {
+        let n = if i == 66 { 4097 } else { i % 5 };
+        (i, n)
+    }).collect();
+    for workers in [1usize, 2, 5] {
+        for grain in [1usize, 3, 16, 512] {
+            let pool = Pool::with_min_len(workers, grain);
+            for len in [0usize, 1, 2, 7, 31, 68, 131] {
+                let batch = &rows[..len];
+                let mut expected = Vec::new();
+                let mut kept = 0usize;
+                for row in batch {
+                    if row.0 % 3 != 1 {
+                        kept += 1;
+                        for pos in 0..row.1 {
+                            expected.push((row.0, pos, pos % 2));
+                        }
+                    }
+                }
+                let calls = AtomicUsize::new(0);
+                let actual = pool.par_iter(batch)
+                    .filter_map(|row| if row.0 % 3 == 1 { None } else { Some(*row) })
+                    .flat_map(|row| {
+                        calls.fetch_add(1, Ordering::Relaxed);
+                        (0..row.1).map(move |pos| (row.0, pos, pos % 2))
+                    })
+                    .collect();
+                assert_eq!(actual, expected);
+                assert_eq!(calls.load(Ordering::Relaxed), kept);
+            }
+            let none = pool.par_iter(&rows)
+                .filter(|_| false)
+                .flat_map(|_| 0..1usize)
+                .collect();
+            assert!(none.is_empty());
+            assert!(pool.par_iter(&rows).flat_map(|_| 0..0usize).collect().is_empty());
+        }
+    }
+}
+
+fn retained_values() {
+    let rows = [
+        vec![String::from("red"), String::from("blue")],
+        vec![String::from("skip")],
+        vec![],
+        vec![String::from("blue"), String::from("green")],
+    ];
+    let labels = {
+        let pool = Pool::with_min_len(3, 1);
+        pool.par_iter(&rows)
+            .filter(|row| row.len() != 1)
+            .flat_map(|row| row.iter())
+            .collect()
+    };
+    assert_eq!(labels, vec![&rows[0][0], &rows[0][1], &rows[3][0], &rows[3][1]]);
+
+    let pool = Pool::with_min_len(2, 1);
+    let owned = pool.par_iter(&rows)
+        .map(|row| row.len().to_string())
+        .flat_map(|size| vec![size, String::from("end")])
+        .collect();
+    let expected = ["2", "end", "1", "end", "0", "end", "2", "end"];
+    assert_eq!(owned, expected.iter().map(|text| text.to_string()).collect::<Vec<_>>());
+}
+
+fn main() {
+    callback_timing();
+    uneven_groups();
+    retained_values();
+    println!("lazy expansion ok");
+}

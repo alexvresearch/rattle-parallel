@@ -65,14 +65,14 @@ pub fn visit<'a, T: Sync, U: Drop, F: Drop + Fn<0>(&'a T) -> Option<U> + Sync, G
 /// them, so the parts can tell what the whole input gives.
 #[derive_where(Drop)]
 #[keyed_by(Fn, IntoIterator)]
-struct Part<'s, 'a, T, I: IntoIterator, F: Fn<0>(&'a T) -> I>
+struct Part<'s, 'a, T, I: IntoIterator, F: Fn<0>(&'a T) -> Option<I>>
 where
     I::Item: Drop,
 {
     items: Vec<I::Item>,
     inputs: &'a [T],
     f: &'s F,
-    ghost gives: { specs.Expands (specs.Unrolls (F-Fn.post f.now) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) inputs.now items },
+    ghost gives: { specs.Expands (specs.UnrollsSome (F-Fn.post f.now) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) inputs.now items },
 }
 
 /// Collect the items that `f` gives for each input, on this thread.
@@ -82,13 +82,15 @@ where
     I: Drop + IntoIterator,
     I::Item: Drop,
     I::IntoIter: Drop,
-    F: Drop + Fn<0>(&'a T) -> I,
+    F: Drop + Fn<0>(&'a T) -> Option<I>,
     requires { (arguments : _) → F-Fn.pre f.now arguments }
     ensures { (result.inputs ≡ inputs) × (result.f ≡ f) }
 {
     let mut items = Vec::new();
     for input in inputs {
-        items.extend(f(input));
+        if let Some(group) = f(input) {
+            items.extend(group);
+        }
     }
     Part { items, inputs, f }
 }
@@ -99,9 +101,9 @@ fn join_parts<'s, 'a, T, I, F>(mut parts: Vec<Part<'s, 'a, T, I, F>>, f: &'s F) 
 where
     I: Drop + IntoIterator,
     I::Item: Drop,
-    F: Drop + Fn<0>(&'a T) -> I,
+    F: Drop + Fn<0>(&'a T) -> Option<I>,
     requires { specs.Each (λ part. part.f ≡ f) parts }
-    ensures { specs.Expands (specs.Unrolls (F-Fn.post f.now) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) (flat_map (λ part. part.inputs.now) parts) result }
+    ensures { specs.Expands (specs.UnrollsSome (F-Fn.post f.now) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) (flat_map (λ part. part.inputs.now) parts) result }
 {
     if parts.len() == 1 {
         if let Some(part) = parts.pop() {
@@ -121,6 +123,31 @@ where
     joined
 }
 
+/// Drain each surviving iterator locally and join the blocks in input order.
+#[partial]
+pub fn expand_some<'a, T, I, F>(workers: &pool::Pool, parts: usize, inputs: &'a [T], f: F) -> Vec<I::Item>
+where
+    T: Sync,
+    I: Drop + IntoIterator,
+    I::Item: Drop + Send,
+    I::IntoIter: Drop,
+    F: Drop + Fn<0>(&'a T) -> Option<I> + Sync,
+    requires { (arguments : _) → F-Fn.pre f arguments }
+    ensures { specs.Expands (specs.UnrollsSome (F-Fn.post f) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) inputs.now result }
+{
+    let parts = mapping::map_partitions_aside(
+        workers,
+        parts,
+        inputs,
+        |_, items|
+            requires { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures { (result.inputs ≡ items) × (result.f ≡ f) }
+            panics_only_if { ⊤ }
+        { expand_each(items, &f) },
+    );
+    join_parts(parts, &f)
+}
+
 /// Collect the items that `f` gives for each input, on any thread, in input
 /// order.
 #[partial]
@@ -134,17 +161,16 @@ where
     requires { (arguments : _) → F-Fn.pre f arguments }
     ensures { specs.Expands (specs.Unrolls (F-Fn.post f) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) inputs.now result }
 {
-    let parts = mapping::map_partitions_aside(
+    expand_some(
         workers,
         parts,
         inputs,
-        |_, items|
+        |input|
             requires { (arguments : _) → F-Fn.pre f.now arguments }
-            ensures { (result.inputs ≡ items) × (result.f ≡ f) }
+            ensures { mapping_specs.Mapped (F-Fn.post f.now) input result }
             panics_only_if { ⊤ }
-        { expand_each(items, &f) },
-    );
-    join_parts(parts, &f)
+        { Some(f(input)) },
+    )
 }
 
 /// What a step keeps of some inputs, one at a time.

@@ -29,6 +29,17 @@ abbrev pub Unrolls {ℓ} : {T U I S : Type 0} → (RefValue T → I → Type 0) 
 Unrolls {T} {U} {I} {S} post into steps input items =
     (given : I) × post input given × (made : S) × into given made × Drains steps made items
 
+-- A skipped input contributes no items. Otherwise drain its iterator in full.
+abbrev pub Emitted {ℓ} : {U I S : Type 0} → (I → S → Type 0) → Steps {ℓ} S U
+    → Option I → List U → Type ℓ
+Emitted {U} {I} {S} into steps None items = Lift {0, ℓ} (items ≡ [])
+Emitted {U} {I} {S} into steps (Some given) items = (made : S) × into given made × Drains steps made items
+
+abbrev pub UnrollsSome {ℓ} : {T U I S : Type 0} → (RefValue T → Option I → Type 0) → (I → S → Type 0) → Steps {ℓ} S U
+    → RefValue T → List U → Type ℓ
+UnrollsSome {T} {U} {I} {S} post into steps input items =
+    (given : Option I) × post input given × Emitted into steps given items
+
 -- One call to `next`. It passes over the inputs for which the step gives nothing.
 abbrev pub Passes : {T U : Type 0} → (RefValue T → Option U → Type 0) → List T → Option U → List T → Type 0
 Passes _ [] output after = (output ≡ None) × (after ≡ [])

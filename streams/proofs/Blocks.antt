@@ -1,6 +1,8 @@
 -- What the blocks give, joined in order, is what the whole input gives.
 mod Blocks where
-from Rattle.streams.specs use Each, Expands, Visits
+from Rattle.core.specs.Traits.Iterator use Steps
+from Rattle.mapping.specs use Mapped
+from Rattle.streams.specs use Each, Emitted, Expands, Unrolls, UnrollsSome, Visits
 from RattleGenerated.Prelude use Option, Some, ⊤
 from RattleLemmas.Lists use flat_map
 from RattleLemmas.Quantifiers use AllZip
@@ -8,6 +10,7 @@ from RattleOwnership.References use RefValue
 from Prim.Native.Nat use ◌-◌
 from native.List use get_elem?, length
 from std.List use List, [], append-nil, append_assoc, map, ◌++◌, ◌∷◌
+from std.Logic use Lift
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ {T U : Type 0} (post : RefValue T → Option U → Type 0) (acts : U → Type 0) where
@@ -33,6 +36,19 @@ mod _ {ℓ} {T U : Type 0} (gives : RefValue T → List U → Type ℓ) where
   expands-append (_ ∷ rest) back first second (here, more, given, others, whole) later =
       ( here, more ++ second, given, expands-append rest back more second others later
       , ap (λ it. it ++ second) whole ∙ append_assoc here more second )
+
+-- Eager expansion always produces a group. Forget its Some wrapper.
+mod _ {ℓ} {T U I S : Type 0} (post : RefValue T → I → Type 0)
+    (into : I → S → Type 0) (steps : Steps {ℓ} S U) where
+  pub all-present : (inputs : List T) (items : List U)
+      → Expands (UnrollsSome (λ input output. Lift (Mapped post input output)) into steps) inputs items
+      → Expands (Unrolls post into steps) inputs items
+  all-present [] _ empty = empty
+  all-present (_ ∷ rest) _ (here, more, (given, wrapped, emitted), later, whole) =
+      let (value, gives, same) = wrapped.lower in
+      let (made, converted, drains) = subst (λ group. Emitted into steps group here) same emitted in
+      ( here, more, (value, gives, made, converted, drains)
+      , all-present rest more later, whole )
 
 pub same-items : {A : Type 0} (list : List A) → map (λ it. it) list ≡ list
 same-items [] = refl

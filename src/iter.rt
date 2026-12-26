@@ -20,6 +20,29 @@ pub struct ParIter<'p, 'a, T, F> {
     step: F,
 }
 
+/// A deferred expansion. Each kept item produces a local iterator.
+#[derive(Drop)]
+pub struct FlatMap<'p, 'a, T, F> {
+    outer: ParIter<'p, 'a, T, F>,
+}
+
+impl<'p, 'a, T: Sync, F> FlatMap<'p, 'a, T, F> {
+    /// Drain each iterator on its worker. Keep input order and then iterator order.
+    #[partial]
+    pub fn collect<I>(self) -> Vec<I::Item>
+    where
+        I: Drop + IntoIterator,
+        I::Item: Drop + Send,
+        I::IntoIter: Drop,
+        F: Drop + Fn<0>(&'a T) -> Option<I> + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre self.outer.step arguments }
+        ensures { streams_specs.Expands (streams_specs.UnrollsSome (F-Fn.post self.outer.step) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) self.outer.input.now result }
+    {
+        let (pool, input) = (self.outer.pool, self.outer.input);
+        streams::expand_some(&pool.inner, pool.partitions(input.len()), input, self.outer.step)
+    }
+}
+
 impl Pool {
     /// Start a pipeline of references to the elements of a slice.
     pub fn par_iter<'p, 'a, T: Sync>(
@@ -111,6 +134,18 @@ where
                 }
             },
         }
+    }
+
+    /// Expand each surviving item only when the result is collected.
+    pub fn flat_map<I, G>(self, f: G) -> FlatMap<'p, 'a, T, impl Drop + Fn<0>(&'a T) -> Option<I> + Sync>
+    where
+        I: Drop + IntoIterator,
+        G: Drop + Fn<0>(U) -> I + Sync,
+        ensures same_input { result.outer.input ≡ self.input }
+        ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre f arguments) → (arguments : _) → result-Fn.pre result.outer.step arguments }
+        ensures staged { (input : _) (output : _) → result-Fn.post result.outer.step input output → mapping_specs.Staged (F-Fn.post self.step) (mapping_specs.Mapped (G-Fn.post f)) input output }
+    {
+        FlatMap { outer: self.map(f) }
     }
 
     /// Materialize outputs in input order.

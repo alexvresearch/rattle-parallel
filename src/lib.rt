@@ -32,7 +32,7 @@ mod transform;
 
 pub use fallible::IndexedError;
 pub use indexed::LengthMismatch;
-pub use iter::ParIter;
+pub use iter::{FlatMap, ParIter};
 pub use layout::bounds;
 
 impl Pool {
