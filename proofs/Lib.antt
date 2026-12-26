@@ -3,9 +3,49 @@ mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
 use Rattle.parallel.crate.needs {𝓁} as goal
 from std.Logic use inl, inr
-from std.Path use subst, sym, ◌≡◌
+from std.Path use ap, subst, sym, ◌≡◌
+from Rattle.mapping.specs use TriesKept, retain
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from RattleOwnership.References use RefValue
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from native.List use length, length-append
+from std.List use List, [], ◌∷◌, ◌++◌
 from std.Logic use ◌↔◌
 use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+
+-- Every successful step adds at most one value. A skip still advances
+-- the position used by the first failing step.
+mod _ {T U E : Type 0} (post : RefValue T → Result (Option U) E → Type 0) where
+  kept-length : (base : ℕ) (inputs : List T) (kept values : List U)
+      → TriesKept post base inputs kept (Ok values) → length values ≤ length kept + length inputs
+  kept-length base [] kept values same =
+      let is : values ≡ kept = cc in omega only (ap length is)
+  kept-length base (_ ∷ rest) kept values (Err _, _, same) = cc
+  kept-length base (_ ∷ rest) kept values (Ok None, _, later) =
+      omega only (kept-length (base + 1) rest kept values later)
+  kept-length base (_ ∷ rest) kept values (Ok (Some value), _, later) =
+      omega only (kept-length (base + 1) rest (kept ++ [ value ]) values later, length-append kept [ value ])
+
+  error-index : (base : ℕ) (inputs : List T) (kept : List U) (index : ℕ) (error : E)
+      → TriesKept post base inputs kept (Err (index, error)) → index < base + length inputs
+  error-index base [] kept index error same = cc
+  error-index base (_ ∷ rest) kept index error (Err _, _, same) =
+      let at : index ≡ base = cc in omega only at
+  error-index base (_ ∷ rest) kept index error (Ok value, _, later) =
+      omega only (error-index (base + 1) rest (retain kept value) index error later)
+
+pub fallible-impl-Pool-try_filter_map_into-returns-clause-bounded : goal.fallible-impl-Pool-try_filter_map_into-returns-clause-bounded-goal
+fallible-impl-Pool-try_filter_map_into-returns-clause-bounded generics known = λ ok.
+    let post = generics.F-Fn.post known.args.f in
+    let kept = known.try_collect_into.ensures.kept (grind default_tactic) in
+    let bound = kept-length post 0 known.args.input.now [] _ kept in
+    omega only bound
+
+pub fallible-impl-Pool-try_filter_map_into-returns-clause-inside : goal.fallible-impl-Pool-try_filter_map_into-returns-clause-inside-goal
+fallible-impl-Pool-try_filter_map_into-returns-clause-inside generics known = λ failure failed.
+    let post = generics.F-Fn.post known.args.f in
+    let tried = known.try_collect_into.ensures.failed (failure.index, failure.error) (grind default_tactic) in
+    omega only (error-index post 0 known.args.input.now [] failure.index failure.error tried)
 
 pub join-impl-Pool-try_join-returns-clause-failure : goal.join-impl-Pool-try_join-returns-clause-failure-goal
 join-impl-Pool-try_join-returns-clause-failure generics known = λ error failed.

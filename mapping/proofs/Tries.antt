@@ -1,6 +1,6 @@
 -- Trying block by block gives the first failure of the whole input, or all values.
 mod Tries where
-from Rattle.mapping.specs use Starts, Tries, TriesKept, Wrapped, gathered, retain
+from Rattle.mapping.specs use Starts, Tries, TriesKept, Wrapped, flattened, gathered, retain
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
 from Prim.Native.Nat use ℕ, ◌+◌
@@ -13,11 +13,6 @@ from std.Path use ◌≡◌, ◌∙◌, ap, refl, subst, sym
 abbrev pub in_front : {U E : Type 0} → List U → Result (List U) E → Result (List U) E
 in_front front (Ok values) = Ok (front ++ values)
 in_front front (Err error) = Err error
-
--- What the parts amount to once their values are joined.
-abbrev pub flattened : {U E : Type 0} → Result (List (List U)) E → Result (List U) E
-flattened (Ok chunks) = Ok (flat_map (λ it. it) chunks)
-flattened (Err error) = Err error
 
 flat-push : {U : Type 0} (chunks : List (List U)) (chunk : List U)
     → flat_map (λ it. it) (chunks ++ [ chunk ]) ≡ flat_map (λ it. it) chunks ++ chunk

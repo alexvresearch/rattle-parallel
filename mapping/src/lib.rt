@@ -7,7 +7,7 @@ ghost { from RattleOwnership.References use RefValue };
 ghost { from Prim.Native.Nat use ◌-◌ };
 ghost { from native.List use length, drop };
 ghost { from Prim.Native.Nat use ◌+◌, ◌<◌, ◌≤◌ };
-ghost { from RattleGenerated.Prelude use None };
+ghost { from RattleGenerated.Prelude use Err, None, Ok };
 ghost { from std.Logic use ◌⊎◌ };
 ghost { from std.List use [], ◌++◌ };
 ghost { from std.Path use ◌≡◌ };
@@ -120,6 +120,15 @@ fn join<U: Drop>(parts: Vec<Vec<U>>) -> Vec<U>
     all
 }
 
+/// Commit a complete set of ordered blocks, reusing the destination.
+fn replace_parts<U: Drop>(parts: Vec<Vec<U>>, output: &mut Vec<U>)
+    ensures ordered { output.new ≡ flat_map (λ part. part) parts }
+{
+    output.clear();
+    output.reserve_exact(total(&parts));
+    append_all(parts, output);
+}
+
 /// Filter each block on any thread. The parts are in input order.
 #[partial]
 #[never_panics]
@@ -185,10 +194,7 @@ pub fn filter_map_into<'a, T: Sync, U: Send + Drop, F: Drop + Fn<0>(&'a T) -> Op
         keep_into(inputs, &f, output);
         return;
     }
-    let parts = kept_parts(workers, size, inputs, &f);
-    output.clear();
-    output.reserve_exact(total(&parts));
-    append_all(parts, output);
+    replace_parts(kept_parts(workers, size, inputs, &f), output);
 }
 
 /// Count the inputs that pass `test` on this thread.
@@ -761,6 +767,38 @@ fn gather<U: Drop, E: Drop>(parts: Vec<Result<U, E>>) -> Result<Vec<U>, E>
     Ok(done)
 }
 
+/// Stage the parallel blocks. Only a complete batch can reach the destination.
+#[partial]
+#[never_panics]
+fn try_parts<'a, T: Sync, U: Send + Drop, E: Send + Drop, F: Drop + Fn<0>(&'a T) -> Result<Option<U>, E> + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &'a [T],
+    reserve_all: bool,
+    f: F,
+) -> Result<Vec<Vec<U>>, (usize, E)>
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures tried { specs.TriesKept (F-Fn.post f) 0 inputs.now [] (specs.flattened result) }
+{
+    let total = inputs.len();
+    let jobs = numbered(inputs, size);
+    let parts = workers.map(
+        &jobs,
+        |job|
+            requires fits { job.now.0 + length job.now.1.now ≤ total.now }
+            requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures { specs.TriesKept (F-Fn.post f.now) job.now.0 job.now.1.now [] result }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        { try_each(job.0, total, job.1, reserve_all, &f) },
+    );
+    gather(parts)
+}
+
 /// Gather each block's retained values in order or return the first failure.
 /// Only reserve the full block when the caller keeps every successful item.
 #[partial]
@@ -781,21 +819,48 @@ pub fn try_collect<'a, T: Sync, U: Send + Drop, E: Send + Drop, F: Drop + Fn<0>(
     if total <= size {
         return try_each(0, total, inputs, reserve_all, &f);
     }
-    let jobs = numbered(inputs, size);
-    let parts = workers.map(
-        &jobs,
-        |job|
-            requires fits { job.now.0 + length job.now.1.now ≤ total.now }
-            requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
-            ensures { specs.TriesKept (F-Fn.post f.now) job.now.0 job.now.1.now [] result }
-            panics_only_if {
-                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
-                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
-            }
-        { try_each(job.0, total, job.1, reserve_all, &f) },
-    );
-    match gather(parts) {
+    match try_parts(workers, size, inputs, reserve_all, f) {
         Ok(chunks) => Ok(join(chunks)),
+        Err(error) => Err(error),
+    }
+}
+
+/// Replace the destination only after all blocks succeed. Move the blocks
+/// straight into it instead of collecting a second full batch first.
+#[partial]
+pub fn try_collect_into<'a, T: Sync, U: Send + Drop, E: Send + Drop, F: Drop + Fn<0>(&'a T) -> Result<Option<U>, E> + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &'a [T],
+    output: &mut Vec<U>,
+    f: F,
+) -> Result<(), (usize, E)>
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures kept { result ≡ Ok tt → specs.TriesKept (F-Fn.post f) 0 inputs.now [] (Ok output.new) }
+    ensures failed { (failure : _) → result ≡ Err failure → specs.TriesKept (F-Fn.post f) 0 inputs.now [] (Err failure) }
+    ensures preserved { (failure : _) → result ≡ Err failure → output.new ≡ output.old }
+{
+    if inputs.len() <= size {
+        return match try_each(0, inputs.len(), inputs, false, &f) {
+            Ok(mut values) => {
+                if values.len() > output.capacity() {
+                    *output = values;
+                } else {
+                    output.clear();
+                    output.append(&mut values);
+                }
+                Ok(())
+            }
+            Err(error) => Err(error),
+        };
+    }
+    match try_parts(workers, size, inputs, false, f) {
+        Ok(chunks) => {
+            replace_parts(chunks, output);
+            Ok(())
+        }
         Err(error) => Err(error),
     }
 }

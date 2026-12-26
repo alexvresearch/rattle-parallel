@@ -1,4 +1,6 @@
 ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌ };
+ghost { from native.List use length };
 ghost { from RattleGenerated.Prelude use Err, Ok };
 ghost { from std.List use [] };
 ghost { from std.Path use ◌≡◌ };
@@ -54,6 +56,35 @@ impl Pool {
     {
         match mapping::try_collect(&self.inner, self.block_size(input.len()), input, false, f) {
             Ok(values) => Ok(values),
+            Err((index, error)) => Err(IndexedError { index, error }),
+        }
+    }
+
+    /// Replace output with the retained values in input order on success.
+    /// On error, keep output unchanged and report the first failing input.
+    #[partial]
+    pub fn try_filter_map_into<'a, T, U, E, F>(
+        &self, input: &'a [T], output: &mut Vec<U>, f: F,
+    ) -> Result<(), IndexedError<E>>
+    where
+        T: Sync,
+        U: Drop + Send,
+        E: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> Result<Option<U>, E> + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures kept { result ≡ Ok tt → mapping_specs.TriesKept (F-Fn.post f) 0 input.now [] (Ok output.new) }
+        ensures failed {
+            (failure : _) → result ≡ Err failure →
+              mapping_specs.TriesKept (F-Fn.post f) 0 input.now [] (Err (failure.index, failure.error))
+        }
+        ensures preserved { (failure : _) → result ≡ Err failure → output.new ≡ output.old }
+        ensures bounded { result ≡ Ok tt → length output.new ≤ length input.now }
+        ensures inside { (failure : _) → result ≡ Err failure → failure.index < length input.now }
+    {
+        match mapping::try_collect_into(&self.inner, self.block_size(input.len()), input, output, f) {
+            Ok(()) => Ok(()),
             Err((index, error)) => Err(IndexedError { index, error }),
         }
     }
