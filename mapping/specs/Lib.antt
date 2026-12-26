@@ -137,6 +137,28 @@ mod _ {T U E : Type 0} (post : RefValue T → Result U E → Type 0) where
       | Err error ↦ answer ≡ Err (base, error)
       ]
 
+-- A skip advances the input index without appending an output.
+abbrev pub retain : {U : Type 0} → List U → Option U → List U
+retain kept None = kept
+retain kept (Some value) = kept ++ [ value ]
+
+mod _ {T U E : Type 0} (post : RefValue T → Result (Option U) E → Type 0) where
+  abbrev pub TriesKept : ℕ → List T → List U → Result (List U) (ℕ × E) → Type 0
+  TriesKept _ [] kept answer = answer ≡ Ok kept
+  TriesKept base (input ∷ rest) kept answer =
+    (output : Result (Option U) E) × post (record { now = input }) output ×
+      elim output [
+        Ok value ↦ TriesKept (base + 1) rest (retain kept value) answer
+      | Err error ↦ answer ≡ Err (base, error)
+      ]
+
+-- A plain try_map wraps each success in Some and preserves each error.
+abbrev pub Wrapped : {T U E : Type 0} → (RefValue T → Result U E → Type 0)
+    → RefValue T → Result (Option U) E → Type 0
+Wrapped post input (Ok None) = ⊥
+Wrapped post input (Ok (Some value)) = post input (Ok value)
+Wrapped post input (Err error) = post input (Err error)
+
 -- Every part that succeeded, or the first failure among them.
 abbrev pub gathered : {U E : Type 0} → List U → List (Result U E) → Result (List U) E
 gathered done [] = Ok done

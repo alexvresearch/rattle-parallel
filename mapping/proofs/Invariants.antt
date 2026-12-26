@@ -143,8 +143,8 @@ abbrev pub try_each : (generics : _) → goal.try_each-given {0} generics
 try_each generics = record {
   loop-input = λ now. record {
     here : now.index + length now.input-iterator ≤ now.end;
-    done : (answer : _) → specs.Tries (generics.F-Fn.post now.f.now) now.index now.input-iterator now.outputs answer
-      → specs.Tries (generics.F-Fn.post now.f.now) now.base now.inputs.now [] answer;
+    done : (answer : _) → specs.TriesKept (generics.F-Fn.post now.f.now) now.index now.input-iterator now.outputs answer
+      → specs.TriesKept (generics.F-Fn.post now.f.now) now.base now.inputs.now [] answer;
   };
 }
 

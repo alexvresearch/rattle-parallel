@@ -712,27 +712,32 @@ pub fn filter_into<T: Clone + Drop + Send + Sync, F: Drop + Fn<0>(&T) -> bool + 
     );
 }
 
-/// Call `f` on each input in turn and stop at the first failure.
+/// Advance the source index even when the callback skips an item.
 #[partial]
-fn try_each<'a, T, U: Drop, E: Drop, F: Drop + Fn<0>(&'a T) -> Result<U, E>>(
+fn try_each<'a, T, U: Drop, E: Drop, F: Drop + Fn<0>(&'a T) -> Result<Option<U>, E>>(
     base: usize,
     end: usize,
     inputs: &'a [T],
+    reserve_all: bool,
     f: &F,
 ) -> Result<Vec<U>, (usize, E)>
     requires fits { base + length inputs.now ≤ end }
     requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
-    ensures tried { specs.Tries (F-Fn.post f.now) base inputs.now [] result }
+    ensures tried { specs.TriesKept (F-Fn.post f.now) base inputs.now [] result }
     panics_only_if {
         ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
           ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
     }
 {
-    let mut outputs = Vec::with_capacity(inputs.len());
+    let mut outputs = Vec::with_capacity(if reserve_all { inputs.len() } else { 0 });
     let mut index = base;
     for input in inputs {
         match f(input) {
-            Ok(value) => outputs.push(value),
+            Ok(item) => {
+                if let Some(value) = item {
+                    outputs.push(value);
+                }
+            }
             Err(error) => return Err((index, error)),
         }
         index += 1;
@@ -756,6 +761,45 @@ fn gather<U: Drop, E: Drop>(parts: Vec<Result<U, E>>) -> Result<Vec<U>, E>
     Ok(done)
 }
 
+/// Gather each block's retained values in order or return the first failure.
+/// Only reserve the full block when the caller keeps every successful item.
+#[partial]
+#[never_panics]
+pub fn try_collect<'a, T: Sync, U: Send + Drop, E: Send + Drop, F: Drop + Fn<0>(&'a T) -> Result<Option<U>, E> + Sync>(
+    workers: &pool::Pool,
+    size: usize,
+    inputs: &'a [T],
+    reserve_all: bool,
+    f: F,
+) -> Result<Vec<U>, (usize, E)>
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures tried { specs.TriesKept (F-Fn.post f) 0 inputs.now [] result }
+{
+    let total = inputs.len();
+    if total <= size {
+        return try_each(0, total, inputs, reserve_all, &f);
+    }
+    let jobs = numbered(inputs, size);
+    let parts = workers.map(
+        &jobs,
+        |job|
+            requires fits { job.now.0 + length job.now.1.now ≤ total.now }
+            requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures { specs.TriesKept (F-Fn.post f.now) job.now.0 job.now.1.now [] result }
+            panics_only_if {
+                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        { try_each(job.0, total, job.1, reserve_all, &f) },
+    );
+    match gather(parts) {
+        Ok(chunks) => Ok(join(chunks)),
+        Err(error) => Err(error),
+    }
+}
+
 /// Call `f` on the inputs on any thread. The answer is every value in order,
 /// or the failure of the earliest input that has one.
 #[partial]
@@ -771,27 +815,22 @@ pub fn try_map<'a, T: Sync, U: Send + Drop, E: Send + Drop, F: Drop + Fn<0>(&'a 
     requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
     ensures tried { specs.Tries (F-Fn.post f) 0 inputs.now [] result }
 {
-    let total = inputs.len();
-    if total <= size {
-        return try_each(0, total, inputs, &f);
-    }
-    let jobs = numbered(inputs, size);
-    let parts = workers.map(
-        &jobs,
-        |job|
-            requires fits { job.now.0 + length job.now.1.now ≤ total.now }
-            requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
-            ensures { specs.Tries (F-Fn.post f.now) job.now.0 job.now.1.now [] result }
-            panics_only_if {
-                ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
-                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+    try_collect(
+        workers,
+        size,
+        inputs,
+        true,
+        |input|
+            requires { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures { specs.Wrapped (F-Fn.post f.now) input result }
+            panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+        {
+            match f(input) {
+                Ok(value) => Ok(Some(value)),
+                Err(error) => Err(error),
             }
-        { try_each(job.0, total, job.1, &f) },
-    );
-    match gather(parts) {
-        Ok(chunks) => Ok(join(chunks)),
-        Err(error) => Err(error),
-    }
+        },
+    )
 }
 
 /// Cut a slice into `parts` balanced blocks, each with the index it starts at.

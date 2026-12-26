@@ -1,7 +1,7 @@
 -- Trying block by block gives the first failure of the whole input, or all values.
 mod Tries where
-from Rattle.mapping.specs use Starts, Tries, gathered
-from RattleGenerated.Prelude use Err, Ok, Result
+from Rattle.mapping.specs use Starts, Tries, TriesKept, Wrapped, gathered, retain
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
 from Prim.Native.Nat use ℕ, ◌+◌
 from native.List use length
@@ -25,43 +25,62 @@ flat-push [] chunk = append-nil chunk
 flat-push (first ∷ rest) chunk =
     ap (λ it. first ++ it) (flat-push rest chunk) ∙ sym (append_assoc first (flat_map (λ it. it) rest) chunk)
 
-mod _ {T U E : Type 0} (post : RefValue T → Result U E → Type 0) where
+-- When no success can be skipped, the ordinary try_map contract follows.
+mod _ {T U E : Type 0}
+    (post : RefValue T → Result U E → Type 0)
+    (wrapped : RefValue T → Result (Option U) E → Type 0)
+    (unwrap : (input : _) (output : _) → wrapped input output → Wrapped post input output) where
+  pub tried_all : (base : ℕ) (inputs : List T) (kept : List U) (answer : Result (List U) (ℕ × E))
+      → TriesKept wrapped base inputs kept answer → Tries post base inputs kept answer
+  tried_all base [] kept answer same = same
+  tried_all base (_ ∷ rest) kept answer (Err error, gives, same) =
+      (Err error, unwrap _ _ gives, same)
+  tried_all base (_ ∷ rest) kept answer (Ok None, gives, later) = absurd (unwrap _ _ gives)
+  tried_all base (_ ∷ rest) kept answer (Ok (Some value), gives, later) =
+      (Ok value, unwrap _ _ gives, tried_all (base + 1) rest (kept ++ [ value ]) answer later)
+
+retain-front : {U : Type 0} (front kept : List U) (value : Option U)
+    → front ++ retain kept value ≡ retain (front ++ kept) value
+retain-front front kept None = refl
+retain-front front kept (Some value) = sym (append_assoc front kept [ value ])
+
+mod _ {T U E : Type 0} (post : RefValue T → Result (Option U) E → Type 0) where
   shift : (front : List U) (base : ℕ) (inputs : List T) (kept : List U) (answer : Result (List U) (ℕ × E))
-      → Tries post base inputs kept answer
-      → Tries post base inputs (front ++ kept) (in_front front answer)
+      → TriesKept post base inputs kept answer
+      → TriesKept post base inputs (front ++ kept) (in_front front answer)
   shift front base [] kept answer same = ap (in_front front) same
   shift front base (_ ∷ rest) kept answer (Err error, gives, same) =
       (Err error, gives, ap (in_front front) same)
   shift front base (_ ∷ rest) kept answer (Ok value, gives, later) =
       (Ok value, gives,
-        subst (λ it. Tries post (base + 1) rest it (in_front front answer)) (sym (append_assoc front kept [ value ]))
-          (shift front (base + 1) rest (kept ++ [ value ]) answer later))
+        subst (λ it. TriesKept post (base + 1) rest it (in_front front answer)) (retain-front front kept value)
+          (shift front (base + 1) rest (retain kept value) answer later))
 
   fails : (base : ℕ) (first second : List T) (kept : List U) (error : ℕ × E)
-      → Tries post base first kept (Err error) → Tries post base (first ++ second) kept (Err error)
+      → TriesKept post base first kept (Err error) → TriesKept post base (first ++ second) kept (Err error)
   fails base [] second kept error same = cc
   fails base (_ ∷ rest) second kept error (Err it, gives, same) = (Err it, gives, same)
   fails base (_ ∷ rest) second kept error (Ok value, gives, later) =
-      (Ok value, gives, fails (base + 1) rest second (kept ++ [ value ]) error later)
+      (Ok value, gives, fails (base + 1) rest second (retain kept value) error later)
 
   continue : (base : ℕ) (first second : List T) (kept middle : List U) (answer : Result (List U) (ℕ × E))
-      → Tries post base first kept (Ok middle)
-      → Tries post (base + length first) second middle answer
-      → Tries post base (first ++ second) kept answer
+      → TriesKept post base first kept (Ok middle)
+      → TriesKept post (base + length first) second middle answer
+      → TriesKept post base (first ++ second) kept answer
   continue base [] second kept middle answer same later =
       let here : middle ≡ kept = cc in
-      subst (λ it. Tries post it second kept answer) omega
-        (subst (λ it. Tries post (base + 0) second it answer) here later)
+      subst (λ it. TriesKept post it second kept answer) omega
+        (subst (λ it. TriesKept post (base + 0) second it answer) here later)
   continue base (_ ∷ rest) second kept middle answer (Err error, gives, same) later = cc
   continue base (_ ∷ rest) second kept middle answer (Ok value, gives, more) later =
-      (Ok value, gives, continue (base + 1) rest second (kept ++ [ value ]) middle answer more
-        (subst (λ it. Tries post it second middle answer) omega later))
+      (Ok value, gives, continue (base + 1) rest second (retain kept value) middle answer more
+        (subst (λ it. TriesKept post it second middle answer) omega later))
 
   pub tried_blocks : (base : ℕ) (blocks : List (ℕ × RefValue (List T)))
       (parts : List (Result (List U) (ℕ × E))) (chunks : List (List U))
       → Starts base blocks
-      → AllZip (λ block part. Tries post block.0 block.1.now [] part) blocks parts
-      → Tries post base (flat_map (λ it. it.1.now) blocks) (flat_map (λ it. it) chunks)
+      → AllZip (λ block part. TriesKept post block.0 block.1.now [] part) blocks parts
+      → TriesKept post base (flat_map (λ it. it.1.now) blocks) (flat_map (λ it. it) chunks)
           (flattened (gathered chunks parts))
   tried_blocks base [] [] chunks _ _ = refl
   tried_blocks base [] (_ ∷ _) chunks _ none = absurd none
@@ -69,16 +88,16 @@ mod _ {T U E : Type 0} (post : RefValue T → Result U E → Type 0) where
   tried_blocks base (block ∷ blocks) (Err error ∷ parts) chunks (at, starts) (here, later) =
       let kept = flat_map (λ it. it) chunks in
       fails base block.1.now (flat_map (λ it. it.1.now) blocks) kept error
-        (subst (λ it. Tries post it block.1.now kept (Err error)) at
-          (subst (λ it. Tries post block.0 block.1.now it (Err error)) (append-nil kept)
+        (subst (λ it. TriesKept post it block.1.now kept (Err error)) at
+          (subst (λ it. TriesKept post block.0 block.1.now it (Err error)) (append-nil kept)
             (shift kept block.0 block.1.now [] (Err error) here)))
   tried_blocks base (block ∷ blocks) (Ok part ∷ parts) chunks (at, starts) (here, later) =
       let kept = flat_map (λ it. it) chunks in
       let answer = flattened (gathered (chunks ++ [ part ]) parts) in
       continue base block.1.now (flat_map (λ it. it.1.now) blocks) kept (kept ++ part) answer
-        (subst (λ it. Tries post it block.1.now kept (Ok (kept ++ part))) at
-          (subst (λ it. Tries post block.0 block.1.now it (Ok (kept ++ part))) (append-nil kept)
+        (subst (λ it. TriesKept post it block.1.now kept (Ok (kept ++ part))) at
+          (subst (λ it. TriesKept post block.0 block.1.now it (Ok (kept ++ part))) (append-nil kept)
             (shift kept block.0 block.1.now [] (Ok part) here)))
-        (subst (λ it. Tries post (base + length block.1.now) (flat_map (λ it. it.1.now) blocks) it answer)
+        (subst (λ it. TriesKept post (base + length block.1.now) (flat_map (λ it. it.1.now) blocks) it answer)
           (flat-push chunks part)
           (tried_blocks (base + length block.1.now) blocks parts (chunks ++ [ part ]) starts later))

@@ -1,0 +1,91 @@
+use parallel::{IndexedError, Pool};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn check_order(pool: &Pool, input: &[usize]) {
+    let visits: Vec<_> = input.iter().map(|_| AtomicUsize::new(0)).collect();
+    let got = pool.try_filter_map(input, |i| {
+        visits[*i].fetch_add(1, Ordering::Relaxed);
+        Ok::<_, usize>(if *i % 3 == 1 { Some(i) } else { None })
+    }).unwrap();
+    let expected: Vec<_> = input.iter().filter(|i| **i % 3 == 1).collect();
+    assert_eq!(got, expected);
+    assert!(visits.iter().all(|n| n.load(Ordering::Relaxed) == 1));
+    let empty = pool.try_filter_map(input, |_| Ok::<_, usize>(None::<String>));
+    assert!(empty.unwrap().is_empty());
+}
+
+struct Tracked<'a> {
+    input: &'a usize,
+    drops: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn check_drops(pool: &Pool, inputs: &[usize], fail: bool) {
+    let made: Vec<_> = inputs.iter().map(|_| AtomicUsize::new(0)).collect();
+    let drops: Vec<_> = inputs.iter().map(|_| AtomicUsize::new(0)).collect();
+    let result = pool.try_filter_map(inputs, |i| {
+        if *i % 2 == 0 {
+            return Ok(None);
+        }
+        made[*i].fetch_add(1, Ordering::Relaxed);
+        let tracked = Tracked { input: i, drops: &drops[*i] };
+        if fail && (*i == 13 || *i == 217) {
+            Err(tracked)
+        } else {
+            Ok(Some(tracked))
+        }
+    });
+    match &result {
+        Ok(values) => {
+            assert!(!fail);
+            assert_eq!(values.len(), inputs.len() / 2);
+            for (position, item) in values.iter().enumerate() {
+                assert_eq!(*item.input, 2 * position + 1);
+            }
+        }
+        Err(failure) => {
+            assert!(fail);
+            assert_eq!(failure.index, 13);
+            assert_eq!(*failure.error.input, 13);
+        }
+    }
+    // Only the returned values or the first error are still live.
+    for i in 0..inputs.len() {
+        let count = made[i].load(Ordering::Relaxed);
+        assert!(count <= 1);
+        let live = if fail { i == 13 } else { i % 2 == 1 };
+        assert_eq!(drops[i].load(Ordering::Relaxed) + usize::from(live), count);
+    }
+    drop(result);
+    for i in 0..inputs.len() {
+        assert_eq!(drops[i].load(Ordering::Relaxed), made[i].load(Ordering::Relaxed));
+    }
+}
+
+fn main() {
+    let inputs: Vec<usize> = (0..257).collect();
+    for budget in [0usize, 1, 2, 3, 7] {
+        let pool = Pool::with_min_len(budget, 2);
+        for n in [0usize, 1, 3, 4, 17, 257] {
+            check_order(&pool, &inputs[..n]);
+        }
+        check_drops(&pool, &inputs, false);
+        check_drops(&pool, &inputs, true);
+        let failed = pool.try_filter_map(&inputs, |i| {
+            if *i == 73 || *i == 74 || *i == 219 {
+                Err(*i + 10)
+            } else if *i % 5 == 0 {
+                Ok(Some(i))
+            } else {
+                Ok(None)
+            }
+        });
+        assert_eq!(failed.unwrap_err(), IndexedError { index: 73, error: 83 });
+    }
+    println!("ordered fallible filtering and drops ok");
+}

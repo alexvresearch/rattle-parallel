@@ -17,7 +17,7 @@ from Rattle.mapping.crate.proofs.Reductions use map_reduce_blocks, reduce_blocks
 from Rattle.mapping.crate.proofs.Scans use pairs-weaken, preceding-append, running-append, scanned_blocks, zip-length
 from Rattle.mapping.crate.proofs.Survivors use survivors-blocks, survivors-count
 from Rattle.mapping.crate.proofs.Pairs use found-at, maps_pairs
-from Rattle.mapping.crate.proofs.Tries use flattened, tried_blocks
+from Rattle.mapping.crate.proofs.Tries use flattened, tried_all, tried_blocks
 from Rattle.mapping.crate.proofs.Ranges use covers-next, covers-spans, span_blocks, spans-inside
 from RattleGenerated.Prelude use Err, None, Ok, Option, Some
 from Rattle.alloc.specs.Lemmas.Global use never_panics
@@ -551,14 +551,13 @@ try_each-loop-input-preserved generics known =
     record {
       here = grind (default_tactic, common_steps);
       done = λ answer later. known.loop-input.invariant.done answer (rw steps (_, gives,
-        subst (λ it. specs.Tries post it known.borrow-next.new
-            (known.loop-input.outputs ++ [ known.in-Ok.field-0 ]) answer) known.index.is
-          (subst (λ it. specs.Tries post known.index.result known.borrow-next.new it answer)
-            known.push.ensures.value later)));
+        subst (λ it. specs.TriesKept post it known.borrow-next.new
+            (specs.retain known.loop-input.outputs known.in-Ok.field-0) answer) known.index.is
+          (grind default_tactic)));
     }
 
-pub try_map-map-parts-requires-clause-accepts : goal.try_map-map-parts-requires-clause-accepts-goal
-try_map-map-parts-requires-clause-accepts generics known =
+pub try_collect-map-parts-requires-clause-accepts : goal.try_collect-map-parts-requires-clause-accepts-goal
+try_collect-map-parts-requires-clause-accepts generics known =
     let whole : flat_map (λ it. it.1.now) known.deref.result.now ≡ known.args.inputs.now = grind_qf in
     let starts : specs.Starts 0 known.deref.result.now = grind_qf in
     let inside = starts-inside 0 known.deref.result.now starts in
@@ -569,13 +568,13 @@ try_map-map-parts-requires-clause-accepts generics known =
       accepts = known.requires.accepts;
     } }
 
-pub try_map-returns-clause-tried : goal.try_map-returns-clause-tried-goal
-try_map-returns-clause-tried generics known =
+pub try_collect-returns-clause-tried : goal.try_collect-returns-clause-tried-goal
+try_collect-returns-clause-tried generics known =
     let post = generics.F-Fn.post known.args.f in
     let parts = known.map-parts.result in
     let whole : flat_map (λ it. it.1.now) known.deref.result.now ≡ known.args.inputs.now = grind_qf in
     let starts : specs.Starts 0 known.deref.result.now = grind_qf in
-    let each = maps_each (λ block part. specs.Tries post block.0 block.1.now [] part)
+    let each = maps_each (λ block part. specs.TriesKept post block.0 block.1.now [] part)
       (λ block part gives. gives.lower) known.deref.result.now parts known.map-parts.ensures.value in
     let gathers = known.gather.ensures.value in
     let same : known.match-gather.value ≡ flattened (specs.gathered [] parts) =
@@ -584,9 +583,18 @@ try_map-returns-clause-tried generics known =
           ∙ ap flattened (sym way.in-Ok.is ∙ gathers)
       | inr way ↦ way.value-is ∙ ap flattened (sym way.in-Err.is ∙ gathers)
       ] in
-    subst (λ it. specs.Tries post 0 known.args.inputs.now [] it) (sym same)
-      (subst (λ it. specs.Tries post 0 it [] (flattened (specs.gathered [] parts))) whole
+    subst (λ it. specs.TriesKept post 0 known.args.inputs.now [] it) (sym same)
+      (subst (λ it. specs.TriesKept post 0 it [] (flattened (specs.gathered [] parts))) whole
         (tried_blocks post 0 known.deref.result.now parts [] starts each))
+
+pub try_map-closure-1-Fn-call-f-allowed : goal.try_map-closure-1-Fn-call-f-allowed-goal
+try_map-closure-1-Fn-call-f-allowed generics known = λ does. (_, _, does)
+
+pub try_map-returns-clause-tried : goal.try_map-returns-clause-tried-goal
+try_map-returns-clause-tried generics known =
+    let post = generics.F-Fn.post known.args.f in
+    tried_all post (λ input output. Lift (specs.Wrapped post input output))
+      (λ input output gives. gives.lower) 0 known.args.inputs.now [] _ known.try_collect.ensures.tried
 
 pub cut-loop-rest-preserved : goal.cut-loop-rest-preserved-goal
 cut-loop-rest-preserved generics known =
