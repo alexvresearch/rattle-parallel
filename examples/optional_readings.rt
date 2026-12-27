@@ -11,8 +11,16 @@ fn main() {
     assert_eq!(values, vec![12, 7]);
     println!("recorded readings {values:?}");
 
+    // A peak needs no vector of readings and no sentinel for missing data.
+    let peak = pool.try_filter_map_reduce(&readings[..4], parse, |a, b| a.max(b)).unwrap();
+    assert_eq!(peak, Some(12));
+    let blanks = pool.try_filter_map_reduce(&["", ""], parse, |a, b| a.max(b)).unwrap();
+    assert_eq!(blanks, None);
+
     // The two blank fields still count toward the source position.
     let failure = pool.try_filter_map(&readings, parse).unwrap_err();
     assert_eq!(failure.index, 4);
+    let invalid = pool.try_filter_map_reduce(&readings, parse, |a, b| a.max(b)).unwrap_err();
+    assert_eq!(invalid.index, failure.index);
     println!("invalid reading at index {}", failure.index);
 }

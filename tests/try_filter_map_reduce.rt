@@ -1,0 +1,129 @@
+use parallel::{IndexedError, Pool};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn ordered(pool: &Pool) {
+    let words = ["", "", "a", "", "bc", "", "", "d", "ef", "a", ""];
+    for n in 0..=words.len() {
+        let calls = AtomicUsize::new(0);
+        let joined = pool.try_filter_map_reduce(
+            &words[..n],
+            |word| Ok::<_, usize>(if word.is_empty() { None } else { Some(String::from(*word)) }),
+            |left, right| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                left + &right
+            },
+        );
+        let mut expected = String::new();
+        let mut retained = 0usize;
+        for word in &words[..n] {
+            if !word.is_empty() {
+                expected.push_str(word);
+                retained += 1;
+            }
+        }
+        assert_eq!(joined.unwrap(), if retained == 0 { None } else { Some(expected) });
+        assert_eq!(calls.load(Ordering::Relaxed), retained.saturating_sub(1));
+    }
+}
+
+fn borrowed(pool: &Pool) {
+    let missing = ["", "", "?", "bad"];
+    let failed = pool.try_filter_map_reduce(
+        &missing,
+        |row| if row.is_empty() { Ok(None::<usize>) } else { Err(row) },
+        |a, b| a + b,
+    );
+    assert_eq!(failed.unwrap_err(), IndexedError { index: 2, error: &missing[2] });
+
+    let rows = ["", "", "ok", "", "last", "?", "", "bad"];
+    for n in 0..=rows.len() {
+        let result = pool.try_filter_map_reduce(
+            &rows[..n],
+            |row| {
+                if row.is_empty() {
+                    Ok(None)
+                } else if *row == "?" || *row == "bad" {
+                    Err(row)
+                } else {
+                    Ok(Some(row))
+                }
+            },
+            |_, last| last,
+        );
+        if n > 5 {
+            assert_eq!(result.unwrap_err(), IndexedError { index: 5, error: &rows[5] });
+        } else {
+            let expected = rows[..n].iter().rev().find(|row| !row.is_empty());
+            assert_eq!(result.unwrap(), expected);
+        }
+    }
+}
+
+struct Tracked<'a> {
+    value: usize,
+    live: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.live.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+fn bounded_values(pool: &Pool, fail: bool) {
+    let inputs: Vec<usize> = (0..257).collect();
+    let visits: Vec<_> = inputs.iter().map(|_| AtomicUsize::new(0)).collect();
+    let live = AtomicUsize::new(0);
+    // One partial and one incoming value per block suffice even for dense matches.
+    let limit = 2 * pool.partitions(inputs.len());
+    let result = pool.try_filter_map_reduce(
+        &inputs,
+        |i| {
+            visits[*i].fetch_add(1, Ordering::Relaxed);
+            if fail && (*i == 37 || *i == 38 || *i == 217) {
+                Err(*i)
+            } else if *i % 5 == 0 {
+                Ok(None)
+            } else {
+                assert!(live.fetch_add(1, Ordering::Relaxed) < limit);
+                Ok(Some(Tracked { value: *i, live: &live }))
+            }
+        },
+        |mut left, right| {
+            left.value += right.value;
+            left
+        },
+    );
+    match result {
+        Ok(total) => {
+            assert!(!fail);
+            let expected = inputs.iter().filter(|i| **i % 5 != 0).sum::<usize>();
+            assert_eq!(total.unwrap().value, expected);
+        }
+        Err(error) => {
+            assert!(fail);
+            assert_eq!(error, IndexedError { index: 37, error: 37 });
+        }
+    }
+    assert_eq!(live.load(Ordering::Relaxed), 0);
+    for i in 0..inputs.len() {
+        let calls = visits[i].load(Ordering::Relaxed);
+        assert!(calls <= 1);
+        if !fail || i <= 37 {
+            assert_eq!(calls, 1);
+        }
+    }
+}
+
+fn main() {
+    for workers in [1usize, 2, 5] {
+        for grain in [1usize, 3, 512] {
+            let pool = Pool::with_min_len(workers, grain);
+            ordered(&pool);
+            borrowed(&pool);
+            bounded_values(&pool, false);
+            bounded_values(&pool, true);
+        }
+    }
+    println!("fallible filtered reduction ok");
+}

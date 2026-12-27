@@ -36,3 +36,8 @@ largest-returns-clause-maximum known = λ peak success.
     let (values, tried, accumulated) = known.try_map_reduce.ensures.folded peak success in
     (values, tried, accumulated 0 max (λ args value gives. gives.lower)
       (λ args value gives. gives.lower) (λ a b c. omega) (λ value. (omega, omega)))
+
+pub largest_present-returns-clause-maximum : goal.largest_present-returns-clause-maximum-goal
+largest_present-returns-clause-maximum known = λ peak success.
+    let (values, tried, accumulated) = known.try_filter_map_reduce.ensures.folded peak success in
+    (values, tried, accumulated max (λ args value gives. gives.lower) (λ a b c. omega))

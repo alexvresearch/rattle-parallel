@@ -24,6 +24,7 @@ where to split the work.
 | Return the first bad field with its position | `try_map` | [Parsing](../examples/parse.rt) |
 | Skip blanks and report the first malformed reading | `try_filter_map` (main) | [Optional readings](../examples/optional_readings.rt) |
 | Sum parsed values or report the first invalid field | `try_map_reduce` (main) | [Byte total](../examples/byte_total.rt) |
+| Find the largest reading while skipping blanks | `try_filter_map_reduce` (main) | [Optional readings](../examples/optional_readings.rt) |
 | Keep the last good batch if parsing fails | `try_filter_map_into` (main) | [Reading batches](../examples/reading_batches.rt) |
 | Divide a task recursively or compute two results | `join` | [Fork and join](../examples/fork_join.rt) |
 | Parse two columns and report one error | `try_join` (main) | [Column parsing](../examples/try_join.rt) |
@@ -131,6 +132,11 @@ On main, use [`try_map_reduce`](../examples/byte_total.rt) when parsing can
 fail and you only need the total. Each block adds valid byte counts directly
 to its accumulator. If two fields are invalid, the earlier field's index
 and parse error reach the caller. No vector of parsed sizes is needed.
+
+When blanks are valid, [`try_filter_map_reduce`](../examples/optional_readings.rt)
+on main can compute a maximum in one pass. Missing readings leave the current
+maximum alone. An all-blank batch yields `Ok(None)`, so it remains distinct
+from a batch whose maximum is zero or negative.
 
 ## Set a thread budget
 

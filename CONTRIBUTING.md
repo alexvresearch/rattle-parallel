@@ -81,6 +81,11 @@ With an associative operator and two-sided identity, the result equals a
 serial fold over those values. The first failing input and its error are
 determined independently of those algebraic laws.
 
+For `try_filter_map_reduce`, the proof lifts the associative operation to
+optional values. Skips act as a two-sided identity. The [proved maximum](examples/total/src/lib.rt)
+distinguishes an absent size from a zero-byte file and preserves the first
+decoding error with its original index.
+
 For `try_filter_map_into`, success gives the exact retained sequence and
 bounds its length by the input length. Failure leaves the vector unchanged
 and reports the earliest failing input with an index inside the slice.

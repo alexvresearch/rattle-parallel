@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Add [`Pool::try_filter_map_reduce`](examples/optional_readings.rt) to
+  combine optional values without collecting them. Skips preserve the
+  original index of the first error.
 - Add [`ParIter::flat_map`](examples/pick_list.rt) to expand retained items
   on demand and preserve both input and iterator order.
 - Add [`FlatMap::reduce_with` and `FlatMap::reduce`](examples/shipment.rt)

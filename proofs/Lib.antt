@@ -3,8 +3,8 @@ mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
 use Rattle.parallel.crate.needs {𝓁} as goal
 from std.Logic use inl, inr
-from std.Path use ap, subst, sym, ◌≡◌
-from Rattle.mapping.specs use Tries, TriesKept, retain
+from std.Path use ap, refl, subst, sym, ◌≡◌
+from Rattle.mapping.specs use Tries, TriesKept, retain, merge, Associative
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
@@ -49,6 +49,30 @@ fallible-impl-Pool-try_map_reduce-returns-clause-inside generics known = λ fail
     let same : known.try_map_reduce.result ≡ Err (failure.index, failure.error) = grind default_tactic in
     let tried = rw same at known.try_map_reduce.ensures.tried in
     omega only (failed-index post 0 known.args.input.now [] failure.index failure.error tried)
+
+-- None is neutral for either operand. Only three retained values
+-- require an algebraic law from the caller.
+mod _ {U : Type 0} (function : U → U → U) where
+  neutral : (value : Option U) → (merge function None value ≡ value) × (merge function value None ≡ value)
+  neutral None = (refl, refl)
+  neutral (Some _) = (refl, refl)
+
+  associative-merge : Associative function → (a b c : Option U)
+      → merge function (merge function a b) c ≡ merge function a (merge function b c)
+  associative-merge law None b c = refl
+  associative-merge law (Some a) None c = refl
+  associative-merge law (Some a) (Some b) None = refl
+  associative-merge law (Some a) (Some b) (Some c) = ap (λ it. Some it) (law a b c)
+
+pub fallible-impl-Pool-try_filter_map_reduce-closure-2-Fn-call-combine-allowed : goal.fallible-impl-Pool-try_filter_map_reduce-closure-2-Fn-call-combine-allowed-goal
+fallible-impl-Pool-try_filter_map_reduce-closure-2-Fn-call-combine-allowed generics known = λ does. inl (_, _, does)
+
+pub fallible-impl-Pool-try_filter_map_reduce-returns-clause-folded : goal.fallible-impl-Pool-try_filter_map_reduce-returns-clause-folded-goal
+fallible-impl-Pool-try_filter_map_reduce-returns-clause-folded generics known = λ total ok.
+    let (values, tried, accumulated) = known.try_map_reduce.ensures.folded total ok in
+    (values, tried, λ function operates law.
+      accumulated None (merge function) (λ _ _ post. post.lower)
+        (λ _ _ post. post.lower function operates) (associative-merge function law) (neutral function))
 
 pub fallible-impl-Pool-try_filter_map_into-returns-clause-bounded : goal.fallible-impl-Pool-try_filter_map_into-returns-clause-bounded-goal
 fallible-impl-Pool-try_filter_map_into-returns-clause-bounded generics known = λ ok.

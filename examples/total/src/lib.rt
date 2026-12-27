@@ -1,6 +1,6 @@
 ghost { use Rattle.mapping.specs as mapping_specs };
 ghost { from Prim.Native.Nat use max, ◌+◌ };
-ghost { from RattleGenerated.Prelude use Err, Ok, Some };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
 ghost { from std.List use [] };
 ghost { from std.Logic use Lift };
 ghost { from std.Path use ◌≡◌ };
@@ -31,6 +31,28 @@ pub fn largest(
     pool.try_map_reduce(
         sizes,
         || requires { ⊤ } ensures { result ≡ 0 } panics_only_if { ⊥ } { 0usize },
+        |size| requires { ⊤ } ensures { result ≡ size.now } panics_only_if { ⊥ } { *size },
+        |a, b| requires { ⊤ } ensures { result ≡ max a b } panics_only_if { ⊥ } { a.max(b) },
+    )
+}
+
+/// A zero-byte file counts as present. Missing sizes contribute nothing.
+#[partial]
+pub fn largest_present(
+    pool: &parallel::Pool, sizes: &[Result<Option<usize>, usize>],
+) -> Result<Option<usize>, parallel::IndexedError<usize>>
+    ensures maximum {
+        (peak : _) → result ≡ Ok peak → (values : _) ×
+          mapping_specs.Tries (λ input output. Lift (output ≡ input.now)) 0 sizes.now [] (Ok values) ×
+          peak ≡ mapping_specs.folded (mapping_specs.merge max) None values
+    }
+    ensures failed {
+        (failure : _) → result ≡ Err failure →
+          mapping_specs.Tries (λ input output. Lift (output ≡ input.now)) 0 sizes.now [] (Err (failure.index, failure.error))
+    }
+{
+    pool.try_filter_map_reduce(
+        sizes,
         |size| requires { ⊤ } ensures { result ≡ size.now } panics_only_if { ⊥ } { *size },
         |a, b| requires { ⊤ } ensures { result ≡ max a b } panics_only_if { ⊥ } { a.max(b) },
     )

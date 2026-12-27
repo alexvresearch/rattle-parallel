@@ -175,6 +175,7 @@ operand order, including for associative operations such as concatenation.
 | `reduce(xs, combine)` | Clone and combine the items. Empty slices yield `None`. |
 | `map_reduce(xs, identity, map, combine)` | Map and reduce within each partition, then combine partials. Supply a fresh two-sided identity for each fold and the final reduction. |
 | `try_map_reduce(xs, identity, map, combine)` (main) | Return `Ok(total)` or the first mapping error with its original input index. Empty input gives `Ok(identity())`. |
+| `try_filter_map_reduce(xs, map, combine)` (main) | Reduce retained values in input order. Return `Ok(None)` if none survive, or report the first mapping error at its original index. |
 | `scan_inclusive(xs, identity, combine)` | Prefix totals through each input item. |
 | `scan_exclusive(xs, identity, combine)` | Prefix totals before each input item. The first output is the identity when nonempty. |
 | `count(xs, matches)` | Number of matches. |
@@ -189,6 +190,15 @@ keeps one result per block and combines partials in input order. If any
 block fails, the lowest input index wins and the pool drops the remaining
 values and errors. Supply a fresh two-sided identity for each fold and an
 associative `combine(U, U) -> U`. Commutativity is unnecessary.
+
+[`try_filter_map_reduce`](examples/optional_readings.rt) takes a map from
+`&T` to `Result<Option<U>, E>` and returns `Result<Option<U>, IndexedError<E>>`.
+Each block skips `Ok(None)` and uses its first retained value as its initial
+total. Only pairs of retained values or partial totals reach the associative
+`combine(U, U) -> U`. The pool keeps one result per block without collecting
+the mapped values. Empty and all-skipped inputs give `Ok(None)`. A single
+retained value gives `Ok(Some(value))` without calling `combine`. The error
+rules match `try_map_reduce`, including when blanks precede an error.
 
 With one worker or fewer than two grains of input, searches scan the
 slice directly. First searches start on the left. Last searches start on
