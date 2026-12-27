@@ -1,0 +1,145 @@
+{
+  "workload": {
+    "peer": "Rust Rayon",
+    "version": "1.12.0",
+    "workers": 4,
+    "loans": 500000,
+    "months": 60,
+    "seed": 71,
+    "options": "map and reduce, default partitioning, exact integer cents"
+  },
+  "check": {
+    "active": 399979,
+    "paid_off": 364949,
+    "cash_cents": 1062283448870,
+    "interest_cents": 73649856660,
+    "balance_cents": 30913793224
+  },
+  "samples": [
+    {
+      "first": "rattle",
+      "rattle_ns": 7244855,
+      "peer_ns": 7688437,
+      "check": {
+        "active": 399979,
+        "paid_off": 364949,
+        "cash_cents": 1062283448870,
+        "interest_cents": 73649856660,
+        "balance_cents": 30913793224
+      }
+    },
+    {
+      "first": "peer",
+      "rattle_ns": 7211938,
+      "peer_ns": 7690686,
+      "check": {
+        "active": 399979,
+        "paid_off": 364949,
+        "cash_cents": 1062283448870,
+        "interest_cents": 73649856660,
+        "balance_cents": 30913793224
+      }
+    },
+    {
+      "first": "rattle",
+      "rattle_ns": 7242188,
+      "peer_ns": 7654686,
+      "check": {
+        "active": 399979,
+        "paid_off": 364949,
+        "cash_cents": 1062283448870,
+        "interest_cents": 73649856660,
+        "balance_cents": 30913793224
+      }
+    },
+    {
+      "first": "peer",
+      "rattle_ns": 7347896,
+      "peer_ns": 7485979,
+      "check": {
+        "active": 399979,
+        "paid_off": 364949,
+        "cash_cents": 1062283448870,
+        "interest_cents": 73649856660,
+        "balance_cents": 30913793224
+      }
+    },
+    {
+      "first": "rattle",
+      "rattle_ns": 7197938,
+      "peer_ns": 8245684,
+      "check": {
+        "active": 399979,
+        "paid_off": 364949,
+        "cash_cents": 1062283448870,
+        "interest_cents": 73649856660,
+        "balance_cents": 30913793224
+      }
+    },
+    {
+      "first": "peer",
+      "rattle_ns": 7285271,
+      "peer_ns": 7842145,
+      "check": {
+        "active": 399979,
+        "paid_off": 364949,
+        "cash_cents": 1062283448870,
+        "interest_cents": 73649856660,
+        "balance_cents": 30913793224
+      }
+    },
+    {
+      "first": "rattle",
+      "rattle_ns": 7236104,
+      "peer_ns": 7692519,
+      "check": {
+        "active": 399979,
+        "paid_off": 364949,
+        "cash_cents": 1062283448870,
+        "interest_cents": 73649856660,
+        "balance_cents": 30913793224
+      }
+    }
+  ],
+  "summary_ns": {
+    "rattle": {
+      "min": 7197938,
+      "median": 7242188,
+      "max": 7347896
+    },
+    "peer": {
+      "min": 7485979,
+      "median": 7690686,
+      "max": 8245684
+    }
+  },
+  "python": "3.12.16",
+  "platform": "Linux-6.8.0-117-generic-x86_64-with-glibc2.41",
+  "binary_sha256": "5a795d666f6e764a9c8185333af5e0a6d40b116de44581ac0f071566b3ffd361",
+  "peer_binary_sha256": "b7cedc1223b3f1235fef8f1a0cc806f6f3ac360b17f3a3f0ceee576f1ca35585",
+  "run": {
+    "date_utc": "2026-12-27",
+    "library_base": "22a332800968b2df873bc807c24aeb151adf690d",
+    "rattle_image": "ghcr.io/rattle-tools/rattle@sha256:63a26ab8cb51849f2247d9e47f4b2af3a6fcb786e558e908f761bcdba9cdddc8",
+    "runner_image": "python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14",
+    "host": "Apple M4 Pro",
+    "vm": "Linux aarch64, 8 vCPUs, translated linux/amd64 containers",
+    "rattle_flags": [
+      "--unproved",
+      "-O3"
+    ],
+    "blas_threads": 1,
+    "warmups_per_sample": 1,
+    "source_sha256": {
+      "run": "9e63fd60f752b1de73cefc915aab34eaa7c7ddd141991c899544118351fec59b",
+      "toolchain.sh": "79ad3f88a539025ed1c8940ec0553c8cec5af037a8b5b4e997f1f2a9a2f50d37",
+      "benches/workload.rt": "5cd928f8b65241b723b1b58453ea1f0c4b710a12cc34944a6603db7614ccd313",
+      "benches/workload.py": "56031b797788cc4230e842b4259d7fe5e05458638dd1b7bc183b128d2776a146",
+      "benches/measure.py": "f685da25245edaa9831afe19a54ba540aee6538661d09c90b772101d58573852",
+      "benches/rayon/Cargo.toml": "9de1f92eb6296a5c89a84795f2b344dcf50cd276ab7f4b808ea2f18ceeac5ae1",
+      "benches/rayon/Cargo.lock": "ef4c817237c090a881fc7fd2e66ab81fdca864a3ff635c2af08d37e3564242af",
+      "benches/rayon/src/bin/workload.rs": "01da1db6a616e427ebae235d3489aaefaddb1a7af96f2473c0e7210b0060a33c"
+    },
+    "rust_image": "rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a"
+  }
+}

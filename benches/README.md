@@ -3,7 +3,7 @@
 **[Version 0.2.0](0.2.0/README.md)** · [Collection and search timings](blocks.md) · [Search loop experiments](traversal.md) · [Serial search fix](serial.md)
 
 [Search latency and filtered vector reuse](search.md) ·
-[Input size and fixed buffers](sizes.md) · [Benchmark protocol](protocol.md)
+[Input size and fixed buffers](sizes.md) · [Benchmark protocol](protocol.md) · [Loan portfolio forecast](workload.md)
 
 Rattle had lower four-worker medians for filtering, stable sorting and
 the combined pipeline on both inputs. Rayon had lower medians for map
