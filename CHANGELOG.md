@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Add [`Pool::par_range`](examples/range_alerts.rt) for lazy mapping and
+  filtering of half-open ranges. Collected items keep source order.
+
 - Add a [standalone Bazel application](examples/dispatch/README.md) that
   checks stable ticket priorities and queue replacement after failed loads.
 

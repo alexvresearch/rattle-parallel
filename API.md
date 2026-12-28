@@ -47,9 +47,22 @@ input. A reversed or empty range runs no callbacks.
 
 | Pool method | Result |
 | --- | --- |
+| `par_range(range)` (main) | Start a lazy [`ParRange`](src/ranges.rt) of absolute indices. |
 | `map_range(range, f)` | Return one output per index in ascending index order. |
 | `fold_range(range, init, step)` | Return one accumulator per nonempty partition. Each step takes the accumulator and an absolute index. |
 | `for_each_range(range, f)` | Run an action once per index in any order. |
+
+Chain `map`, `filter` and `filter_map` on a `ParRange`. The first `filter`
+borrows a `&usize`. The first `map` or `filter_map` takes a `usize` by value.
+A rejected item never reaches later stages. In
+[`range_alerts.rt`](examples/range_alerts.rt), filtering a suffix retains
+the original positions of repeated readings.
+
+Only `collect()` schedules work. It runs the combined callback once per
+index, stores one `Option` per index, then moves the retained outputs into
+a vector in ascending source order. A sparse result still needs temporary
+space proportional to the range length. Use `map_range` for a single
+one-to-one transform.
 
 ## Transforming slices
 

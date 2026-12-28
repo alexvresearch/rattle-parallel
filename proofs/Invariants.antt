@@ -1,0 +1,12 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.parallel.crate.given {𝓁} as goal
+from Rattle.mapping.specs use survivors
+from std.List use ◌++◌
+from std.Path use ◌≡◌
+
+abbrev pub ranges-compact : (generics : _) → goal.ranges-compact-given {0} generics
+ranges-compact generics = record {
+  loop-slot = λ now. now.output ++ survivors (λ it. it) now.slot-iterator
+      ≡ survivors (λ it. it) now.args.slots;
+}

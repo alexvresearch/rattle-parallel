@@ -44,6 +44,10 @@ Pass any linked program to the runner, for example `./run examples/index.rt`.
   before any writes, so an error leaves the last batch intact.
 - Use `map_range(100..200, f)` to generate results from indices. For a
   summary, `fold_range` keeps an accumulator for each partition.
+- On main, move a Rayon `(start..end).into_par_iter()` chain to
+  `pool.par_range(start..end)` for lazy `filter`, `map`, `filter_map` and
+  ordered `collect`. [Check new readings](../examples/range_alerts.rt)
+  without renumbering them or collecting the input indices.
 - Use `for_each_mut` or `for_each_chunk_mut` for exclusive access. Neighboring
   windows can share elements, so `map_windows` supplies immutable slices.
 

@@ -1,0 +1,14 @@
+use parallel::Pool;
+
+fn main() {
+    // The first three readings were already checked in an earlier batch.
+    let readings = [82usize, 45, 40, 79, 83, 12, 83, 81, 10];
+    let next = 3;
+    let pool = Pool::with_min_len(3, 1);
+    let alerts = pool.par_range(next..readings.len())
+        .filter(|i| readings[*i] >= 80)
+        .map(|i| (i, &readings[i]))
+        .collect();
+    assert_eq!(alerts, vec![(4, &83), (6, &83), (7, &81)]);
+    println!("new alerts {alerts:?}");
+}

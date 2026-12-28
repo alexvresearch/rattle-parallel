@@ -1,0 +1,53 @@
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Drop)]
+struct Ticket(usize);
+
+fn main() {
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 3);
+        for (start, end) in [(11usize, 19usize), (7, 7), (12, 3), (0, 1), (9, 526),
+                              (usize::MAX - 33, usize::MAX), (usize::MAX, 0)] {
+            let visits = AtomicUsize::new(0);
+            let passed = AtomicUsize::new(0);
+            let pending = pool.par_range(start..end)
+                .filter(|i| {
+                    visits.fetch_add(1, Ordering::Relaxed);
+                    *i % 3 == 1
+                })
+                .map(|i| Ticket(i))
+                .filter_map(|ticket| if ticket.0 % 5 == 0 { None } else { Some(ticket) })
+                .map(|ticket| {
+                    passed.fetch_add(1, Ordering::Relaxed);
+                    (ticket.0, ticket.0 - start)
+                });
+            assert_eq!(visits.load(Ordering::Relaxed), 0);
+            let actual = pending.collect();
+            let mut expected = Vec::new();
+            for i in start..end {
+                if i % 3 == 1 && i % 5 != 0 {
+                    expected.push((i, i - start));
+                }
+            }
+            assert_eq!(actual, expected);
+            assert_eq!(visits.load(Ordering::Relaxed), end.saturating_sub(start));
+            assert_eq!(passed.load(Ordering::Relaxed), expected.len());
+            let indices: Vec<_> = (start..end).collect();
+            assert_eq!(pool.par_range(start..end).collect(), indices);
+        }
+        let retained = pool.par_range(11..19).filter(|i| *i % 3 == 1).collect();
+        assert_eq!(retained, vec![13, 16]);
+        assert!(pool.par_range(17..321).filter(|_| false).collect().is_empty());
+        drop(pool.par_range(0..usize::MAX).filter(|_| panic!("unconsumed")));
+    }
+
+    let rows = [91usize, 4, 5, 8, 5, 3, 5];
+    let hits = {
+        let pool = Pool::with_min_len(3, 1);
+        pool.par_range(2..rows.len()).filter(|i| rows[*i] == 5)
+            .map(|i| (i, &rows[i])).collect()
+    };
+    assert_eq!(hits, vec![(2, &rows[2]), (4, &rows[4]), (6, &rows[6])]);
+    println!("lazy ranges keep absolute indices and borrowed outputs");
+}

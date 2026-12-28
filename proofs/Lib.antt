@@ -3,13 +3,13 @@ mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
 use Rattle.parallel.crate.needs {𝓁} as goal
 from std.Logic use inl, inr
-from std.Path use ap, refl, subst, sym, ◌≡◌
-from Rattle.mapping.specs use Tries, TriesKept, retain, merge, Associative
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+from Rattle.mapping.specs use Tries, TriesKept, retain, merge, Associative, survivors
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
 from native.List use length, length-append
-from std.List use List, [], ◌∷◌, ◌++◌
+from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
 from std.Logic use ◌↔◌
 use Rattle.core.specs.Lemmas.Traits.Cmp as laws
 
@@ -119,3 +119,29 @@ sort-impl-Pool-sort_by_key-returns-clause-sorts generics known = λ part compute
       ( laws.total_on part generics.K-Ord.total
       , λ left right answer gives. subst (λ it. (it ≡ _) ↔ (generics.K-Ord.cmp (part left) (part right) ≡ _))
           (sym (gives.lower part computes)) (λ it. it, λ it. it) ))
+
+-- Each step moves a present value from the remaining slots to the output.
+pub ranges-compact-loop-slot-preserved : goal.ranges-compact-loop-slot-preserved-goal
+ranges-compact-loop-slot-preserved generics known =
+    let rest = known.borrow-next.new in
+    let before = known.loop-slot.output in
+    let pending = survivors (λ it. it) rest in
+    let steps : known.loop-slot.slot-iterator ≡ known.in-Some.field-0 ∷ rest = grind_qf in
+    let moved : known.after-match-slot.output ++ pending
+            ≡ before ++ survivors (λ it. it) (known.in-Some.field-0 ∷ rest) =
+      elim known.after-match-slot.branch [
+        inl way ↦ ap (λ it. it ++ pending) (way.output-is ∙ way.push.ensures.value)
+          ∙ append_assoc before [ way.in-Some-slot.field-0 ] pending
+          ∙ sym (ap (λ it. before ++ survivors (λ x. x) (it ∷ rest)) way.in-Some-slot.is)
+      | inr way ↦ ap (λ it. it ++ pending) way.output-is
+          ∙ sym (ap (λ it. before ++ survivors (λ x. x) (it ∷ rest)) way.in-None.is)
+      ] in
+    moved ∙ sym (ap (λ it. before ++ survivors (λ x. x) it) steps)
+      ∙ known.loop-slot.invariant
+
+pub ranges-compact-returns : goal.ranges-compact-returns-goal
+ranges-compact-returns generics known =
+    let ended : known.loop-slot.slot-iterator ≡ [] = grind default_tactic in
+    sym (append-nil known.loop-slot.output)
+      ∙ sym (ap (λ it. known.loop-slot.output ++ survivors (λ x. x) it) ended)
+      ∙ known.loop-slot.invariant
