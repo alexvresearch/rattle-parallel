@@ -2,9 +2,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
 use Rattle.parallel.crate.needs {𝓁} as goal
-from std.Logic use inl, inr
+from std.Logic use Lift, inl, inr
+from RattleLemmas.Proofs.Rules use common_steps
 from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
-from Rattle.mapping.specs use CheckedFold, Tries, TriesKept, retain, merge, Associative, survivors
+from Rattle.mapping.specs use CheckedRows, MapsFrom, CheckedFold, Tries, TriesKept, retain, merge, Associative, survivors
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
@@ -156,7 +157,7 @@ fallible-checked_fold-returns-in-Err generics known =
 
 pub fallible-checked_fold-loop-entry-preserved : goal.fallible-checked_fold-loop-entry-preserved-goal
 fallible-checked_fold-loop-entry-preserved generics known =
-    let post = generics.C-Fn.post known.args.combine in
+    let post = generics.C-Fn.post known.args.combine.now in
     let steps : known.loop-entry.entry-iterator ≡ known.in-Some.field-0 ∷ known.borrow-next.new = grind_qf in
     let gives = rw known.in-Ok.is at known.checked_step.ensures.value in
     let left = known.loop-entry.invariant.here in
@@ -172,3 +173,92 @@ fallible-impl-Pool-2-try_map_fold-returns-clause-ordered generics known =
       known.map_indexed-entries.ensures.ordered, known.checked_fold.ensures.value,
       λ total ok. grind default_tactic,
       λ failure failed. grind default_tactic)
+
+-- A mapped batch starts at the global offset of its first row.
+mod _ {T U : Type 0} (post : ℕ × RefValue T → U → Type 0) (base : ℕ) where
+  rebase : (i : ℕ) (rows : List T) (entries : List U)
+      → MapsFrom (λ at output. Lift (post (base + at.0, at.1) output)) i rows entries
+      → MapsFrom post (base + i) rows entries × (length entries ≡ length rows)
+  rebase i [] [] _ = (tt, refl)
+  rebase i [] (_ ∷ _) none = absurd none
+  rebase i (_ ∷ _) [] none = absurd none
+  rebase i (_ ∷ rows) (_ ∷ entries) (here, rest) =
+      let (more, same) = rebase (i + 1) rows entries rest in
+      ((here.lower, subst (λ it. MapsFrom post it rows entries) omega more), omega only same)
+
+mod _ {T U A E : Type 0} (post : ℕ × RefValue T → Result U E → Type 0)
+    (combine : A × U → Result A E → Type 0) where
+  -- The first error settles the answer independently of the remaining rows.
+  stopped : (i : ℕ) (front back : List T) (entries : List (Result U E)) (total : A) (failure : ℕ × E)
+      → MapsFrom post i front entries → CheckedFold combine i total entries (Err failure)
+      → CheckedRows post combine i total (front ++ back) (Err failure)
+  stopped i [] back [] total failure _ same = cc
+  stopped i [] back (_ ∷ _) total failure none _ = absurd none
+  stopped i (_ ∷ _) back [] total failure none _ = absurd none
+  stopped i (_ ∷ front) back (entry ∷ entries) total failure (at, rest) (Err e, gives, same) =
+      (entry, at, Err e, gives, same)
+  stopped i (_ ∷ front) back (entry ∷ entries) total failure (at, rest) (Ok next, gives, more) =
+      (entry, at, Ok next, gives, stopped (i + 1) front back entries next failure rest more)
+
+  -- Only a successful batch can hand its accumulator to the suffix.
+  advanced : (i : ℕ) (front back : List T) (entries : List (Result U E)) (total middle : A) (answer : Result A (ℕ × E))
+      → MapsFrom post i front entries → CheckedFold combine i total entries (Ok middle)
+      → CheckedRows post combine (i + length front) middle back answer
+      → CheckedRows post combine i total (front ++ back) answer
+  advanced i [] back [] total middle answer _ same later =
+      let here : middle ≡ total = cc in
+      subst (λ it. CheckedRows post combine it total back answer) omega
+        (subst (λ it. CheckedRows post combine (i + 0) it back answer) here later)
+  advanced i [] back (_ ∷ _) total middle answer none _ _ = absurd none
+  advanced i (_ ∷ _) back [] total middle answer none _ _ = absurd none
+  advanced i (_ ∷ front) back (_ ∷ entries) total middle answer _ (Err e, gives, same) later = cc
+  advanced i (_ ∷ front) back (entry ∷ entries) total middle answer (at, rest) (Ok next, gives, more) later =
+      (entry, at, Ok next, gives, advanced (i + 1) front back entries next middle answer rest more
+        (subst (λ it. CheckedRows post combine it middle back answer) omega later))
+
+pub fallible-map_batch-closure-1-Fn-call-map-allowed : goal.fallible-map_batch-closure-1-Fn-call-map-allowed-goal
+fallible-map_batch-closure-1-Fn-call-map-allowed generics known = λ does. (_, _, does)
+
+pub fallible-map_batch-returns-clause-ordered : goal.fallible-map_batch-returns-clause-ordered-goal
+fallible-map_batch-returns-clause-ordered generics known =
+    let post = generics.F-Fn.post known.args.map.now in
+    subst (λ it. MapsFrom post it known.args.input.now known.map_indexed.result) omega
+      (rebase post known.args.base 0 known.args.input.now known.map_indexed.result known.map_indexed.ensures.ordered).0
+
+pub fallible-map_batch-returns-clause-size : goal.fallible-map_batch-returns-clause-size-goal
+fallible-map_batch-returns-clause-size generics known =
+    (rebase (generics.F-Fn.post known.args.map.now) known.args.base 0 known.args.input.now
+       known.map_indexed.result known.map_indexed.ensures.ordered).1
+
+pub fallible-impl-Pool-2-try_map_fold_batched-loop-rest-preserved : goal.fallible-impl-Pool-2-try_map_fold_batched-loop-rest-preserved-goal
+fallible-impl-Pool-2-try_map_fold_batched-loop-rest-preserved generics known =
+    let post = generics.Map-Fn.post known.args.map in
+    let combine = generics.Combine-Fn.post known.args.combine in
+    let front = known.split_at-front.result.0.now in
+    let back = known.split_at-front.result.1.now in
+    let rows : front ++ back ≡ known.loop-rest.rest.now = grind (default_tactic, common_steps) in
+    let here = known.loop-rest.invariant.here in
+    let next = rw known.in-Ok.is at known.checked_fold.ensures.value in
+    let base : known.base.result ≡ known.loop-rest.base + length front = grind default_tactic in
+    record {
+      here = grind (default_tactic, common_steps);
+      done = λ answer later. known.loop-rest.invariant.done answer
+        (subst (λ it. CheckedRows post combine known.loop-rest.base known.loop-rest.total it answer) rows
+          (advanced post combine known.loop-rest.base front back known.map_batch-entries.result
+            known.loop-rest.total known.in-Ok.field-0 answer known.map_batch-entries.ensures.ordered next
+            (subst (λ it. CheckedRows post combine it known.in-Ok.field-0 back answer) base later)));
+    }
+
+pub fallible-impl-Pool-2-try_map_fold_batched-returns-in-Err-clause-failure : goal.fallible-impl-Pool-2-try_map_fold_batched-returns-in-Err-clause-failure-goal
+fallible-impl-Pool-2-try_map_fold_batched-returns-in-Err-clause-failure generics known = λ failure failed.
+    let post = generics.Map-Fn.post known.args.map in
+    let combine = generics.Combine-Fn.post known.args.combine in
+    let front = known.split_at-front.result.0.now in
+    let back = known.split_at-front.result.1.now in
+    let rows : front ++ back ≡ known.loop-rest.rest.now = grind (default_tactic, common_steps) in
+    let same : known.checked_fold.result ≡ Err (failure.index, failure.error) = grind default_tactic in
+    let next = rw same at known.checked_fold.ensures.value in
+    known.loop-rest.invariant.done (Err (failure.index, failure.error))
+      (subst (λ it. CheckedRows post combine known.loop-rest.base known.loop-rest.total it _) rows
+        (stopped post combine known.loop-rest.base front back known.map_batch-entries.result
+          known.loop-rest.total (failure.index, failure.error) known.map_batch-entries.ensures.ordered next))

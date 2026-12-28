@@ -1,5 +1,5 @@
 ghost { use Rattle.mapping.specs as mapping_specs };
-ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use ◌+◌, ◌<◌, ◌≤◌ };
 ghost { from native.List use length };
 ghost { from RattleGenerated.Prelude use Err, None, Ok };
 ghost { from std.Logic use ◌⊎◌ };
@@ -231,10 +231,47 @@ impl Pool {
         }
     {
         let entries = self.map_indexed(input, map);
-        match checked_fold(entries, initial, combine) {
+        let end = entries.len();
+        match checked_fold(entries, 0, end, initial, &combine) {
             Ok(total) => Ok(total),
             Err((index, error)) => Err(IndexedError { index, error }),
         }
+    }
+
+    /// Map one batch at a time and check each update in source order.
+    /// Zero means one row. A failure skips all later batches.
+    #[partial]
+    pub fn try_map_fold_batched<'a, T, U, A, E, Map, Combine>(
+        &self, input: &'a [T], batch_size: usize, initial: A, map: Map, combine: Combine,
+    ) -> Result<A, IndexedError<E>>
+    where
+        T: Sync,
+        U: Drop + Send,
+        A: Drop,
+        E: Drop + Send,
+        Map: Drop + Fn<0>(usize, &'a T) -> Result<U, E> + Sync,
+        Combine: Drop + Fn<0>(A, U) -> Result<A, E>,
+        requires maps { (index : _) (item : _) → index < length input.now → Map-Fn.pre map (index, item) }
+        requires combines { (args : _) → Combine-Fn.pre combine args }
+        requires map_never_panics { (call : _) (it : _) (args : _) → Map-Fn.call-allows call it args panic → ⊥ }
+        requires combine_never_panics { (call : _) (it : _) (args : _) → Combine-Fn.call-allows call it args panic → ⊥ }
+        ensures success { (total : _) → result ≡ Ok total → mapping_specs.CheckedRows (Map-Fn.post map) (Combine-Fn.post combine) 0 initial input.now (Ok total) }
+        ensures failure { (failure : _) → result ≡ Err failure → mapping_specs.CheckedRows (Map-Fn.post map) (Combine-Fn.post combine) 0 initial input.now (Err (failure.index, failure.error)) }
+    {
+        let mut rest = input;
+        let mut base = 0usize;
+        let mut total = initial;
+        while !rest.is_empty() {
+            let (front, back) = rest.split_at(batch_size.max(1).min(rest.len()));
+            let entries = map_batch(self, front, base, input.len(), &map);
+            match checked_fold(entries, base, input.len(), total, &combine) {
+                Err((index, error)) => return Err(IndexedError { index, error }),
+                Ok(next) => total = next,
+            }
+            base += front.len();
+            rest = back;
+        }
+        Ok(total)
     }
 }
 
@@ -253,19 +290,46 @@ fn checked_step<A: Drop, U: Drop, E: Drop, C: Drop + Fn<0>(A, U) -> Result<A, E>
 
 #[partial]
 fn checked_fold<A: Drop, U: Drop, E: Drop, C: Drop + Fn<0>(A, U) -> Result<A, E>>(
-    entries: Vec<Result<U, E>>, initial: A, combine: C,
+    entries: Vec<Result<U, E>>, base: usize, end: usize, initial: A, combine: &C,
 ) -> Result<A, (usize, E)>
-    requires accepts { (args : _) → C-Fn.pre combine args }
-    ensures { mapping_specs.CheckedFold (C-Fn.post combine) 0 initial entries result }
+    requires fits { base + length entries ≤ end }
+    requires accepts { (args : _) → C-Fn.pre combine.now args }
+    ensures { mapping_specs.CheckedFold (C-Fn.post combine.now) base initial entries result }
 {
     let mut total = initial;
-    let mut index = 0usize;
+    let mut index = base;
     for entry in entries {
-        match checked_step(total, entry, &combine) {
+        match checked_step(total, entry, combine) {
             Err(error) => return Err((index, error)),
             Ok(next) => total = next,
         }
         index += 1;
     }
     Ok(total)
+}
+
+#[partial]
+fn map_batch<'a, T: Sync, U: Drop + Send, F: Drop + Fn<0>(usize, &'a T) -> U + Sync>(
+    pool: &Pool, input: &'a [T], base: usize, end: usize, map: &F,
+) -> Vec<U>
+    requires fits { base + length input.now ≤ end }
+    requires maps { (index : _) (item : _) → index < end → F-Fn.pre map.now (index, item) }
+    requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+    ensures ordered { mapping_specs.MapsFrom (F-Fn.post map.now) base input.now result }
+    ensures size { length result ≡ length input.now }
+{
+    pool.map_indexed(input, move |i, item|
+        requires inside { base + i < end }
+        requires maps { (index : _) (x : _) → index < end → F-Fn.pre map.now (index, x) }
+        ensures { F-Fn.post map.now (base + i, item) result }
+        panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+    { map(global_index(base, i, end), item) })
+}
+
+#[never_panics]
+fn global_index(base: usize, offset: usize, end: usize) -> usize
+    requires inside { base + offset < end }
+    ensures { result ≡ base + offset }
+{
+    base + offset
 }

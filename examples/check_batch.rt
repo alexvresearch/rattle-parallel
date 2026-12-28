@@ -1,0 +1,16 @@
+use parallel::{IndexedError, Pool};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn main() {
+    let pool = Pool::with_min_len(3, 1);
+    let rows = ["10", "25", "90", "bad", "14", "", "99", "32"];
+    let calls = AtomicUsize::new(0);
+    // A unit accumulator is enough when only validation is needed.
+    let result = pool.try_map_fold_batched(&rows, 3, (), |_, row| {
+        calls.fetch_add(1, Ordering::Relaxed);
+        row.parse::<u64>().map(|_| ()).map_err(|_| "invalid count")
+    }, |(), ()| Ok(()));
+    assert_eq!(result, Err(IndexedError { index: 3, error: "invalid count" }));
+    assert_eq!(calls.load(Ordering::Relaxed), 6);
+    println!("rejected row 3, skipped the last two rows");
+}

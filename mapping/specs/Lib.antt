@@ -285,3 +285,17 @@ mod _ {A U E : Type 0} (combine : A × U → Result A E → Type 0) where
           Err error ↦ answer ≡ Err (index, error)
         | Ok value ↦ CheckedFold (index + 1) value rest answer
         ]
+
+-- Serial reference for bounded execution. No postcondition is needed for
+-- an unvisited suffix after the first mapping or combination failure.
+mod _ {T U A E : Type 0} (post : ℕ × RefValue T → Result U E → Type 0)
+    (combine : A × U → Result A E → Type 0) where
+  abbrev pub CheckedRows : ℕ → A → List T → Result A (ℕ × E) → Type 0
+  CheckedRows _ total [] answer = answer ≡ Ok total
+  CheckedRows index total (item ∷ rest) answer =
+      (entry : Result U E) × post (index, record { now = item }) entry ×
+      (next : Result A E) × CheckedStep combine total entry next ×
+        elim next [
+          Err error ↦ answer ≡ Err (index, error)
+        | Ok value ↦ CheckedRows (index + 1) value rest answer
+        ]

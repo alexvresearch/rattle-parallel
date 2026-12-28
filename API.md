@@ -284,6 +284,7 @@ operand order, including for associative operations such as concatenation.
 | `reduce(xs, combine)` | Clone and combine the items. Empty slices yield `None`. |
 | `map_reduce(xs, identity, map, combine)` | Map and reduce within each partition, then combine partials. Supply a fresh two-sided identity for each fold and the final reduction. |
 | `try_map_fold(xs, initial, map, combine)` (main) | Apply a checked left fold to mapped rows. Return `Ok(initial)` for empty input or the original index and error of the first failed step. |
+| `try_map_fold_batched(xs, batch_size, initial, map, combine)` (main) | Check one batch at a time with the same error precedence as `try_map_fold`. A zero batch size means one row. |
 | `try_map_reduce(xs, identity, map, combine)` (main) | Return `Ok(total)` or the first mapping error with its original input index. Empty input gives `Ok(identity())`. |
 | `try_filter_map_reduce(xs, map, combine)` (main) | Reduce retained values in input order. Return `Ok(None)` if none survive, or report the first mapping error at its original index. |
 | `scan_inclusive(xs, identity, combine)` | Prefix totals through each input item. |
@@ -301,6 +302,15 @@ success until either operation fails. An overdraft at row 1 wins over a
 parse error at row 3 even if row 3 finished mapping first. The result is
 `Result<A, IndexedError<E>>`. The initial value is used once and the
 combination need not be associative.
+
+[`try_map_fold_batched`](examples/check_batch.rt) limits speculative work.
+Each batch maps at most `batch_size.max(1)` rows in parallel. The caller
+checks the batch in order before starting the next one. A failure skips
+all later batches, so at most `batch_size.max(1) - 1` extra rows are mapped.
+This also bounds the number of staged results by the batch size. Map and
+error indices refer to the original slice. A width of one avoids speculation.
+For validation alone, return `Ok(())` from the map on valid rows and pass
+`()` and `|(), ()| Ok(())` as the initial value and combine function.
 
 In [`try_map_reduce`](examples/byte_total.rt), only `map` is fallible.
 It takes `&T` and returns `Result<U, E>`. The pool returns

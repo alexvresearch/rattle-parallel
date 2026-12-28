@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Add [`Pool::try_map_fold_batched`](examples/check_batch.rt) to limit
+  staging and skip later batches after a mapping or update failure.
+
 - Add [`Pool::try_map_fold`](examples/ledger_balance.rt) to map rows in
   parallel and check each balance update in order. An earlier failed
   update takes precedence over a later mapping error.
