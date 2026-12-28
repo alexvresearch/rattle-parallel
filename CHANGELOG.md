@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Add [`Pool::par_zip`](examples/misclassified.rt) to pair borrowed slices
+  by index. It checks lengths before returning a lazy pipeline.
+
 - Add [`Pool::par_iter_indexed`](examples/reorder.rt) for lazy transforms
   that keep each borrowed record’s original position through filtering.
 

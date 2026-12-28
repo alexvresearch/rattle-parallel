@@ -13,6 +13,7 @@ where to split the work.
 | Produce one output per item | `map`, `map_indexed` or `map_owned` | [Ordered map](../tests/map.rt) |
 | Filter, transform and aggregate without intermediate vectors | `par_iter` and `sum` or `reduce_with` | [Response sizes](../examples/quickstart.rt) · [Sum of squares](../examples/pipeline.rt) |
 | Reuse one destination across batches | `map_into` or `zip_map_into` | [Reusable buffers](../examples/buffers.rt) |
+| Filter aligned records and labels by index (main) | `par_zip` | [Review predictions](../examples/misclassified.rt) |
 | Combine inputs of equal length | `zip_map` | [Length checks](../tests/indexed.rt) |
 | Collect a changing number of results | `filter_into`, `filter_map_into` or `collect_into_vec` | [Filtered batches](../examples/filtered_batches.rt) |
 | Visit a range or expand a row into many records | `map_range` and `flat_map` | [Word index](../examples/index.rt) |

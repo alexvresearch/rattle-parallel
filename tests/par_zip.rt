@@ -1,0 +1,73 @@
+use parallel::{LengthMismatch, Pool};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Drop)]
+struct Sample {
+    code: usize,
+}
+
+fn check_mismatch(pool: &Pool, left: &[usize], right: &[bool]) {
+    let visits = AtomicUsize::new(0);
+    let mut scores = vec![17usize, 32];
+    let status = match pool.par_zip(left, right) {
+        Err(error) => Err(error),
+        Ok(rows) => {
+            scores = rows.map(|row| {
+                visits.fetch_add(1, Ordering::Relaxed);
+                row.0
+            }).collect();
+            Ok(())
+        }
+    };
+    assert_eq!(status, Err(LengthMismatch { left: left.len(), right: right.len() }));
+    assert_eq!(visits.load(Ordering::Relaxed), 0);
+    assert_eq!(scores, vec![17, 32]);
+}
+
+fn main() {
+    let samples: Vec<_> = (0usize..513).map(|i| Sample { code: i % 11 }).collect();
+    let labels: Vec<_> = (0usize..513).map(|i| i % 4 == 1).collect();
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 3);
+        let scores = [7usize, 1, 7, 9];
+        let flags = [true, false, true, false];
+        let selected = pool.par_zip(&scores, &flags).unwrap()
+            .filter(|row| *row.2)
+            .map(|row| (row.0, *row.1))
+            .collect();
+        assert_eq!(selected, vec![(0, 7), (2, 7)]);
+        for (a, b) in [(0usize, 1usize), (1, 0), (3, 4), (4, 3)] {
+            check_mismatch(&pool, &scores[..a], &flags[..b]);
+        }
+        for n in [0usize, 1, 3, 17, 64, 513] {
+            let mut expected = Vec::new();
+            for i in 0..n {
+                if labels[i] && samples[i].code != 0 {
+                    expected.push((i, &samples[i].code, &labels[i]));
+                }
+            }
+            let visits = AtomicUsize::new(0);
+            let pending = pool.par_zip(&samples[..n], &labels[..n]).unwrap()
+                .filter(|row| {
+                    visits.fetch_add(1, Ordering::Relaxed);
+                    *row.2
+                })
+                .map(|row| (row.0, &row.1.code, row.2))
+                .filter_map(|row| if *row.1 == 0 { None } else { Some(row) });
+            assert_eq!(visits.load(Ordering::Relaxed), 0);
+            assert_eq!(pending.collect(), expected);
+            assert_eq!(visits.load(Ordering::Relaxed), n);
+        }
+    }
+
+    let retained = {
+        let pool = Pool::with_min_len(3, 1);
+        pool.par_zip(&samples, &samples).unwrap()
+            .map(|row| (&row.1.code, &row.2.code)).collect()
+    };
+    assert_eq!(retained.len(), samples.len());
+    for (i, pair) in retained.iter().enumerate() {
+        assert_eq!(*pair, (&samples[i].code, &samples[i].code));
+    }
+    println!("exact lazy zip preserves indices and borrowed pairs");
+}

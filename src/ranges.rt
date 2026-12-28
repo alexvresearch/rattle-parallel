@@ -4,9 +4,9 @@ ghost { from RattleLemmas.Quantifiers use AllZip };
 ghost { from native.List use get_elem?, length };
 ghost { from std.Path use ◌≡◌ };
 
-ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
 
-use crate::Pool;
+use crate::{LengthMismatch, Pool};
 use std::ops::Range;
 
 impl Pool {
@@ -100,6 +100,58 @@ impl Pool {
                 if i < input.len() { Some((i, &input[i])) } else { None }
             },
         }
+    }
+
+    /// Check lengths now, then yield each matching pair with its original position.
+    pub fn par_zip<'p, 'a, 'b, A: Sync, B: Sync>(
+        &'p self, left: &'a [A], right: &'b [B],
+    ) -> Result<ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a A, &'b B)> + Sync>, LengthMismatch>
+        ensures decided { length left.now ≡ length right.now → (pairs : _) × result ≡ Ok pairs }
+        ensures refused {
+            (error : _) → result ≡ Err error →
+              (error.left ≡ length left.now) × (error.right ≡ length right.now)
+        }
+        ensures bounds {
+            (pairs : _) → result ≡ Ok pairs →
+              (length left.now ≡ length right.now) × (pairs.range.start ≡ 0) × (pairs.range.end ≡ length left.now)
+        }
+        ensures accepts { (pairs : _) → result ≡ Ok pairs → (index : _) → result-Fn.pre pairs.step index }
+        ensures indexed {
+            (pairs : _) → result ≡ Ok pairs →
+              (index : _) (output : _) → result-Fn.post pairs.step index output →
+              index < length left.now → (a : _) (b : _) →
+              get_elem? left.now index ≡ Some a → get_elem? right.now index ≡ Some b →
+              output ≡ Some (index, record { now = a }, record { now = b })
+        }
+        ensures outside {
+            (pairs : _) → result ≡ Ok pairs →
+              (index : _) (output : _) → result-Fn.post pairs.step index output →
+              length left.now ≤ index → output ≡ None
+        }
+    {
+        if left.len() != right.len() {
+            return Err(LengthMismatch { left: left.len(), right: right.len() });
+        }
+        Ok(ParRange {
+            pool: self,
+            range: 0..left.len(),
+            step: move |i|
+                requires { ⊤ }
+                ensures indexed {
+                    i < length left.now → i < length right.now → (a : _) (b : _) →
+                      get_elem? left.now i ≡ Some a → get_elem? right.now i ≡ Some b →
+                      result ≡ Some (i, record { now = a }, record { now = b })
+                }
+                ensures outside { length left.now ≤ i → result ≡ None }
+                panics_only_if { ⊥ }
+            {
+                if i < left.len() && i < right.len() {
+                    Some((i, &left[i], &right[i]))
+                } else {
+                    None
+                }
+            },
+        })
     }
 
     /// A reversed range yields no indices.

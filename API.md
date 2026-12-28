@@ -75,6 +75,7 @@ one-to-one transform.
 | `flat_map(xs, f)` | Expand each item with an `IntoIterator`. Process inputs in parallel and iterate each expansion locally. Collect in outer and then inner order. When work splits, it starts threads for the call. |
 | `par_iter_indexed(xs)` (main) | Start a [lazy indexed pipeline](#indexed-slice-pipelines) of `(usize, &T)` pairs. |
 | `map_indexed(xs, f)` | Pass `(index, &item)` to the callback. Indexes start at zero. |
+| `par_zip(left, right)` (main) | Check both lengths immediately. Return a [lazy indexed zip](#indexed-slice-pipelines) or `LengthMismatch`. |
 | `zip_map(left, right, f)` | Transform matching positions. Returns `Err(LengthMismatch { left, right })` with both lengths before any callback if lengths differ. |
 | `filter(xs, keep)` | Clone matching elements into a new vector. |
 | `filter_into(xs, output, keep)` | Replace a vector with clones of the matching inputs, in order. |
@@ -139,9 +140,21 @@ The initial `filter` receives `&(usize, &T)`. The initial `map` and
 `filter_map` take the pair by value. The [reorder example](examples/reorder.rt)
 keeps bin numbers and borrows product codes without cloning records.
 
-The pipeline uses `ParRange` and runs only at `collect()`. It stores one
-optional output per input before moving retained items into source order.
-For a single transform with one output per item, use `map_indexed`.
+For two slices, `pool.par_zip(left, right)` returns
+`Err(LengthMismatch { left, right })` with the supplied lengths if they
+differ. It never truncates a longer input. The check precedes any work,
+so a caller can return the error before replacing a previous result.
+[Review misclassified samples](examples/misclassified.rt) shows how.
+
+Equal lengths, including two empty inputs, give `Ok(pipeline)`. Each item
+is `(index, &left[index], &right[index])`. A filter borrows the triple.
+Mapping and filtering preserve source order and the index stays attached
+until a transform discards it.
+
+Both sources use `ParRange` and run callbacks only at `collect()`. They
+store one optional output per input position before moving retained items
+into source order. For one result per position, use `map_indexed` or
+`zip_map` directly.
 
 ## Iterators
 
