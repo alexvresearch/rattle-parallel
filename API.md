@@ -84,6 +84,7 @@ Dropping a previous item must not panic.
 | `map(xs, f)` | One output per item, in input order. |
 | `map_into(xs, output, f)` | Overwrite an initialized slice in input order. Return `Ok(())` on success. A length mismatch reports the input and output lengths. |
 | `zip_map_into(left, right, output, f)` | Write one result per pair into an existing slice. Check left against right first, then left against output. |
+| `par_owned(values)` (main) | Move a vector into a [lazy owned pipeline](#owned-pipelines). |
 | `map_owned(values, f)` | Consume a vector and move each item into its callback. Requires `Send` for inputs. No cloning or shared access to input items. |
 | `flat_map(xs, f)` | Expand each item with an `IntoIterator`. Process inputs in parallel and iterate each expansion locally. Collect in outer and then inner order. When work splits, it starts threads for the call. |
 | `par_iter_indexed(xs)` (main) | Start a [lazy indexed pipeline](#indexed-slice-pipelines) of `(usize, &T)` pairs. |
@@ -140,6 +141,29 @@ the previous one available. On success it reuses the destination when the
 values fit. If a serial result outgrows the destination, the pool transfers
 the temporary buffer to the caller. When work splits, it moves the values
 from each partition directly into the destination in order.
+
+## Owned pipelines
+
+On main, `pool.par_owned(values)` takes ownership of a vector immediately.
+It returns a [`ParOwned`](src/owned.rt) pipeline. Dropping the pipeline
+before collection drops the records without calling the adapters.
+
+| Operation | Ownership |
+| --- | --- |
+| `filter(keep)` | Borrow the current item for the test. Drop a rejected item and skip the remaining stages for it. |
+| `map(f)` | Move each retained item into `f`. The result can own fields from that item. |
+| `filter_map(f)` | Move each retained item into `f` and pass only `Some` values to later stages. |
+| `collect()` | Move the retained outputs into a new vector in source order. |
+| `collect_into_vec(&mut output)` | Drop previous contents and replace them in source order, reusing capacity when the result fits. |
+
+Inputs and final outputs must be `Send`. Records need no `Clone` or `Sync`
+bound. Callbacks must be `Sync`. Neither callbacks nor destructors may panic. The [label example](examples/dispatch_labels.rt) moves
+strings out of released shipments.
+
+Collection runs the composed callback through `map_owned` and stages one
+optional result per input before moving retained values into the destination.
+Adapters do not allocate intermediate vectors. For a single one-to-one
+transform, use `map_owned` directly.
 
 ## Indexed slice pipelines
 

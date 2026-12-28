@@ -1,0 +1,152 @@
+ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from Rattle.alloc.specs.Vec use All };
+ghost { from RattleLemmas.Quantifiers use AllZip };
+ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from std.Path use ◌≡◌ };
+
+use crate::Pool;
+use crate::ranges::compact;
+
+/// A deferred pipeline that owns its records until collection or drop.
+#[derive(Drop)]
+pub struct ParOwned<'p, T, F> {
+    pool: &'p Pool,
+    input: Vec<T>,
+    step: F,
+}
+
+impl Pool {
+    /// Take ownership now and move each record into the pipeline at collection.
+    pub fn par_owned<'p, T: Drop + Send>(&'p self, input: Vec<T>)
+        -> ParOwned<'p, T, impl Drop + Fn<0>(T) -> Option<T> + Sync>
+        ensures same_input { result.input ≡ input }
+        ensures accepts { (item : _) → result-Fn.pre result.step item }
+        ensures identity { (item : _) (output : _) → result-Fn.post result.step item output → output ≡ Some item }
+    {
+        ParOwned { pool: self, input, step: |item| ensures { result ≡ Some item } { Some(item) } }
+    }
+}
+
+impl<'p, T: Drop + Send, U: Drop, F> ParOwned<'p, T, F>
+where
+    F: Drop + Fn<0>(T) -> Option<U> + Sync,
+{
+    /// Transform each surviving item without collecting an intermediate vector.
+    pub fn map<V, G>(self, f: G) -> ParOwned<'p, T, impl Drop + Fn<0>(T) -> Option<V> + Sync>
+    where
+        G: Drop + Fn<0>(U) -> V + Sync,
+        ensures same_input { result.input ≡ self.input }
+        ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre f arguments) → (arguments : _) → result-Fn.pre result.step arguments }
+        ensures staged { (input : _) (output : _) → result-Fn.post result.step input output → mapping_specs.Staged (λ it. F-Fn.post self.step it.now) (mapping_specs.Mapped (G-Fn.post f)) (record { now = input }) output }
+    {
+        let step = self.step;
+        ParOwned {
+            pool: self.pool,
+            input: self.input,
+            step: move |x|
+                requires accepts { (arguments : _) → F-Fn.pre step arguments }
+                requires tests { (arguments : _) → G-Fn.pre f arguments }
+                ensures { mapping_specs.Staged (λ it. F-Fn.post step it.now) (mapping_specs.Mapped (G-Fn.post f)) (record { now = x }) result }
+            {
+                match step(x) {
+                    Some(item) => Some(f(item)),
+                    None => None,
+                }
+            },
+        }
+    }
+
+    /// Borrow each item to test it. Only retained items move into later stages.
+    pub fn filter<G>(self, keep: G) -> ParOwned<'p, T, impl Drop + Fn<0>(T) -> Option<U> + Sync>
+    where
+        G: Drop + Fn<0>(&U) -> bool + Sync,
+        ensures same_input { result.input ≡ self.input }
+        ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre keep arguments) → (arguments : _) → result-Fn.pre result.step arguments }
+        ensures staged { (input : _) (output : _) → result-Fn.post result.step input output → mapping_specs.Staged (λ it. F-Fn.post self.step it.now) (mapping_specs.Filtered (G-Fn.post keep)) (record { now = input }) output }
+    {
+        let step = self.step;
+        ParOwned {
+            pool: self.pool,
+            input: self.input,
+            step: move |x|
+                requires accepts { (arguments : _) → F-Fn.pre step arguments }
+                requires tests { (arguments : _) → G-Fn.pre keep arguments }
+                ensures { mapping_specs.Staged (λ it. F-Fn.post step it.now) (mapping_specs.Filtered (G-Fn.post keep)) (record { now = x }) result }
+            {
+                match step(x) {
+                    Some(item) => if keep(&item) { Some(item) } else { None },
+                    None => None,
+                }
+            },
+        }
+    }
+
+    /// Skip None outputs, including in all later stages.
+    pub fn filter_map<V, G>(self, f: G) -> ParOwned<'p, T, impl Drop + Fn<0>(T) -> Option<V> + Sync>
+    where
+        G: Drop + Fn<0>(U) -> Option<V> + Sync,
+        ensures same_input { result.input ≡ self.input }
+        ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre f arguments) → (arguments : _) → result-Fn.pre result.step arguments }
+        ensures staged { (input : _) (output : _) → result-Fn.post result.step input output → mapping_specs.Staged (λ it. F-Fn.post self.step it.now) (G-Fn.post f) (record { now = input }) output }
+    {
+        let step = self.step;
+        ParOwned {
+            pool: self.pool,
+            input: self.input,
+            step: move |x|
+                requires accepts { (arguments : _) → F-Fn.pre step arguments }
+                requires tests { (arguments : _) → G-Fn.pre f arguments }
+                ensures { mapping_specs.Staged (λ it. F-Fn.post step it.now) (G-Fn.post f) (record { now = x }) result }
+            {
+                match step(x) {
+                    Some(item) => f(item),
+                    None => None,
+                }
+            },
+        }
+    }
+}
+
+impl<'p, T: Drop + Send, F> ParOwned<'p, T, F> {
+    /// Return the retained values in their original relative order.
+    #[partial]
+    pub fn collect<U>(self) -> Vec<U>
+    where
+        U: Drop + Send,
+        F: Drop + Fn<0>(T) -> Option<U> + Sync,
+        requires accepts { (item : _) → F-Fn.pre self.step item }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires input_drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        requires output_drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures ordered {
+            (slots : _) × AllZip (F-Fn.post self.step) self.input slots
+              × (result ≡ mapping_specs.survivors (λ it. it) slots)
+        }
+    {
+        let mut output = Vec::new();
+        self.collect_into_vec(&mut output);
+        output
+    }
+
+    /// Reuse a destination for successive owned batches.
+    #[partial]
+    pub fn collect_into_vec<U>(self, output: &mut Vec<U>)
+    where
+        U: Drop + Send,
+        F: Drop + Fn<0>(T) -> Option<U> + Sync,
+        requires accepts { (item : _) → F-Fn.pre self.step item }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires input_drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        requires output_drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures replaced { All output.old U-Drop.dropped }
+        ensures ordered {
+            (slots : _) × AllZip (F-Fn.post self.step) self.input slots
+              × (output.new ≡ mapping_specs.survivors (λ it. it) slots)
+        }
+    {
+        let slots = self.pool.map_owned(self.input, self.step);
+        output.clear();
+        let empty = core::mem::take(output);
+        *output = compact(slots, empty);
+    }
+}

@@ -385,7 +385,7 @@ impl<'p, F> ParRange<'p, F> {
     }
 }
 
-fn compact<U: Drop>(slots: Vec<Option<U>>, mut output: Vec<U>) -> Vec<U>
+pub(crate) fn compact<U: Drop>(slots: Vec<Option<U>>, mut output: Vec<U>) -> Vec<U>
     requires empty { output ≡ [] }
     ensures { result ≡ mapping_specs.survivors (λ it. it) slots }
 {

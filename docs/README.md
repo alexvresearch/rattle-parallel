@@ -40,6 +40,10 @@ Pass any linked program to the runner, for example `./run examples/index.rt`.
   long enough.
 - Pass a vector to `map_owned` if a callback takes ownership of each record.
   This lets it move out fields such as strings without copying them.
+- On main, move a Rayon `rows.into_par_iter()` chain to `pool.par_owned(rows)`
+  to combine filters and transforms over owned records. The [shipment
+  example](../examples/dispatch_labels.rt) drops held shipments and moves
+  nonempty labels into a dispatch list in manifest order.
 - Reuse an initialized output slice for repeated transforms of equal size.
   `pool.map_into(&input, &mut output, f)` overwrites the destination in place.
   `zip_map_into` does the same for paired inputs. Each method checks lengths

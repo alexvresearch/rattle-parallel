@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Add [`Pool::par_owned`](examples/dispatch_labels.rt) to filter and
+  transform move-only records lazily, then collect into a new or reused vector.
+
 - Add [`ParRange::collect_into_vec`](examples/low_stock.rt) to reuse a
   destination across filtered ranges, indexed records, zips, chunks and windows.
 

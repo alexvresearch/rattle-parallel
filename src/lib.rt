@@ -23,6 +23,7 @@ mod fallible;
 mod indexed;
 mod iter;
 mod join;
+mod owned;
 mod ranges;
 mod reduce;
 mod scan;
@@ -34,6 +35,7 @@ pub use fallible::IndexedError;
 pub use indexed::LengthMismatch;
 pub use iter::{FlatMap, ParIter};
 pub use layout::bounds;
+pub use owned::ParOwned;
 pub use ranges::{ParRange, ZeroWidth};
 
 impl Pool {

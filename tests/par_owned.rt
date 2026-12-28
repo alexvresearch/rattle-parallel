@@ -1,0 +1,78 @@
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Drop)]
+struct Parcel {
+    id: usize,
+    label: String,
+}
+
+struct Tracked<'a> {
+    id: usize,
+    drops: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn tracked<'a>(counts: &'a [AtomicUsize]) -> Vec<Tracked<'a>> {
+    counts.iter().enumerate().map(|(id, drops)| Tracked { id, drops }).collect()
+}
+
+fn lifetime(pool: &Pool, n: usize) {
+    let counts: Vec<_> = (0..n).map(|_| AtomicUsize::new(0)).collect();
+    let visits = AtomicUsize::new(0);
+    let unused = pool.par_owned(tracked(&counts)).filter(|_| {
+        visits.fetch_add(1, Ordering::Relaxed);
+        true
+    });
+    drop(unused);
+    assert_eq!(visits.load(Ordering::Relaxed), 0);
+    assert!(counts.iter().all(|v| v.load(Ordering::Relaxed) == 1));
+
+    let old = AtomicUsize::new(0);
+    let mut out = Vec::with_capacity(n + 1);
+    out.push(Tracked { id: n, drops: &old });
+    let capacity = out.capacity();
+    let pending = pool.par_owned(tracked(&counts))
+        .filter(|item| item.id % 2 == 0)
+        .map(|item| {
+            visits.fetch_add(1, Ordering::Relaxed);
+            item
+        })
+        .filter_map(|item| if item.id % 3 == 1 { None } else { Some(item) });
+    assert_eq!(visits.load(Ordering::Relaxed), 0);
+    pending.collect_into_vec(&mut out);
+    assert_eq!(old.load(Ordering::Relaxed), 1);
+    assert_eq!(visits.load(Ordering::Relaxed), n.div_ceil(2));
+    let expected: Vec<_> = (0..n).filter(|i| *i % 2 == 0 && *i % 3 != 1).collect();
+    assert_eq!(out.iter().map(|item| item.id).collect::<Vec<_>>(), expected);
+    assert_eq!(out.capacity(), capacity);
+    for (i, counter) in counts.iter().enumerate() {
+        let kept = i % 2 == 0 && i % 3 != 1;
+        assert_eq!(counter.load(Ordering::Relaxed), if kept { 1 } else { 2 });
+    }
+    pool.par_owned(tracked(&counts)).filter(|_| false).collect_into_vec(&mut out);
+    assert!(out.is_empty());
+    assert_eq!(out.capacity(), capacity);
+    assert!(counts.iter().all(|v| v.load(Ordering::Relaxed) == 3));
+}
+
+fn main() {
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 3);
+        for n in [0usize, 1, 5, 17, 513] {
+            lifetime(&pool, n);
+        }
+    }
+    let pool = Pool::with_min_len(3, 1);
+    let parcels: Vec<_> = (0usize..17).map(|id| Parcel { id, label: id.to_string() }).collect();
+    let labels = pool.par_owned(parcels)
+        .filter(|item| item.id % 3 == 1)
+        .map(|item| item.label)
+        .collect();
+    assert_eq!(labels, (1usize..17).step_by(3).map(|id| id.to_string()).collect::<Vec<_>>());
+}

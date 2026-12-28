@@ -1,0 +1,26 @@
+use parallel::Pool;
+
+#[derive(Drop)]
+struct Shipment {
+    released: bool,
+    label: String,
+}
+
+fn main() {
+    let shipments = vec![
+        Shipment { released: true, label: "dock C".to_string() },
+        Shipment { released: false, label: "hold".to_string() },
+        Shipment { released: true, label: String::new() },
+        Shipment { released: true, label: "dock A".to_string() },
+    ];
+    let pool = Pool::with_min_len(2, 1);
+    let pending = pool.par_owned(shipments)
+        .filter(|shipment| shipment.released)
+        .map(|shipment| shipment.label)
+        .filter(|label| !label.is_empty());
+
+    // Move the labels out of released shipments in manifest order.
+    let labels = pending.collect();
+    assert_eq!(labels, vec!["dock C".to_string(), "dock A".to_string()]);
+    println!("dispatch labels {labels:?}");
+}
