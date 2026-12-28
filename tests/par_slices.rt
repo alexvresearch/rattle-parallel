@@ -1,0 +1,71 @@
+use parallel::{Pool, ZeroWidth};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn check(pool: &Pool, input: &[usize], width: usize) {
+    if width == 0 {
+        match pool.par_chunks(input, width) {
+            Err(ZeroWidth) => {}
+            Ok(_) => panic!("accepted zero chunk width"),
+        }
+        match pool.par_windows(input, width) {
+            Err(ZeroWidth) => {}
+            Ok(_) => panic!("accepted zero window width"),
+        }
+        return;
+    }
+
+    let mut chunks = Vec::new();
+    let mut start = 0;
+    while start < input.len() {
+        let stop = start + width.min(input.len() - start);
+        let index = chunks.len();
+        chunks.push((index, &input[start..stop]));
+        start = stop;
+    }
+    let mut windows = Vec::new();
+    for i in 0..input.len() {
+        if width <= input.len() - i {
+            windows.push((i, &input[i..i + width]));
+        }
+    }
+
+    assert_eq!(pool.par_chunks(input, width).unwrap().collect(), chunks);
+    let visits = AtomicUsize::new(0);
+    let pending = pool.par_windows(input, width).unwrap().map(|pair| {
+        visits.fetch_add(1, Ordering::Relaxed);
+        pair
+    });
+    assert_eq!(visits.load(Ordering::Relaxed), 0);
+    assert_eq!(pending.collect(), windows);
+    assert_eq!(visits.load(Ordering::Relaxed), windows.len());
+
+    let expected: Vec<_> = windows.iter()
+        .filter(|pair| pair.0 % 3 == 1)
+        .map(|pair| (pair.0, pair.1.iter().sum::<usize>()))
+        .collect();
+    let actual = pool.par_windows(input, width).unwrap()
+        .filter(|pair| pair.0 % 3 == 1)
+        .map(|pair| (pair.0, pair.1.iter().sum::<usize>()))
+        .collect();
+    assert_eq!(actual, expected);
+}
+
+fn main() {
+    let data: Vec<_> = (0usize..129).map(|i| i % 13).collect();
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 3);
+        for n in [0usize, 1, 5, 17, 64, 129] {
+            for width in [0usize, 1, 2, 3, 7, n, n + 1, usize::MAX - 1, usize::MAX] {
+                check(&pool, &data[..n], width);
+            }
+        }
+    }
+    let tails = {
+        let pool = Pool::with_min_len(3, 1);
+        pool.par_chunks(&data, 8).unwrap()
+            .filter_map(|pair| if pair.1.len() < 8 { Some(pair) } else { None })
+            .collect()
+    };
+    assert_eq!(tails, vec![(16, &data[128..])]);
+    println!("checked chunks and overlapping windows match serial slices");
+}

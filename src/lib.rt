@@ -34,7 +34,7 @@ pub use fallible::IndexedError;
 pub use indexed::LengthMismatch;
 pub use iter::{FlatMap, ParIter};
 pub use layout::bounds;
-pub use ranges::ParRange;
+pub use ranges::{ParRange, ZeroWidth};
 
 impl Pool {
     /// The thread budget includes the caller. Zero selects one thread.

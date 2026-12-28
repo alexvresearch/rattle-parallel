@@ -53,6 +53,9 @@ Pass any linked program to the runner, for example `./run examples/index.rt`.
   `pool.par_range(start..end)` for lazy `filter`, `map`, `filter_map` and
   ordered `collect`. [Check new readings](../examples/range_alerts.rt)
   without renumbering them or collecting the input indices.
+- To compare [rolling request totals with fixed periods](../examples/rolling_load.rt)
+  on main, use `par_windows` for overlapping intervals and `par_chunks`
+  for separate periods. Check the width error before chaining callbacks.
 - Use `for_each_mut` or `for_each_chunk_mut` for exclusive access. Neighboring
   windows can share elements, so `map_windows` supplies immutable slices.
 

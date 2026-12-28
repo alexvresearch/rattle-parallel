@@ -133,9 +133,10 @@ target to copy from.
 
 To build your own target with proofs, meet the `requires` clauses in the
 [source](../src). Most operations ask that callbacks accept every item and
-never panic. The sorts, `sum` and `flat_map` allow panics. Chunk and window
-widths must be positive. Without proofs, nothing checks the callback
-clauses. A zero width still fails an assertion.
+never panic. The sorts, `sum` and `flat_map` allow panics. Without proofs,
+nothing checks the callback clauses. Eager chunk and window operations
+assert that the width is positive. The lazy [chunk and window sources](../API.md#mutable-slices-windows-and-sorting)
+on main return `Err(ZeroWidth)` for width zero.
 
 A type you store in results needs `Drop`. In plain Rattle, add
 `#[derive(Drop)]` to it.

@@ -270,14 +270,27 @@ combine local prefixes with offsets from preceding blocks.
 | --- | --- |
 | `for_each_mut(xs, f)` | Visit each item once with exclusive access. |
 | `for_each_chunk_mut(xs, width, f)` | Visit disjoint mutable chunks with `f(chunk_number, chunk)`. |
+| `par_chunks(xs, width)` (main) | Return a lazy source of `(chunk_number, chunk)` pairs. Include a short final chunk. |
+| `par_windows(xs, width)` (main) | Return a lazy source of `(start, window)` pairs. Advance by one item and include only complete windows. |
 | `map_chunks(xs, width, f)` | Return one result per disjoint chunk. The last chunk may be shorter. |
 | `map_windows(xs, width, f)` | Visit overlapping full windows with `f(start, window)`. A width larger than the slice gives no results. |
 | `sort(xs)` | Stable in-place sort by `Ord`. |
 | `sort_by_key(xs, key)` | Stable in-place sort by a derived key. Keys can be evaluated multiple times. |
 | `sort_by(xs, compare)` | Stable in-place sort with a comparator returning `Ordering`. |
 
-Supply a positive width. A zero width fails an assertion. Chunk numbers and
-window starts begin at zero. Sorting moves the original items and can
+Both lazy constructors return `Err(ZeroWidth)` for width zero, even on
+empty input. Positive widths return `Ok(pipeline)`. An empty input
+produces no pairs. A width larger than a nonempty input gives one short
+chunk and no windows. The eager `map_chunks`, `map_windows` and
+`for_each_chunk_mut` still assert that width is positive.
+
+Both pipelines borrow immutable slices. With five items and width three,
+chunks 0 and 1 start at positions 0 and 3. Windows start at 0, 1 and 2.
+`filter` borrows the pair. `map` and `filter_map` take it by value.
+`collect` schedules the work and preserves order, using one optional
+output slot per chunk or window. See [rolling load](examples/rolling_load.rt).
+
+Sorting moves the original items and can
 allocate temporary storage. Use a consistent total order. Equal keys keep
 their original relative order. [Batch example](examples/batches.rt) ·
 [Sort tests](tests/sort.rt)

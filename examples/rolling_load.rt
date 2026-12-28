@@ -1,0 +1,30 @@
+use parallel::Pool;
+
+#[derive(Drop)]
+struct Minute {
+    requests: usize,
+}
+
+fn main() {
+    let samples: Vec<_> = vec![20usize, 30, 10, 90, 40, 50, 10].into_iter()
+        .map(|requests| Minute { requests })
+        .collect();
+    let pool = Pool::with_min_len(2, 1);
+
+    // Report the start minute of each three-minute interval over 120 requests.
+    let spikes = pool.par_windows(&samples, 3).unwrap()
+        .map(|pair| {
+            let total = pair.1.iter().map(|m| m.requests).sum::<usize>();
+            (pair.0, total)
+        })
+        .filter(|pair| pair.1 > 120)
+        .collect();
+    assert_eq!(spikes, vec![(1, 130), (2, 140), (3, 180)]);
+
+    // Disjoint reporting periods include the last, incomplete period.
+    let periods = pool.par_chunks(&samples, 3).unwrap()
+        .map(|pair| (pair.0, pair.1.iter().map(|m| m.requests).sum::<usize>()))
+        .collect();
+    assert_eq!(periods, vec![(0, 60), (1, 180), (2, 10)]);
+    println!("rolling spikes {spikes:?}, period totals {periods:?}");
+}

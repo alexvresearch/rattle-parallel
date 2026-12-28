@@ -1,7 +1,7 @@
 ghost { use Rattle.mapping.specs as mapping_specs };
-ghost { from Prim.Native.Nat use ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌ };
 ghost { from RattleLemmas.Quantifiers use AllZip };
-ghost { from native.List use get_elem?, length };
+ghost { from native.List use drop, get_elem?, length, take };
 ghost { from std.Path use ◌≡◌ };
 
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
@@ -59,6 +59,10 @@ impl Pool {
         mapping::visit_range(&self.inner, parts, range.start, stop, f);
     }
 }
+
+/// A chunk or window must contain at least one item.
+#[derive(Debug, PartialEq, Eq, Drop)]
+pub struct ZeroWidth;
 
 /// A deferred pipeline over absolute indices in an ascending half-open range.
 #[derive(Drop)]
@@ -149,6 +153,100 @@ impl Pool {
                     Some((i, &left[i], &right[i]))
                 } else {
                     None
+                }
+            },
+        })
+    }
+
+    /// Enumerate disjoint chunks by chunk number, including a short final chunk.
+    pub fn par_chunks<'p, 'a, T: Sync>(&'p self, input: &'a [T], width: usize)
+        -> Result<ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a [T])> + Sync>, ZeroWidth>
+        ensures rejected { width ≡ 0 → (error : _) × result ≡ Err error }
+        ensures accepted { 0 < width → (parts : _) × result ≡ Ok parts }
+        ensures bounds {
+            (parts : _) → result ≡ Ok parts → (parts.range.start ≡ 0) ×
+              (parts.range.end ≡ length input.now / width + min 1 (length input.now % width))
+        }
+        ensures accepts { (parts : _) → result ≡ Ok parts → (i : _) → result-Fn.pre parts.step i }
+        ensures indexed {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              i * width < length input.now →
+              output ≡ Some (i, record { now = take (min width (length input.now - i * width)) (drop (i * width) input.now) })
+        }
+        ensures outside {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              length input.now ≤ i * width → output ≡ None
+        }
+    {
+        if width == 0 {
+            return Err(ZeroWidth);
+        }
+        Ok(ParRange {
+            pool: self,
+            range: 0..input.len().div_ceil(width),
+            step: move |i: usize|
+                requires { ⊤ }
+                ensures indexed {
+                    i * width < length input.now →
+                      result ≡ Some (i, record { now = take (min width (length input.now - i * width)) (drop (i * width) input.now) })
+                }
+                ensures outside { length input.now ≤ i * width → result ≡ None }
+                panics_only_if { ⊥ }
+            {
+                let start = i.saturating_mul(width);
+                if start >= input.len() {
+                    None
+                } else {
+                    let rest = input.split_at(start).1;
+                    Some((i, rest.split_at(width.min(rest.len())).0))
+                }
+            },
+        })
+    }
+
+    /// Enumerate complete overlapping windows by their starting position.
+    pub fn par_windows<'p, 'a, T: Sync>(&'p self, input: &'a [T], width: usize)
+        -> Result<ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a [T])> + Sync>, ZeroWidth>
+        ensures rejected { width ≡ 0 → (error : _) × result ≡ Err error }
+        ensures accepted { 0 < width → (windows : _) × result ≡ Ok windows }
+        ensures bounds {
+            (windows : _) → result ≡ Ok windows →
+              (windows.range.start ≡ 0) × (windows.range.end ≡ length input.now + 1 - width)
+        }
+        ensures accepts { (windows : _) → result ≡ Ok windows → (i : _) → result-Fn.pre windows.step i }
+        ensures indexed {
+            (windows : _) → result ≡ Ok windows →
+              (i : _) (output : _) → result-Fn.post windows.step i output →
+              i + width ≤ length input.now →
+              output ≡ Some (i, record { now = take width (drop i input.now) })
+        }
+        ensures outside {
+            (windows : _) → result ≡ Ok windows →
+              (i : _) (output : _) → result-Fn.post windows.step i output →
+              length input.now < i + width → output ≡ None
+        }
+    {
+        if width == 0 {
+            return Err(ZeroWidth);
+        }
+        Ok(ParRange {
+            pool: self,
+            range: 0..input.len().saturating_sub(width - 1),
+            step: move |i|
+                requires { ⊤ }
+                ensures indexed {
+                    i + width ≤ length input.now →
+                      result ≡ Some (i, record { now = take width (drop i input.now) })
+                }
+                ensures outside { length input.now < i + width → result ≡ None }
+                panics_only_if { ⊥ }
+            {
+                if i > input.len() || width > input.len() - i {
+                    None
+                } else {
+                    Some((i, input.split_at(i).1.split_at(width).0))
                 }
             },
         })

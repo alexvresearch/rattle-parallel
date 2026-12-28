@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Add lazy [`Pool::par_chunks` and `Pool::par_windows`](examples/rolling_load.rt)
+  over borrowed slices. Both return `Err(ZeroWidth)` for width zero.
+
 - Add [`Pool::par_zip`](examples/misclassified.rt) to pair borrowed slices
   by index. It checks lengths before returning a lazy pipeline.
 
