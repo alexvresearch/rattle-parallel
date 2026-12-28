@@ -1,20 +1,28 @@
 ghost { use Rattle.streams.specs as streams_specs };
 ghost { use Rattle.core.specs.Traits.Cmp as cmp_specs };
 ghost { use Rattle.searching.specs as searching_specs };
-ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
 ghost { use Rattle.mapping.specs as mapping_specs };
 ghost { from native.List use length };
-ghost { from Prim.Native.Nat use ◌<◌ };
+ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌ };
 ghost { from std.Logic use ◌⊎◌ };
 ghost { from std.List use [] };
 ghost { from std.Path use ◌≡◌ };
 
-use crate::Pool;
+use crate::{IndexedError, Pool};
 
 /// A lazy slice pipeline. Each input produces either one output or none.
 /// Adapters compose a single callback. Only terminal operations schedule work.
 #[derive(Drop)]
 pub struct ParIter<'p, 'a, T, F> {
+    pool: &'p Pool,
+    input: &'a [T],
+    step: F,
+}
+
+/// A borrowed pipeline that can skip an input, emit one value or fail.
+#[derive(Drop)]
+pub struct TryParIter<'p, 'a, T, F> {
     pool: &'p Pool,
     input: &'a [T],
     step: F,
@@ -177,6 +185,39 @@ where
                 match step(x) {
                     Some(item) => f(item),
                     None => None,
+                }
+            },
+        }
+    }
+
+    /// Validate retained items without losing their original input positions.
+    pub fn try_filter_map<V, E, G>(self, f: G)
+        -> TryParIter<'p, 'a, T, impl Drop + Fn<0>(&'a T) -> Result<Option<V>, E> + Sync>
+    where
+        G: Drop + Fn<0>(U) -> Result<Option<V>, E> + Sync,
+        ensures same_input { result.input ≡ self.input }
+        ensures accepts { ((x : _) → F-Fn.pre self.step x) → ((x : _) → G-Fn.pre f x) → (x : _) → result-Fn.pre result.step x }
+        ensures staged {
+            (input : _) (output : _) → result-Fn.post result.step input output →
+              (middle : _) × F-Fn.post self.step input middle ×
+              elim middle [ None ↦ output ≡ Ok None | Some item ↦ G-Fn.post f item output ]
+        }
+    {
+        let step = self.step;
+        TryParIter {
+            pool: self.pool,
+            input: self.input,
+            step: move |x|
+                requires accepts { (item : _) → F-Fn.pre step item }
+                requires checks { (item : _) → G-Fn.pre f item }
+                ensures {
+                    (middle : _) × F-Fn.post step x middle ×
+                    elim middle [ None ↦ result ≡ Ok None | Some item ↦ G-Fn.post f item result ]
+                }
+            {
+                match step(x) {
+                    Some(item) => f(item),
+                    None => Ok(None),
                 }
             },
         }
@@ -446,5 +487,93 @@ impl<'p, 'a, T: Sync, F> ParIter<'p, 'a, T, F> {
                 }
             { if a.cmp(&b) == std::cmp::Ordering::Greater { a } else { b } },
         )
+    }
+}
+
+impl<'p, 'a, T: Sync, U: Drop, E: Drop, F> TryParIter<'p, 'a, T, F>
+where
+    F: Drop + Fn<0>(&'a T) -> Result<Option<U>, E> + Sync,
+{
+    /// Pass only successful, present items to the next validation stage.
+    pub fn try_filter_map<V, G>(self, f: G)
+        -> TryParIter<'p, 'a, T, impl Drop + Fn<0>(&'a T) -> Result<Option<V>, E> + Sync>
+    where
+        G: Drop + Fn<0>(U) -> Result<Option<V>, E> + Sync,
+        ensures same_input { result.input ≡ self.input }
+        ensures accepts { ((x : _) → F-Fn.pre self.step x) → ((x : _) → G-Fn.pre f x) → (x : _) → result-Fn.pre result.step x }
+        ensures staged {
+            (input : _) (output : _) → result-Fn.post result.step input output →
+              (middle : _) × F-Fn.post self.step input middle ×
+              elim middle [
+                Err error ↦ output ≡ Err error
+              | Ok next ↦ elim next [ None ↦ output ≡ Ok None | Some item ↦ G-Fn.post f item output ]
+              ]
+        }
+    {
+        let step = self.step;
+        TryParIter {
+            pool: self.pool,
+            input: self.input,
+            step: move |x|
+                requires accepts { (item : _) → F-Fn.pre step item }
+                requires checks { (item : _) → G-Fn.pre f item }
+                ensures {
+                    (middle : _) × F-Fn.post step x middle ×
+                    elim middle [
+                      Err error ↦ result ≡ Err error
+                    | Ok next ↦ elim next [ None ↦ result ≡ Ok None | Some item ↦ G-Fn.post f item result ]
+                    ]
+                }
+            {
+                match step(x) {
+                    Ok(Some(item)) => f(item),
+                    Ok(None) => Ok(None),
+                    Err(error) => Err(error),
+                }
+            },
+        }
+    }
+}
+
+impl<'p, 'a, T: Sync, F> TryParIter<'p, 'a, T, F> {
+    /// Collect in input order or report the earliest failing source index.
+    #[partial]
+    pub fn collect<U, E>(self) -> Result<Vec<U>, IndexedError<E>>
+    where
+        U: Drop + Send,
+        E: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> Result<Option<U>, E> + Sync,
+        requires accepts { (item : _) → F-Fn.pre self.step item }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures tried {
+            (answer : _) × mapping_specs.TriesKept (F-Fn.post self.step) 0 self.input.now [] answer
+              × ((values : _) → result ≡ Ok values → answer ≡ Ok values)
+              × ((failure : _) → result ≡ Err failure → answer ≡ Err (failure.index, failure.error))
+        }
+    {
+        self.pool.try_filter_map(self.input, self.step)
+    }
+
+    /// Replace the destination only if all validation stages succeed.
+    #[partial]
+    pub fn collect_into_vec<U, E>(self, output: &mut Vec<U>) -> Result<(), IndexedError<E>>
+    where
+        U: Drop + Send,
+        E: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> Result<Option<U>, E> + Sync,
+        requires accepts { (item : _) → F-Fn.pre self.step item }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures kept { result ≡ Ok tt → mapping_specs.TriesKept (F-Fn.post self.step) 0 self.input.now [] (Ok output.new) }
+        ensures failed {
+            (failure : _) → result ≡ Err failure →
+              mapping_specs.TriesKept (F-Fn.post self.step) 0 self.input.now [] (Err (failure.index, failure.error))
+        }
+        ensures preserved { (failure : _) → result ≡ Err failure → output.new ≡ output.old }
+        ensures bounded { result ≡ Ok tt → length output.new ≤ length self.input.now }
+        ensures inside { (failure : _) → result ≡ Err failure → failure.index < length self.input.now }
+    {
+        self.pool.try_filter_map_into(self.input, output, self.step)
     }
 }

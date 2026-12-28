@@ -33,7 +33,7 @@ mod transform;
 
 pub use fallible::IndexedError;
 pub use indexed::LengthMismatch;
-pub use iter::{FlatMap, ParIter};
+pub use iter::{FlatMap, ParIter, TryParIter};
 pub use layout::bounds;
 pub use owned::ParOwned;
 pub use ranges::{ParRange, ZeroWidth};

@@ -79,11 +79,17 @@ zips, chunks and windows. The [inventory example](../examples/low_stock.rt)
 reuses one list for three counts. The list shrinks from three orders to
 one and then clears when every bin is stocked.
 
-For fallible callbacks on main, use `try_filter_map_into`. The
+For one fallible callback on main, use `try_filter_map_into`. The
 [reading batches](../examples/reading_batches.rt) start with `[18, 21]`.
 The next batch has a blank, a valid reading and two bad fields. The call
 reports index 2 and leaves `[18, 21]` intact. The next valid batch replaces
 it with `[23]`. An empty or all-blank batch clears the vector.
+
+For multiple checks on main, chain `try_filter_map` stages after
+`par_iter`. The [validation example](../examples/validated_readings.rt)
+skips offline devices and blanks, parses unsigned readings, then checks
+the percentage range. A zero reading survives. The value 101 at index 3
+wins over a malformed field at index 4. The last good batch stays in place.
 
 The destination can keep its allocation while the workers still need
 temporary space. On indexed pipelines the pool stages one optional result

@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- Add lazy [`ParIter::try_filter_map`](examples/validated_readings.rt)
+  for chained validation. A failed batch keeps the previous vector and
+  reports the first failing row in the original input.
+
 - Add [`Pool::par_owned`](examples/dispatch_labels.rt) to filter and
   transform move-only records lazily, then collect into a new or reused vector.
 

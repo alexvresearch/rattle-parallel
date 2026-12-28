@@ -1,0 +1,111 @@
+use parallel::{IndexedError, Pool};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn ordered(pool: &Pool) {
+    let input: Vec<_> = (0usize..257).collect();
+    let visits = AtomicUsize::new(0);
+    let pending = pool.par_iter(&input)
+        .filter(|i| **i % 2 == 0)
+        .map(|i| *i)
+        .try_filter_map(|i| {
+            visits.fetch_add(1, Ordering::Relaxed);
+            Ok::<_, usize>(if i % 7 == 1 { None } else { Some(i) })
+        })
+        .try_filter_map(|i| {
+            assert!(i % 2 == 0 && i % 7 != 1);
+            Ok(Some(i % 11))
+        });
+    assert_eq!(visits.load(Ordering::Relaxed), 0);
+    let actual = pending.collect().unwrap();
+    let mut expected = Vec::new();
+    for i in 0usize..257 {
+        if i % 2 == 0 && i % 7 != 1 {
+            expected.push(i % 11);
+        }
+    }
+    assert_eq!(actual, expected);
+    assert_eq!(visits.load(Ordering::Relaxed), 129);
+    let mut output = vec![7usize, 99];
+    for n in [257usize, 11, 0] {
+        pool.par_iter(&input[..n])
+            .try_filter_map(|i| Ok::<_, usize>(if i % 3 == 0 { Some(*i) } else { None }))
+            .collect_into_vec(&mut output).unwrap();
+        assert_eq!(output, (0..n).step_by(3).collect::<Vec<_>>());
+    }
+    assert!(output.is_empty());
+    output.push(42);
+    pool.par_iter(&input)
+        .try_filter_map(|_| Ok::<Option<usize>, usize>(None))
+        .collect_into_vec(&mut output).unwrap();
+    assert!(output.is_empty());
+}
+
+struct Receipt<'a> {
+    id: usize,
+    drops: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Receipt<'a> {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn failures(pool: &Pool) {
+    let input: Vec<_> = (0usize..257).collect();
+    let prior = AtomicUsize::new(0);
+    let made = AtomicUsize::new(0);
+    let drops = AtomicUsize::new(0);
+    let mut out = Vec::with_capacity(300);
+    out.push(Receipt { id: 999, drops: &prior });
+    let capacity = out.capacity();
+    for first in [0usize, 1, 16, 17, 32, 63, 128, 255, 256] {
+        let result = pool.par_iter(&input)
+            .filter(|i| **i == first || **i % 5 != 3)
+            .try_filter_map(|i| {
+                if *i > first { Err(1usize) }
+                else if *i != first && i % 3 == 1 { Ok(None) }
+                else { Ok(Some(*i)) }
+            })
+            .try_filter_map(|i| {
+                assert!(i <= first);
+                if i == first {
+                    Err(2)
+                } else {
+                    made.fetch_add(1, Ordering::Relaxed);
+                    Ok(Some(Receipt { id: i, drops: &drops }))
+                }
+            })
+            .collect_into_vec(&mut out);
+        assert_eq!(result.unwrap_err(), IndexedError { index: first, error: 2 });
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].id, 999);
+        assert_eq!(out.capacity(), capacity);
+        assert_eq!(prior.load(Ordering::Relaxed), 0);
+        assert_eq!(made.load(Ordering::Relaxed), drops.load(Ordering::Relaxed));
+    }
+    drop(out);
+    assert_eq!(prior.load(Ordering::Relaxed), 1);
+    let failure = pool.par_iter(&input)
+        .try_filter_map(|i| if *i == 65 || *i == 228 { Err(*i) } else { Ok(Some(i)) })
+        .try_filter_map(|i| Ok(Some(*i)))
+        .collect().unwrap_err();
+    assert_eq!(failure, IndexedError { index: 65, error: 65 });
+}
+
+fn main() {
+    for workers in [1usize, 2, 3, 5] {
+        let pool = Pool::with_min_len(workers, 3);
+        ordered(&pool);
+        failures(&pool);
+    }
+    let pool = Pool::with_min_len(3, 1);
+    let mut out = vec![17usize, 23];
+    let error = pool.par_iter(&[0usize, 5, 0, 8, 9])
+        .filter(|n| **n != 0)
+        .try_filter_map(|n| if *n > 7 { Err(*n) } else { Ok(Some(*n)) })
+        .collect_into_vec(&mut out)
+        .unwrap_err();
+    assert_eq!(error, IndexedError { index: 3, error: 8 });
+    assert_eq!(out, vec![17, 23]);
+}

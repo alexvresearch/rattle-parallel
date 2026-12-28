@@ -203,6 +203,7 @@ chain once. [Example](examples/pipeline.rt)
 | `map(f)` | Transform an item by value. The initial item type is `&T`. |
 | `filter(keep)` | Borrow an item to decide whether to keep it. For a fresh slice iterator this is `&&T`. |
 | `filter_map(f)` | Transform and optionally discard an item. Later callbacks see only retained items. |
+| `try_filter_map(f)` (main) | Start a [validation pipeline](#validate-a-borrowed-pipeline-main). Pass a retained item by value to a callback returning `Result<Option<V>, E>`. |
 | `flat_map(f)` (main) | Turn each surviving item into an `IntoIterator`. Returns a lazy `FlatMap` for collection or reduction. |
 
 | `ParIter` terminal | Result |
@@ -217,6 +218,28 @@ chain once. [Example](examples/pipeline.rt)
 | `find_first(matches)`, `find_last(matches)` | Borrow each candidate and return the first or last surviving match in input order, or `None`. |
 | `any(matches)`, `all(matches)` | Pass each candidate by value. On an empty pipeline, return false and true respectively. |
 | `for_each(f)` | Run an action for each surviving item. Effects are unordered. |
+
+### Validate a borrowed pipeline (main)
+
+Call `try_filter_map` on a `ParIter` to get a lazy `TryParIter`. Chain
+another `try_filter_map` for each additional check. The value type may
+change at each stage. All stages share the same error type.
+
+- `Ok(Some(value))` passes the value to the next stage, including zero.
+- `Ok(None)` skips later checks for this row.
+- `Err(error)` rejects the row. Its later checks do not run.
+
+`collect()` returns `Result<Vec<V>, IndexedError<E>>`. For repeated
+batches, `collect_into_vec(&mut output)` returns `Result<(), IndexedError<E>>`.
+On success it replaces the contents in source order. Empty input or a
+batch of only skips clears the destination. On error the old contents
+stay intact. The pool stages retained values until the batch succeeds.
+
+Both terminals report the lowest failing index in the original slice.
+Earlier filters and skips still count toward that index. A later partition
+may have run callbacks before the error is returned, so keep external
+side effects out of validation. The [readings example](examples/validated_readings.rt)
+shows an earlier range error taking precedence over a later parse error.
 
 ### Expand retained items (main)
 
