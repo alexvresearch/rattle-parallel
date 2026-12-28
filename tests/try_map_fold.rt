@@ -1,0 +1,55 @@
+use parallel::{IndexedError, Pool};
+
+fn main() {
+    for workers in [1usize, 2, 5] {
+        check(&Pool::with_min_len(workers, 3));
+    }
+    let pool = Pool::with_min_len(3, 1);
+    let input = [Ok(1i64), Ok(1), Err(9usize)];
+    let result = pool.try_map_fold(&input, i64::MAX - 1, |_, field| *field,
+        |sum, x| sum.checked_add(x).ok_or(4usize));
+    assert_eq!(result, Err(IndexedError { index: 1, error: 4 }));
+}
+
+fn serial(rows: &[Result<i64, usize>], mut balance: i64) -> Result<i64, IndexedError<usize>> {
+    for (index, row) in rows.iter().enumerate() {
+        let amount = match *row {
+            Ok(value) => value,
+            Err(error) => return Err(IndexedError { index, error }),
+        };
+        balance = match balance.checked_add(amount) {
+            Some(next) => next,
+            None => return Err(IndexedError { index, error: 4 }),
+        };
+    }
+    Ok(balance)
+}
+
+fn check(pool: &Pool) {
+    for n in [0usize, 1, 5, 17, 65, 257] {
+        let values: Vec<_> = (0..n).map(|i| i as i64).collect();
+        let actual = pool.try_map_fold(&values, 1000i64, |i, x| {
+            assert_eq!(i as i64, *x);
+            Ok::<_, usize>(*x)
+        }, |left, right| Ok(left - right));
+        assert_eq!(actual.unwrap(), values.iter().fold(1000i64, |a, b| a - *b));
+
+        for failure in [0usize, 1, 15, 16, 17, 63, 64, 128, 256, n] {
+            for parse in [0usize, 16, 64, 129, 255, n] {
+                for high in [false, true] {
+                    let initial = if high { i64::MAX } else { i64::MIN };
+                    let mut rows = vec![Ok(0i64); n];
+                    if failure < n {
+                        rows[failure] = Ok(if high { 1 } else { -1 });
+                    }
+                    if parse < n {
+                        rows[parse] = Err(91usize);
+                    }
+                    let actual = pool.try_map_fold(&rows, initial, |_, row| *row,
+                        |a, b| a.checked_add(b).ok_or(4));
+                    assert_eq!(actual, serial(&rows, initial));
+                }
+            }
+        }
+    }
+}

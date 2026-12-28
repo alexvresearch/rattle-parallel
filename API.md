@@ -283,6 +283,7 @@ operand order, including for associative operations such as concatenation.
 | `fold(xs, init, step)` | One accumulator per nonempty partition, with `init()` called independently. |
 | `reduce(xs, combine)` | Clone and combine the items. Empty slices yield `None`. |
 | `map_reduce(xs, identity, map, combine)` | Map and reduce within each partition, then combine partials. Supply a fresh two-sided identity for each fold and the final reduction. |
+| `try_map_fold(xs, initial, map, combine)` (main) | Apply a checked left fold to mapped rows. Return `Ok(initial)` for empty input or the original index and error of the first failed step. |
 | `try_map_reduce(xs, identity, map, combine)` (main) | Return `Ok(total)` or the first mapping error with its original input index. Empty input gives `Ok(identity())`. |
 | `try_filter_map_reduce(xs, map, combine)` (main) | Reduce retained values in input order. Return `Ok(None)` if none survive, or report the first mapping error at its original index. |
 | `scan_inclusive(xs, identity, combine)` | Prefix totals through each input item. |
@@ -290,6 +291,16 @@ operand order, including for associative operations such as concatenation.
 | `count(xs, matches)` | Number of matches. |
 | `position_first(xs, matches)`, `position_last(xs, matches)` | Earliest or latest matching index, or `None`. |
 | `any(xs, matches)`, `all(xs, matches)` | Existence or universal test. Empty inputs return false and true respectively. |
+
+Use [`try_map_fold`](examples/ledger_balance.rt) when each step depends on
+the balance so far. The pool runs `map(usize, &T) -> Result<U, E>` in
+parallel for every row and stages the results in input order, using O(n)
+space. Mapping is speculative, so keep side effects out of it. The caller
+then reads each result and calls `combine(A, U) -> Result<A, E>` on each
+success until either operation fails. An overdraft at row 1 wins over a
+parse error at row 3 even if row 3 finished mapping first. The result is
+`Result<A, IndexedError<E>>`. The initial value is used once and the
+combination need not be associative.
 
 In [`try_map_reduce`](examples/byte_total.rt), only `map` is fallible.
 It takes `&T` and returns `Result<U, E>`. The pool returns

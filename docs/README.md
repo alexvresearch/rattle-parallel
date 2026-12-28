@@ -25,6 +25,7 @@ where to split the work.
 | Find the first or last match after filtering | `find_first` or `find_last` | [Sensor alerts](../examples/search.rt) |
 | Return the first bad field with its position | `try_map` | [Parsing](../examples/parse.rt) |
 | Skip blanks and report the first malformed reading | `try_filter_map` (main) | [Optional readings](../examples/optional_readings.rt) |
+| Catch the first invalid amount or overdraft in a ledger | `try_map_fold` (main) | [Ledger balance](../examples/ledger_balance.rt) |
 | Sum parsed values or report the first invalid field | `try_map_reduce` (main) | [Byte total](../examples/byte_total.rt) |
 | Find the largest reading while skipping blanks | `try_filter_map_reduce` (main) | [Optional readings](../examples/optional_readings.rt) |
 | Keep the last good batch if parsing fails | `try_filter_map_into` (main) | [Reading batches](../examples/reading_batches.rt) |

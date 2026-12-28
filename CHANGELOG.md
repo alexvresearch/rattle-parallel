@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- Add [`Pool::try_map_fold`](examples/ledger_balance.rt) to map rows in
+  parallel and check each balance update in order. An earlier failed
+  update takes precedence over a later mapping error.
+
 - Add lazy [`ParIter::try_filter_map`](examples/validated_readings.rt)
   for chained validation. A failed batch keeps the previous vector and
   reports the first failing row in the original input.

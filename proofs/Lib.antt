@@ -4,7 +4,7 @@ pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
 use Rattle.parallel.crate.needs {𝓁} as goal
 from std.Logic use inl, inr
 from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
-from Rattle.mapping.specs use Tries, TriesKept, retain, merge, Associative, survivors
+from Rattle.mapping.specs use CheckedFold, Tries, TriesKept, retain, merge, Associative, survivors
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
 from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
@@ -145,3 +145,30 @@ ranges-compact-returns generics known =
     sym (append-nil known.loop-slot.output)
       ∙ sym (ap (λ it. known.loop-slot.output ++ survivors (λ x. x) it) ended)
       ∙ known.loop-slot.invariant
+
+-- Each successful step extends the checked prefix. An error fixes the
+-- answer at this source index regardless of the remaining mapped slots.
+pub fallible-checked_fold-returns-in-Err : goal.fallible-checked_fold-returns-in-Err-goal
+fallible-checked_fold-returns-in-Err generics known =
+    let steps : known.loop-entry.entry-iterator ≡ known.in-Some.field-0 ∷ known.borrow-next.new = grind_qf in
+    let gives = rw known.in-Err.is at known.checked_step.ensures.value in
+    known.loop-entry.invariant.done _ (rw steps (_, gives, refl))
+
+pub fallible-checked_fold-loop-entry-preserved : goal.fallible-checked_fold-loop-entry-preserved-goal
+fallible-checked_fold-loop-entry-preserved generics known =
+    let post = generics.C-Fn.post known.args.combine in
+    let steps : known.loop-entry.entry-iterator ≡ known.in-Some.field-0 ∷ known.borrow-next.new = grind_qf in
+    let gives = rw known.in-Ok.is at known.checked_step.ensures.value in
+    let left = known.loop-entry.invariant.here in
+    record {
+      here = grind default_tactic;
+      done = λ answer later. known.loop-entry.invariant.done answer (rw steps (_, gives,
+        subst (λ it. CheckedFold post it known.in-Ok.field-0 known.borrow-next.new answer) known.index.is later));
+    }
+
+pub fallible-impl-Pool-2-try_map_fold-returns-clause-ordered : goal.fallible-impl-Pool-2-try_map_fold-returns-clause-ordered-goal
+fallible-impl-Pool-2-try_map_fold-returns-clause-ordered generics known =
+    (known.map_indexed-entries.result, known.checked_fold.result,
+      known.map_indexed-entries.ensures.ordered, known.checked_fold.ensures.value,
+      λ total ok. grind default_tactic,
+      λ failure failed. grind default_tactic)

@@ -1,7 +1,9 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.parallel.crate.given {𝓁} as goal
-from Rattle.mapping.specs use survivors
+from Rattle.mapping.specs use CheckedFold, survivors
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from native.List use length
 from std.List use ◌++◌
 from std.Path use ◌≡◌
 
@@ -9,4 +11,13 @@ abbrev pub ranges-compact : (generics : _) → goal.ranges-compact-given {0} gen
 ranges-compact generics = record {
   loop-slot = λ now. now.output ++ survivors (λ it. it) now.slot-iterator
       ≡ survivors (λ it. it) now.args.slots;
+}
+
+abbrev pub fallible-checked_fold : (generics : _) → goal.fallible-checked_fold-given {0} generics
+fallible-checked_fold generics = record {
+  loop-entry = λ now. record {
+    here : now.index + length now.entry-iterator ≤ length now.args.entries;
+    done : (answer : _) → CheckedFold (generics.C-Fn.post now.args.combine) now.index now.total now.entry-iterator answer
+      → CheckedFold (generics.C-Fn.post now.args.combine) 0 now.args.initial now.args.entries answer;
+  };
 }

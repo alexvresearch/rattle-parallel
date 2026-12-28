@@ -269,3 +269,19 @@ Filtered post item output =
 -- It holds of each index from `start` up to `stop`.
 abbrev pub Covers : (ℕ → Type 0) → ℕ → ℕ → Type 0
 Covers holds start stop = (index : ℕ) → start ≤ index → index < stop → holds index
+
+-- At one source position, inspect the map result before invoking the combine.
+mod _ {A U E : Type 0} (combine : A × U → Result A E → Type 0) where
+  abbrev pub CheckedStep : A → Result U E → Result A E → Type 0
+  CheckedStep _ (Err error) next = next ≡ Err error
+  CheckedStep total (Ok value) next = combine (total, value) next
+
+  -- Later map results cannot displace a failure in the current step.
+  abbrev pub CheckedFold : ℕ → A → List (Result U E) → Result A (ℕ × E) → Type 0
+  CheckedFold _ total [] answer = answer ≡ Ok total
+  CheckedFold index total (entry ∷ rest) answer =
+      (next : Result A E) × CheckedStep total entry next ×
+        elim next [
+          Err error ↦ answer ≡ Err (index, error)
+        | Ok value ↦ CheckedFold (index + 1) value rest answer
+        ]

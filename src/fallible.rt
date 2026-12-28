@@ -203,3 +203,69 @@ impl Pool {
         }
     }
 }
+
+impl Pool {
+    /// Map all rows in parallel, then fold on the caller in source order.
+    /// A combine error at an earlier row wins over a later mapping error.
+    #[partial]
+    pub fn try_map_fold<'a, T, U, A, E, Map, Combine>(
+        &self, input: &'a [T], initial: A, map: Map, combine: Combine,
+    ) -> Result<A, IndexedError<E>>
+    where
+        T: Sync,
+        U: Drop + Send,
+        A: Drop,
+        E: Drop + Send,
+        Map: Drop + Fn<0>(usize, &'a T) -> Result<U, E> + Sync,
+        Combine: Drop + Fn<0>(A, U) -> Result<A, E>,
+        requires maps { (index : _) (item : _) → index < length input.now → Map-Fn.pre map (index, item) }
+        requires combines { (args : _) → Combine-Fn.pre combine args }
+        requires map_never_panics { (call : _) (it : _) (args : _) → Map-Fn.call-allows call it args panic → ⊥ }
+        requires combine_never_panics { (call : _) (it : _) (args : _) → Combine-Fn.call-allows call it args panic → ⊥ }
+        ensures ordered {
+            (entries : _) × (answer : _) ×
+              mapping_specs.MapsFrom (Map-Fn.post map) 0 input.now entries ×
+              mapping_specs.CheckedFold (Combine-Fn.post combine) 0 initial entries answer ×
+              ((total : _) → result ≡ Ok total → answer ≡ Ok total) ×
+              ((failure : _) → result ≡ Err failure → answer ≡ Err (failure.index, failure.error))
+        }
+    {
+        let entries = self.map_indexed(input, map);
+        match checked_fold(entries, initial, combine) {
+            Ok(total) => Ok(total),
+            Err((index, error)) => Err(IndexedError { index, error }),
+        }
+    }
+}
+
+#[partial]
+fn checked_step<A: Drop, U: Drop, E: Drop, C: Drop + Fn<0>(A, U) -> Result<A, E>>(
+    total: A, entry: Result<U, E>, combine: &C,
+) -> Result<A, E>
+    requires accepts { (args : _) → C-Fn.pre combine.now args }
+    ensures { mapping_specs.CheckedStep (C-Fn.post combine.now) total entry result }
+{
+    match entry {
+        Ok(value) => combine(total, value),
+        Err(error) => Err(error),
+    }
+}
+
+#[partial]
+fn checked_fold<A: Drop, U: Drop, E: Drop, C: Drop + Fn<0>(A, U) -> Result<A, E>>(
+    entries: Vec<Result<U, E>>, initial: A, combine: C,
+) -> Result<A, (usize, E)>
+    requires accepts { (args : _) → C-Fn.pre combine args }
+    ensures { mapping_specs.CheckedFold (C-Fn.post combine) 0 initial entries result }
+{
+    let mut total = initial;
+    let mut index = 0usize;
+    for entry in entries {
+        match checked_step(total, entry, &combine) {
+            Err(error) => return Err((index, error)),
+            Ok(next) => total = next,
+        }
+        index += 1;
+    }
+    Ok(total)
+}
