@@ -1,0 +1,26 @@
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+-- Missing shipments use no space. Keep decoder error codes, including zero.
+abbrev pub weight : Result (Option ℕ) ℕ → Result ℕ (Option ℕ)
+weight (Ok None) = Ok 0
+weight (Ok (Some amount)) = Ok amount
+weight (Err code) = Err (Some code)
+
+abbrev pub Debit : ℕ → ℕ → Result ℕ (Option ℕ) → Type 0
+Debit free amount (Ok left) = left + amount ≡ free
+Debit free amount (Err reason) = (free < amount) × (reason ≡ None)
+
+-- Serial manifest rule. A bad weight or the first shipment that does not
+-- fit ends the ledger at its original position. No later row is relevant.
+abbrev pub Ledger : ℕ → ℕ → List (Result (Option ℕ) ℕ) → Result ℕ (ℕ × Option ℕ) → Type 0
+Ledger _ free [] answer = answer ≡ Ok free
+Ledger index free (row ∷ rest) answer =
+    (entry : Result ℕ (Option ℕ)) × (entry ≡ weight row) ×
+    elim entry [
+      Err code ↦ answer ≡ Err (index, code)
+    | Ok amount ↦ ((amount ≤ free → Ledger (index + 1) (free - amount) rest answer)
+        × (free < amount → answer ≡ Err (index, None)))
+    ]

@@ -1,6 +1,13 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result
+from Rattle.intake.specs use Debit, Ledger, weight
+from Rattle.mapping.specs use CheckedRows
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from std.List use List, [], ◌∷◌
+from std.Path use subst, ◌≡◌
+from std.Logic use Lift
 use Rattle.intake.crate.needs {𝓁} as goal
 
 pub replace-returns-clause-loaded : goal.replace-returns-clause-loaded-goal
@@ -8,3 +15,31 @@ replace-returns-clause-loaded known = known.try_filter_map_into.ensures.kept
 
 pub replace-returns-clause-failed : goal.replace-returns-clause-failed-goal
 replace-returns-clause-failed known = known.try_filter_map_into.ensures.failed
+
+serial : (index free : ℕ) (rows : List (Result (Option ℕ) ℕ)) (answer : Result ℕ (ℕ × Option ℕ))
+    → CheckedRows (λ at entry. Lift (entry ≡ weight at.1.now))
+        (λ args next. Lift (Debit args.0 args.1 next)) index free rows answer
+    → Ledger index free rows answer
+serial index free [] answer same = same
+serial index free (_ ∷ rest) answer (Err code, read, Err reason, same, failed) =
+    (Err code, read.lower, cc)
+serial index free (_ ∷ rest) answer (Err _, _, Ok _, same, _) = cc
+serial index free (_ ∷ rest) answer (Ok amount, read, Err reason, refused, failed) =
+    let (large, empty) = refused.lower in
+    (Ok amount, read.lower, (λ fits. absurd (omega only (large, fits)), λ _. cc))
+serial index free (_ ∷ rest) answer (Ok amount, read, Ok left, debited, later) =
+    let balance = debited.lower in
+    (Ok amount, read.lower,
+      (λ fits. subst (λ it. Ledger (index + 1) it rest answer) (omega only balance)
+        (serial (index + 1) left rest answer later),
+       λ large. absurd (omega only (balance, large))))
+
+pub remaining-returns-clause-loaded : goal.remaining-returns-clause-loaded-goal
+remaining-returns-clause-loaded known = λ left ok.
+    serial 0 known.args.capacity known.args.entries.now (Ok left)
+      (known.try_map_fold_batched.ensures.success left ok)
+
+pub remaining-returns-clause-failed : goal.remaining-returns-clause-failed-goal
+remaining-returns-clause-failed known = λ failure failed.
+    serial 0 known.args.capacity known.args.entries.now (Err (failure.index, failure.error))
+      (known.try_map_fold_batched.ensures.failure failure failed)

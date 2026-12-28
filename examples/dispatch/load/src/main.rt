@@ -16,9 +16,51 @@ fn serial(entries: &[Entry], queue: &mut Vec<usize>) -> Result<(), (usize, usize
     Ok(())
 }
 
+fn serial_remaining(entries: &[Entry], mut free: usize) -> Result<usize, (usize, Option<usize>)> {
+    for (index, entry) in entries.iter().enumerate() {
+        let amount = match *entry {
+            Ok(None) => continue,
+            Ok(Some(amount)) => amount,
+            Err(code) => return Err((index, Some(code))),
+        };
+        match free.checked_sub(amount) {
+            Some(left) => free = left,
+            None => return Err((index, None)),
+        }
+    }
+    Ok(free)
+}
+
+fn check_manifest(pool: &Pool, entries: &[Entry]) {
+    for capacity in [0usize, 1, 33, 67, usize::MAX] {
+        let expected = serial_remaining(entries, capacity);
+        for width in [0usize, 1, 3, 8, 16, usize::MAX] {
+            let actual = intake::remaining(pool, entries, capacity, width)
+                .map_err(|e| (e.index, e.error));
+            assert_eq!(actual, expected);
+        }
+    }
+}
+
 fn main() {
     for threads in [1usize, 2, 3] {
         let pool = Pool::with_min_len(threads, 1);
+        let ledger = [Ok(Some(5usize)), Ok(None), Ok(Some(6)), Err(17usize)];
+        let failure = intake::remaining(&pool, &ledger, 10, 3).unwrap_err();
+        assert_eq!((failure.index, failure.error), (2, None));
+
+        for first in [0usize, 1, 7, 8, 15, 16, 31, 32, 65, 66] {
+            let mut items: Vec<Entry> = (0..67)
+                .map(|i| if i % 5 == 1 { Ok(None) } else { Ok(Some(1)) }).collect();
+            items[first] = Ok(Some(usize::MAX));
+            if first + 1 < items.len() {
+                items[first + 1] = Err(0);
+            }
+            check_manifest(&pool, &items);
+            items[first] = Err(42);
+            check_manifest(&pool, &items);
+        }
+
         let mut queue = vec![91usize];
         let mut expected = queue.clone();
         let batches: Vec<Vec<Entry>> = vec![
@@ -30,6 +72,7 @@ fn main() {
             vec![],
         ];
         for entries in &batches {
+            check_manifest(&pool, entries);
             let reference = serial(entries, &mut expected);
             let status = intake::replace(&pool, entries, &mut queue)
                 .map_err(|e| (e.index, e.error));
@@ -37,5 +80,6 @@ fn main() {
             assert_eq!(queue, expected);
         }
     }
+    println!("remaining cargo capacity and first failures match the serial ledger");
     println!("queue replacement and original error indices match serial loading");
 }

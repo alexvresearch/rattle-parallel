@@ -14,11 +14,20 @@ compile() {
     esac
     test -f "$file" || { echo "missing program: $file" >&2; exit 2; }
     echo "Compiling $file" >&2
-    COPYFILE_DISABLE=1 tar -cf - src layout/src gather/src mapping/src inplace/src owning/src searching/src sorting/src streams/src "$file" |
+    mode=$2
+    caller=
+    case "$file" in
+        examples/dispatch/load/src/main.rt) caller=intake ;;
+        examples/dispatch/queue/src/main.rt) caller=triage ;;
+    esac
+    set -- "$file"
+    if test -n "$caller"; then set -- "$@" "examples/dispatch/$caller/src"; fi
+    COPYFILE_DISABLE=1 tar -cf - src layout/src gather/src mapping/src inplace/src owning/src searching/src sorting/src streams/src "$@" |
         with_rattle sh -ec '
             tar --no-same-owner --warning=no-unknown-keyword -xf -
             main=$1
             mode=$2
+            caller=$3
             set -- build --unproved --crate-name app --output "$PWD/app" \
                 --library-crates core,os,access,heap,global,alloc,std
             if test "$mode" = release; then set -- "$@" -O3; fi
@@ -26,7 +35,7 @@ compile() {
                 set -- "$@" "$dep=$RATTLE_HOME/lib/std/$dep/$dep.rti"
             done
             compiler=$RATTLE_HOME/rattle/compiler
-            rattle "$@" \
+            set -- "$@" \
                 "limits=$compiler/limits/src/lib.rt,core,os,std" \
                 "pool=$compiler/pool/src/lib.rt,core,os,std,limits" \
                 "layout=$PWD/layout/src/lib.rt,core,os,std" \
@@ -37,11 +46,14 @@ compile() {
                 "searching=$PWD/searching/src/lib.rt,core,os,std,pool,layout" \
                 "sorting=$PWD/sorting/src/lib.rt,core,os,std,pool,inplace" \
                 "streams=$PWD/streams/src/lib.rt,core,os,std,pool,mapping" \
-                "parallel=$PWD/src/lib.rt,core,os,std,pool,layout,mapping,inplace,owning,searching,sorting,streams" \
-                "app=$PWD/$main,core,os,std,parallel,layout,gather" >&2
+                "parallel=$PWD/src/lib.rt,core,os,std,pool,layout,mapping,inplace,owning,searching,sorting,streams"
+            if test -n "$caller"; then
+                set -- "$@" "$caller=$PWD/examples/dispatch/$caller/src/lib.rt,core,os,std,parallel"
+            fi
+            rattle "$@" "app=$PWD/$main,core,os,std,parallel,layout,gather${caller:+,$caller}" >&2
             if test "$mode" = release; then exec cat "$PWD/app"; fi
             exec "$PWD/app"
-        ' sh "$file" "$2"
+        ' sh "$file" "$mode" "$caller"
 }
 
 case "${1-example}" in

@@ -25,3 +25,40 @@ pub fn replace(
         panics_only_if { ⊥ }
     { *entry })
 }
+
+/// Reserve cargo space in arrival order. A missing shipment counts as zero.
+/// Some(code) identifies a decoding error and None means insufficient space.
+#[partial]
+pub fn remaining(
+    pool: &parallel::Pool, entries: &[Result<Option<usize>, usize>], capacity: usize, batch_size: usize,
+) -> Result<usize, parallel::IndexedError<Option<usize>>>
+    ensures loaded {
+        (left : _) → result ≡ Ok left → specs.Ledger 0 capacity entries.now (Ok left)
+    }
+    ensures failed {
+        (failure : _) → result ≡ Err failure →
+          specs.Ledger 0 capacity entries.now (Err (failure.index, failure.error))
+    }
+{
+    pool.try_map_fold_batched(
+        entries, batch_size, capacity,
+        |_, row|
+            requires { ⊤ }
+            ensures { result ≡ specs.weight row.now }
+            panics_only_if { ⊥ }
+        {
+            match *row {
+                Ok(Some(amount)) => Ok(amount),
+                Ok(None) => Ok(0),
+                Err(code) => Err(Some(code)),
+            }
+        },
+        |free, amount|
+            requires { ⊤ }
+            ensures { specs.Debit free amount result }
+            panics_only_if { ⊥ }
+        {
+            if amount > free { Err(None) } else { Ok(free - amount) }
+        },
+    )
+}

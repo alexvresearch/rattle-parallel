@@ -48,7 +48,8 @@
   filtering of half-open ranges. Collected items keep source order.
 
 - Add a [standalone Bazel application](examples/dispatch/README.md) that
-  checks stable ticket priorities and queue replacement after failed loads.
+  checks stable ticket priorities, queue replacement and remaining cargo
+  capacity against serial implementations.
 
 - Expose [`Pool::block_size`](examples/block_peaks.rt) to choose a fixed
   chunk width from the available thread budget and grain.

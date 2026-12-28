@@ -22,9 +22,10 @@ examples use this mode. Check the exit status of the proof command for the
 library itself.
 
 The [dispatch application](examples/dispatch/README.md) is a separate
-Bazel module. Follow its two build commands when changing the example or
-its dependencies. The commands above only cover this checkout as a library
-and the programs run by `./run`.
+Bazel module. Run `./run examples/dispatch/load/src/main.rt` and
+`./run examples/dispatch/queue/src/main.rt` for the serial comparisons.
+Follow its Bazel instructions to check the caller proofs. The library's
+`./run prove` command does not include these downstream targets.
 
 ## Change an operation
 
