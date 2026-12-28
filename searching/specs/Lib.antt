@@ -89,3 +89,11 @@ some_passes kept test item = elim (kept item) [ None ↦ false | Some value ↦ 
 
 abbrev pub none_fails : {T U : Type 0} → (T → Option U) → (U → Bool) → T → Bool
 none_fails kept test item = elim (kept item) [ None ↦ true | Some value ↦ test value ]
+
+-- A successful test fixes the answer. A rejected item leaves the
+-- remainder of the ordered sequence responsible for the answer.
+abbrev pub FirstMatch : {T : Type 0} → (RefValue T → Bool → Type 0) → List T → Option T → Type 0
+FirstMatch _ [] answer = answer ≡ None
+FirstMatch post (item ∷ rest) answer =
+    (passed : Bool) × post (record { now = item }) passed ×
+      elim passed [ true ↦ answer ≡ Some item | false ↦ FirstMatch post rest answer ]

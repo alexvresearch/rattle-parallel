@@ -116,7 +116,12 @@ with `collect()`. The [pick list](../examples/pick_list.rt) skips held orders
 before reading their items. Released orders stay in their original order,
 and two pens on one order appear as two consecutive picks.
 
-For a single answer, finish with `reduce_with` or `reduce` instead.
+The [expedite example](../examples/expedite.rt) filters out canceled
+lines after expansion, numbers each line and finds the first large ink
+request. `find_first` searches in order after the expanded items and
+transforms have been collected.
+
+For a total, finish the expansion with `reduce_with` or `reduce`.
 The [shipment example](../examples/shipment.rt) totals the weights of
 released packages. Each partition keeps a running total, including when
 one order contains many packages.

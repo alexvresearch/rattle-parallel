@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.parallel.crate.given {𝓁} as goal
+from Rattle.searching.specs use FirstMatch
 from Rattle.mapping.specs use CheckedRows, CheckedFold, survivors
 from Prim.Native.Nat use ◌+◌, ◌≤◌
 from native.List use length
@@ -36,4 +37,10 @@ unzip-replace generics = record {
   loop-pair = λ now.
     (now.left.old ++ map (λ pair. pair.0) now.pair-iterator ≡ map (λ pair. pair.0) now.args.pairs)
       × (now.right.old ++ map (λ pair. pair.1) now.pair-iterator ≡ map (λ pair. pair.1) now.args.pairs);
+}
+
+abbrev pub iter-first_matching : (generics : _) → goal.iter-first_matching-given {0} generics
+iter-first_matching generics = record {
+  loop-item = λ now. (answer : _) → FirstMatch (generics.G-Fn.post now.args.matches) now.item-iterator answer
+      → FirstMatch (generics.G-Fn.post now.args.matches) now.args.items answer;
 }

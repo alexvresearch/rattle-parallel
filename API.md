@@ -242,7 +242,7 @@ chain once. [Example](examples/pipeline.rt)
 | `filter(keep)` | Borrow an item to decide whether to keep it. For a fresh slice iterator this is `&&T`. |
 | `filter_map(f)` | Transform and optionally discard an item. Later callbacks see only retained items. |
 | `try_filter_map(f)` (main) | Start a [validation pipeline](#validate-a-borrowed-pipeline-main). Pass a retained item by value to a callback returning `Result<Option<V>, E>`. |
-| `flat_map(f)` (main) | Turn each surviving item into an `IntoIterator`. Returns a lazy `FlatMap` for collection or reduction. |
+| `flat_map(f)` (main) | Turn each surviving item into an `IntoIterator`. Returns a lazy `FlatMap` for further transforms, search, collection or reduction. |
 
 | `ParIter` terminal | Result |
 | --- | --- |
@@ -306,13 +306,20 @@ let picks = pool.par_iter(&orders)
     .collect();
 ```
 
+After expansion, `map(f)` takes each yielded item by value and `filter(keep)`
+borrows it. Both return an `Expanded` pipeline that supports more maps
+and filters, followed by `collect()` or `find_first(matches)`. The
+[order line example](examples/expedite.rt) keeps the order ID and line
+number so it can distinguish duplicate products.
+
 | `FlatMap` terminal | Result |
 | --- | --- |
 | `collect()` | A vector in outer input order and then inner iterator order, including duplicates. |
 | `reduce_with(combine)` | Combine expanded items in the same order. Return `None` when no iterator yields an item. |
 | `reduce(identity, combine)` | Call `identity()` once if no item was yielded. Otherwise return the combined value. |
+| `find_first(matches)` | Borrow candidates in order. Move the first passing item into `Some` or return `None` if nothing passes. |
 
-All three terminals run the preceding stages and call the expansion once
+All four terminals run the preceding stages and call the expansion once
 per surviving item. Empty groups add nothing. Each worker drains an inner
 iterator before advancing to its next input. Items can borrow from the
 input and must be `Send`. The iterator itself stays on the worker.
@@ -324,6 +331,13 @@ combine items as they arrive and keep one optional total per partition.
 They join these totals in input order. Use an associative operator, as
 in the [shipment example](examples/shipment.rt). For immediate expansion
 of every input, use `pool.flat_map(&xs, f)`.
+
+Post-expansion transforms stage the expanded items in a vector at the
+terminal, run the composed maps and filters in parallel, then compact
+one optional result per expanded item in order. For both `FlatMap` and
+`Expanded`, `find_first` collects before testing candidates on the caller.
+Only its predicate stops early. Expansion and any transforms run in full,
+including when an early item matches.
 
 ## Reductions, scans and search
 

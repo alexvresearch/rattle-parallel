@@ -1,3 +1,4 @@
+ghost { from RattleLemmas.Quantifiers use AllZip };
 ghost { from std.List use map };
 ghost { from Rattle.alloc.specs.Vec use All };
 ghost { use Rattle.streams.specs as streams_specs };
@@ -36,7 +37,75 @@ pub struct FlatMap<'p, 'a, T, F> {
     outer: ParIter<'p, 'a, T, F>,
 }
 
+/// Composed transforms over the ordered items of a deferred expansion.
+#[derive(Drop)]
+pub struct Expanded<'p, 'a, T, F, G> {
+    source: FlatMap<'p, 'a, T, F>,
+    step: G,
+}
+
 impl<'p, 'a, T: Sync, F> FlatMap<'p, 'a, T, F> {
+    /// Transform each yielded item after the outer groups are expanded.
+    pub fn map<I, U, G>(self, f: G)
+        -> Expanded<'p, 'a, T, F, impl Drop + Fn<0>(I::Item) -> Option<U> + Sync>
+    where
+        I: Drop + IntoIterator,
+        I::Item: Drop,
+        F: Drop + Fn<0>(&'a T) -> Option<I> + Sync,
+        G: Drop + Fn<0>(I::Item) -> U + Sync,
+        ensures source { result.source ≡ self }
+        ensures accepts { ((x : _) → G-Fn.pre f x) → (x : _) → result-Fn.pre result.step x }
+        ensures mapped { (x : _) (out : _) → result-Fn.post result.step x out → mapping_specs.Mapped (G-Fn.post f) x out }
+    {
+        Expanded {
+            source: self,
+            step: move |x|
+                requires accepts { (item : _) → G-Fn.pre f item }
+                ensures { mapping_specs.Mapped (G-Fn.post f) x result }
+            { Some(f(x)) },
+        }
+    }
+
+    /// Retain matching inner items, preserving duplicates and both levels of order.
+    pub fn filter<I, G>(self, keep: G)
+        -> Expanded<'p, 'a, T, F, impl Drop + Fn<0>(I::Item) -> Option<I::Item> + Sync>
+    where
+        I: Drop + IntoIterator,
+        I::Item: Drop,
+        F: Drop + Fn<0>(&'a T) -> Option<I> + Sync,
+        G: Drop + Fn<0>(&I::Item) -> bool + Sync,
+        ensures source { result.source ≡ self }
+        ensures accepts { ((x : _) → G-Fn.pre keep x) → (x : _) → result-Fn.pre result.step x }
+        ensures filtered { (x : _) (out : _) → result-Fn.post result.step x out → mapping_specs.Filtered (G-Fn.post keep) x out }
+    {
+        Expanded {
+            source: self,
+            step: move |x|
+                requires accepts { (item : _) → G-Fn.pre keep item }
+                ensures { mapping_specs.Filtered (G-Fn.post keep) x result }
+            { if keep(&x) { Some(x) } else { None } },
+        }
+    }
+
+    /// Test expanded items in order, stopping at the first match.
+    #[partial]
+    pub fn find_first<I, G>(self, matches: G) -> Option<I::Item>
+    where
+        I: Drop + IntoIterator,
+        I::Item: Drop + Send,
+        I::IntoIter: Drop,
+        F: Drop + Fn<0>(&'a T) -> Option<I> + Sync,
+        G: Drop + Fn<0>(&I::Item) -> bool,
+        requires accepts { (x : _) → F-Fn.pre self.outer.step x }
+        requires tests { (x : _) → G-Fn.pre matches x }
+        ensures {
+            (items : _) × streams_specs.Expands (streams_specs.UnrollsSome (F-Fn.post self.outer.step) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) self.outer.input.now items
+              × searching_specs.FirstMatch (G-Fn.post matches) items result
+        }
+    {
+        first_matching(self.collect(), matches)
+    }
+
     /// Drain each iterator on its worker. Keep input order and then iterator order.
     #[partial]
     pub fn collect<I>(self) -> Vec<I::Item>
@@ -97,6 +166,122 @@ impl<'p, 'a, T: Sync, F> FlatMap<'p, 'a, T, F> {
             None => identity(),
         }
     }
+}
+
+impl<'p, 'a, T: Sync, I, U: Drop, Outer, F> Expanded<'p, 'a, T, Outer, F>
+where
+    I: Drop + IntoIterator,
+    I::Item: Drop,
+    Outer: Drop + Fn<0>(&'a T) -> Option<I> + Sync,
+    F: Drop + Fn<0>(I::Item) -> Option<U> + Sync,
+{
+    /// Transform each surviving item without collecting an intermediate vector.
+    pub fn map<V, G>(self, f: G) -> Expanded<'p, 'a, T, Outer, impl Drop + Fn<0>(I::Item) -> Option<V> + Sync>
+    where
+        G: Drop + Fn<0>(U) -> V + Sync,
+        ensures source { result.source ≡ self.source }
+        ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre f arguments) → (arguments : _) → result-Fn.pre result.step arguments }
+        ensures staged { (input : _) (output : _) → result-Fn.post result.step input output → mapping_specs.Staged (λ it. F-Fn.post self.step it.now) (mapping_specs.Mapped (G-Fn.post f)) (record { now = input }) output }
+    {
+        let step = self.step;
+        Expanded {
+            source: self.source,
+            step: move |x|
+                requires accepts { (arguments : _) → F-Fn.pre step arguments }
+                requires tests { (arguments : _) → G-Fn.pre f arguments }
+                ensures { mapping_specs.Staged (λ it. F-Fn.post step it.now) (mapping_specs.Mapped (G-Fn.post f)) (record { now = x }) result }
+            {
+                match step(x) {
+                    Some(item) => Some(f(item)),
+                    None => None,
+                }
+            },
+        }
+    }
+
+    /// Borrow each item to test it. Only retained items move into later stages.
+    pub fn filter<G>(self, keep: G) -> Expanded<'p, 'a, T, Outer, impl Drop + Fn<0>(I::Item) -> Option<U> + Sync>
+    where
+        G: Drop + Fn<0>(&U) -> bool + Sync,
+        ensures source { result.source ≡ self.source }
+        ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre keep arguments) → (arguments : _) → result-Fn.pre result.step arguments }
+        ensures staged { (input : _) (output : _) → result-Fn.post result.step input output → mapping_specs.Staged (λ it. F-Fn.post self.step it.now) (mapping_specs.Filtered (G-Fn.post keep)) (record { now = input }) output }
+    {
+        let step = self.step;
+        Expanded {
+            source: self.source,
+            step: move |x|
+                requires accepts { (arguments : _) → F-Fn.pre step arguments }
+                requires tests { (arguments : _) → G-Fn.pre keep arguments }
+                ensures { mapping_specs.Staged (λ it. F-Fn.post step it.now) (mapping_specs.Filtered (G-Fn.post keep)) (record { now = x }) result }
+            {
+                match step(x) {
+                    Some(item) => if keep(&item) { Some(item) } else { None },
+                    None => None,
+                }
+            },
+        }
+    }
+
+    /// Stage the expansion once and transform the items in parallel.
+    #[partial]
+    pub fn collect(self) -> Vec<U>
+    where
+        I::Item: Send,
+        I::IntoIter: Drop,
+        U: Send,
+        requires accepts { (x : _) → Outer-Fn.pre self.source.outer.step x }
+        requires transforms { (x : _) → F-Fn.pre self.step x }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires input_drops { (call : _) (it : _) → I-Item-Drop.drop-allows call it panic → ⊥ }
+        requires output_drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures {
+            (items : _) × (slots : _) × streams_specs.Expands (streams_specs.UnrollsSome (Outer-Fn.post self.source.outer.step) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) self.source.outer.input.now items
+              × AllZip (F-Fn.post self.step) items slots
+              × (result ≡ mapping_specs.survivors (λ it. it) slots)
+        }
+    {
+        let pool = self.source.outer.pool;
+        let items = self.source.collect();
+        let slots = pool.map_owned(items, self.step);
+        crate::ranges::compact(slots, Vec::new())
+    }
+
+    /// Search the transformed sequence on the caller after collection.
+    #[partial]
+    pub fn find_first<G>(self, matches: G) -> Option<U>
+    where
+        G: Drop + Fn<0>(&U) -> bool,
+        I::Item: Send,
+        I::IntoIter: Drop,
+        U: Send,
+        requires accepts { (x : _) → Outer-Fn.pre self.source.outer.step x }
+        requires transforms { (x : _) → F-Fn.pre self.step x }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires input_drops { (call : _) (it : _) → I-Item-Drop.drop-allows call it panic → ⊥ }
+        requires output_drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires tests { (x : _) → G-Fn.pre matches x }
+        ensures {
+            (items : _) × (slots : _) × streams_specs.Expands (streams_specs.UnrollsSome (Outer-Fn.post self.source.outer.step) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) self.source.outer.input.now items
+              × AllZip (F-Fn.post self.step) items slots
+              × searching_specs.FirstMatch (G-Fn.post matches) (mapping_specs.survivors (λ it. it) slots) result
+        }
+    {
+        first_matching(self.collect(), matches)
+    }
+}
+
+#[partial]
+fn first_matching<U: Drop, G: Drop + Fn<0>(&U) -> bool>(items: Vec<U>, matches: G) -> Option<U>
+    requires tests { (x : _) → G-Fn.pre matches x }
+    ensures { searching_specs.FirstMatch (G-Fn.post matches) items result }
+{
+    for item in items {
+        if matches(&item) {
+            return Some(item);
+        }
+    }
+    None
 }
 
 impl Pool {

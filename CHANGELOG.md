@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Chain `map` and `filter` after `flat_map` and search for the
+  [first matching line](examples/expedite.rt) in outer and inner order.
+
 - Bound speculative validation with `collect_batched` and
   [`collect_into_vec_batched`](examples/inventory_import.rt). A failed batch
   stops later work and leaves the destination unchanged.

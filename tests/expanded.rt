@@ -1,0 +1,102 @@
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn main() {
+    let rows: Vec<_> = (0usize..131)
+        .map(|i| (i, if i == 32 { 1025 } else { i % 7 })).collect();
+    for workers in [1usize, 2, 5] {
+        for grain in [1usize, 3, 16, 512] {
+            let pool = Pool::with_min_len(workers, grain);
+            for n in [0usize, 1, 5, 17, 33, 67, 131] {
+                check(&pool, &rows[..n]);
+            }
+            owned(&pool);
+        }
+    }
+    let orders = [(0usize, 0usize), (1, 3), (2, 5)];
+    let pool = Pool::with_min_len(3, 1);
+    let first = pool.par_iter(&orders)
+        .flat_map(|row| (0..row.1).map(move |line| (row.0, line)))
+        .filter(|line| line.1 > 0)
+        .map(|(order, line)| (order, line, line % 2))
+        .find_first(|item| item.2 == 0);
+    assert_eq!(first, Some((1, 2, 0)));
+}
+
+fn check(pool: &Pool, rows: &[(usize, usize)]) {
+    let mut expected = Vec::new();
+    let mut raw = Vec::new();
+    for &(order, count) in rows {
+        if order % 5 == 3 { continue; }
+        for line in 0..count {
+            raw.push((order, line));
+            if line % 3 == 0 { continue; }
+            let code = (line + order) % 7;
+            if code != 2 {
+                expected.push((order, line, code));
+            }
+        }
+    }
+    let visits = AtomicUsize::new(0);
+    let pending = pool.par_iter(rows)
+        .filter(|row| row.0 % 5 != 3)
+        .flat_map(|row| (0..row.1).map(move |line| (row.0, line)))
+        .filter(|x| {
+            visits.fetch_add(1, Ordering::Relaxed);
+            x.1 % 3 != 0
+        })
+        .map(|(order, line)| (order, line, (line + order) % 7))
+        .filter(|x| x.2 != 2);
+    assert_eq!(visits.load(Ordering::Relaxed), 0);
+    assert_eq!(pending.collect(), expected);
+    assert_eq!(visits.load(Ordering::Relaxed), raw.len());
+
+    for threshold in [0usize, 2, 7, 16, 31, 33, 64, 130, 131] {
+        let calls = AtomicUsize::new(0);
+        let hit = pool.par_iter(rows)
+            .filter(|row| row.0 % 5 != 3)
+            .flat_map(|row| (0..row.1).map(move |line| (row.0, line)))
+            .map(|(order, line)| (order, line, (line + order) % 7))
+            .filter(|item| item.1 % 3 != 0 && item.2 != 2)
+            .find_first(|item| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                item.0 >= threshold && item.2 == 1
+            });
+        let at = expected.iter().position(|x| x.0 >= threshold && x.2 == 1);
+        assert_eq!(hit, at.map(|i| expected[i]));
+        assert_eq!(calls.load(Ordering::Relaxed), at.map(|i| i + 1).unwrap_or(expected.len()));
+    }
+    let first = pool.par_iter(rows)
+        .filter(|row| row.0 % 5 != 3)
+        .flat_map(|row| (0..row.1).map(move |line| (row.0, line)))
+        .find_first(|item| item.1 == 2);
+    assert_eq!(first, raw.into_iter().find(|item| item.1 == 2));
+    let none = pool.par_iter(rows).flat_map(|row| 0..row.1)
+        .filter(|_| false).find_first(|_| panic!("no values survived"));
+    assert_eq!(none, None);
+}
+
+struct Ticket<'a> {
+    id: usize,
+    drops: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Ticket<'a> {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn owned(pool: &Pool) {
+    let drops = AtomicUsize::new(0);
+    let counts = [0usize, 3, 5, 0, 7];
+    let chosen = pool.par_iter(&counts)
+        .flat_map(|count| 0..*count)
+        .map(|id| Ticket { id, drops: &drops })
+        .filter(|ticket| ticket.id % 2 == 0)
+        .find_first(|ticket| ticket.id >= 4).unwrap();
+    assert_eq!(chosen.id, 4);
+    assert_eq!(drops.load(Ordering::Relaxed), 14);
+    drop(chosen);
+    assert_eq!(drops.load(Ordering::Relaxed), 15);
+}
