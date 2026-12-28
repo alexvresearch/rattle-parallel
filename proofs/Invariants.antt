@@ -4,7 +4,7 @@ use Rattle.parallel.crate.given {𝓁} as goal
 from Rattle.mapping.specs use CheckedRows, CheckedFold, survivors
 from Prim.Native.Nat use ◌+◌, ◌≤◌
 from native.List use length
-from std.List use ◌++◌
+from std.List use map, ◌++◌
 from std.Path use ◌≡◌
 
 abbrev pub ranges-compact : (generics : _) → goal.ranges-compact-given {0} generics
@@ -29,4 +29,11 @@ fallible-impl-Pool-2-try_map_fold_batched generics = record {
     done : (answer : _) → CheckedRows (generics.Map-Fn.post now.args.map) (generics.Combine-Fn.post now.args.combine) now.base now.total now.rest.now answer
       → CheckedRows (generics.Map-Fn.post now.args.map) (generics.Combine-Fn.post now.args.combine) 0 now.args.initial now.args.input.now answer;
   };
+}
+
+abbrev pub unzip-replace : (generics : _) → goal.unzip-replace-given {0} generics
+unzip-replace generics = record {
+  loop-pair = λ now.
+    (now.left.old ++ map (λ pair. pair.0) now.pair-iterator ≡ map (λ pair. pair.0) now.args.pairs)
+      × (now.right.old ++ map (λ pair. pair.1) now.pair-iterator ≡ map (λ pair. pair.1) now.args.pairs);
 }

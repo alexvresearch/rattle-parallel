@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Collect [pairs](examples/training_batch.rt) into two reusable vectors with
+  `unzip_into_vecs` on borrowed, indexed, range and owned pipelines.
+
 - Add [`Pool::try_map_fold_batched`](examples/check_batch.rt) to limit
   staging and skip later batches after a mapping or update failure.
 

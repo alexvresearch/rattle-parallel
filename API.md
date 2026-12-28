@@ -64,7 +64,7 @@ choose one of the two collection methods below.
 ### Collect a ParRange
 
 These methods work on integer ranges, indexed slices, exact zips, chunks
-and windows on main. Both schedule the combined callback once per source
+and windows on main. They schedule the combined callback once per source
 position and move retained results into source order without cloning.
 Each uses one temporary `Option` per source position, even for a sparse result.
 
@@ -72,10 +72,25 @@ Each uses one temporary `Option` per source position, even for a sparse result.
 | --- | --- |
 | `collect()` | Return a new vector. |
 | `collect_into_vec(&mut output)` | Drop the previous contents and reuse the vector's allocation if the results fit. An empty input or all-skipped batch clears it. |
+| `unzip_into_vecs(&mut left, &mut right)` (main) | [Split retained pairs](#collect-pairs-main) into two reusable vectors in source order. |
 
 The [inventory example](examples/low_stock.rt) replaces a list of orders
 after each count. The vector may grow if a batch needs more capacity.
 Dropping a previous item must not panic.
+
+## Collect pairs (main)
+
+When a `ParIter`, `ParRange` or `ParOwned` pipeline produces `(A, B)`,
+call `unzip_into_vecs(&mut left, &mut right)`. Both vectors are replaced.
+At each output position the two items come from the same retained pair.
+A skipped record adds nothing to either vector. Empty results clear both.
+The [training batch example](examples/training_batch.rt) moves feature
+vectors and labels out of owned observations without cloning them.
+
+The terminal stages an ordered vector of retained pairs using `collect()`,
+then moves each pair into the two destinations on the caller. Each vector
+reuses its own capacity when sufficient. Both item types must be `Send`
+and their destructors must not panic.
 
 ## Transforming slices
 
@@ -155,6 +170,7 @@ before collection drops the records without calling the adapters.
 | `filter_map(f)` | Move each retained item into `f` and pass only `Some` values to later stages. |
 | `collect()` | Move the retained outputs into a new vector in source order. |
 | `collect_into_vec(&mut output)` | Drop previous contents and replace them in source order, reusing capacity when the result fits. |
+| `unzip_into_vecs(&mut left, &mut right)` (main) | [Split retained pairs](#collect-pairs-main) into two reusable vectors in source order. |
 
 Inputs and final outputs must be `Send`. Records need no `Clone` or `Sync`
 bound. Callbacks must be `Sync`. Neither callbacks nor destructors may panic. The [label example](examples/dispatch_labels.rt) moves
@@ -189,7 +205,7 @@ Mapping and filtering preserve source order and the index stays attached
 until a transform discards it.
 
 Both sources use [`ParRange` collection](#collect-a-parrange). Callbacks
-run at `collect()` or `collect_into_vec(&mut output)`. For one result per position, use `map_indexed` or
+run at collection, including `unzip_into_vecs`. For one result per position, use `map_indexed` or
 `zip_map` directly.
 
 ## Iterators
@@ -210,6 +226,7 @@ chain once. [Example](examples/pipeline.rt)
 | --- | --- |
 | `collect()` | A vector in original relative order. The pipeline may borrow from the input. |
 | `collect_into_vec(output)` | Replace a mutable vector with surviving items in input order. The vector follows the same reuse rules as `filter_map_into`. |
+| `unzip_into_vecs(&mut left, &mut right)` (main) | [Split retained pairs](#collect-pairs-main) into two reusable vectors in source order. |
 | `count()` | Number of retained items. |
 | `sum()` | Sum of partition sums using the item type's `Sum` implementation. When work splits, it starts threads for the call. |
 | `min()`, `max()` | First minimum or last maximum under `Ord`. Empty pipelines yield `None`. |

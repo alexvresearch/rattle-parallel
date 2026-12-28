@@ -1,3 +1,4 @@
+ghost { from std.List use map };
 ghost { use Rattle.mapping.specs as mapping_specs };
 ghost { from Rattle.alloc.specs.Vec use All };
 ghost { from Prim.Native.Nat use min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌ };
@@ -382,6 +383,29 @@ impl<'p, F> ParRange<'p, F> {
         output.clear();
         let empty = core::mem::take(output);
         *output = compact(slots, empty);
+    }
+
+    /// Move each retained pair into two aligned, reusable destinations.
+    #[partial]
+    pub fn unzip_into_vecs<A, B>(self, left: &mut Vec<A>, right: &mut Vec<B>)
+    where
+        A: Drop + Send,
+        B: Drop + Send,
+        F: Drop + Fn<0>(usize) -> Option<(A, B)> + Sync,
+        requires accepts { (index : _) → F-Fn.pre self.step index }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires left_drops { (call : _) (it : _) → A-Drop.drop-allows call it panic → ⊥ }
+        requires right_drops { (call : _) (it : _) → B-Drop.drop-allows call it panic → ⊥ }
+        ensures replaced { All left.old A-Drop.dropped × All right.old B-Drop.dropped }
+        ensures ordered {
+            (slots : _) × (length slots ≡ self.range.end - self.range.start)
+              × mapping_specs.MapsCount (F-Fn.post self.step) self.range.start slots
+              × (left.new ≡ map (λ pair. pair.0) (mapping_specs.survivors (λ it. it) slots))
+              × (right.new ≡ map (λ pair. pair.1) (mapping_specs.survivors (λ it. it) slots))
+        }
+    {
+        let pairs = self.collect();
+        crate::unzip::replace(pairs, left, right);
     }
 }
 

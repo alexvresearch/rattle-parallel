@@ -30,6 +30,7 @@ mod scan;
 mod select;
 mod sort;
 mod transform;
+mod unzip;
 
 pub use fallible::IndexedError;
 pub use indexed::LengthMismatch;

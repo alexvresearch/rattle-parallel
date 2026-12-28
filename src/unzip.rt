@@ -1,0 +1,24 @@
+ghost { from Rattle.alloc.specs.Vec use All };
+ghost { from std.List use map };
+ghost { from std.Path use ◌≡◌ };
+
+/// Consume the staged pairs once, reserving only for retained records.
+pub(crate) fn replace<A: Drop, B: Drop>(
+    pairs: Vec<(A, B)>, left: &mut Vec<A>, right: &mut Vec<B>,
+)
+    requires left_drops { (call : _) (it : _) → A-Drop.drop-allows call it panic → ⊥ }
+    requires right_drops { (call : _) (it : _) → B-Drop.drop-allows call it panic → ⊥ }
+    ensures replaced { All left.old A-Drop.dropped × All right.old B-Drop.dropped }
+    ensures first { left.new ≡ map (λ pair. pair.0) pairs }
+    ensures second { right.new ≡ map (λ pair. pair.1) pairs }
+{
+    left.clear();
+    right.clear();
+    left.reserve_exact(pairs.len());
+    right.reserve_exact(pairs.len());
+    for pair in pairs {
+        let (a, b) = pair;
+        left.push(a);
+        right.push(b);
+    }
+}

@@ -15,6 +15,7 @@ where to split the work.
 | Reuse one destination across batches | `map_into` or `zip_map_into` | [Reusable buffers](../examples/buffers.rt) |
 | Filter aligned records and labels by index (main) | `par_zip` | [Review predictions](../examples/misclassified.rt) |
 | Combine inputs of equal length | `zip_map` | [Length checks](../tests/indexed.rt) |
+| Keep feature rows and labels aligned after filtering | `unzip_into_vecs` (main) | [Training batches](../examples/training_batch.rt) |
 | Collect a changing number of results | `filter_into`, `filter_map_into` or `collect_into_vec` | [Filtered batches](../examples/filtered_batches.rt) |
 | Visit a range or expand a row into many records | `map_range` and `flat_map` | [Word index](../examples/index.rt) |
 | Expand filtered rows in order | `par_iter`, `flat_map` and `collect` (main) | [Pick list](../examples/pick_list.rt) |

@@ -1,0 +1,92 @@
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn main() {
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 3);
+        for n in [0usize, 1, 5, 17, 513] {
+            indexed(&pool, n);
+            move_only(&pool, n);
+        }
+    }
+    let pool = Pool::with_min_len(3, 1);
+    let rows = [(4usize, 2u8), (7, 3), (9, 0), (12, 1), (15, 0)];
+    let mut features = vec![99usize];
+    let mut labels = vec![8u8, 7];
+    pool.par_iter(&rows)
+        .filter(|row| row.0 % 3 == 0)
+        .map(|row| *row)
+        .unzip_into_vecs(&mut features, &mut labels);
+    assert_eq!(features, vec![9, 12, 15]);
+    assert_eq!(labels, vec![0, 1, 0]);
+}
+
+fn indexed(pool: &Pool, n: usize) {
+    let rows: Vec<_> = (0..n).map(|i| i % 7).collect();
+    let mut ids = Vec::with_capacity(n + 4);
+    let mut labels = Vec::with_capacity(n + 9);
+    ids.push(999);
+    labels.extend([1, 2]);
+    let capacities = (ids.capacity(), labels.capacity());
+    pool.par_iter_indexed(&rows)
+        .filter(|pair| pair.0 % 3 != 1)
+        .filter_map(|(i, row)| if *row == 5 { None } else { Some((i, *row)) })
+        .unzip_into_vecs(&mut ids, &mut labels);
+    let expected: Vec<_> = rows.iter().enumerate()
+        .filter(|(i, x)| *i % 3 != 1 && **x != 5)
+        .map(|(i, x)| (i, *x)).collect();
+    assert_eq!(ids.len(), labels.len());
+    assert_eq!(ids.iter().copied().zip(labels.iter().copied()).collect::<Vec<_>>(), expected);
+
+    pool.par_range(7..7 + n).map(|i| (i, i % 3)).unzip_into_vecs(&mut ids, &mut labels);
+    assert_eq!(ids, (7..7 + n).collect::<Vec<_>>());
+    assert_eq!(labels, (7..7 + n).map(|i| i % 3).collect::<Vec<_>>());
+    pool.par_iter(&rows).filter_map(|_| None).unzip_into_vecs(&mut ids, &mut labels);
+    assert!(ids.is_empty() && labels.is_empty());
+    assert_eq!((ids.capacity(), labels.capacity()), capacities);
+}
+
+struct Tracked<'a> {
+    id: usize,
+    drops: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn move_only(pool: &Pool, n: usize) {
+    let counts: Vec<_> = (0..2 * n).map(|_| AtomicUsize::new(0)).collect();
+    let old = AtomicUsize::new(0);
+    let mut left = vec![Tracked { id: n, drops: &old }];
+    let mut right = vec![Tracked { id: n, drops: &old }, Tracked { id: n, drops: &old }];
+    let pairs: Vec<_> = (0..n).map(|i| (
+        Tracked { id: i, drops: &counts[2 * i] },
+        Tracked { id: n - i, drops: &counts[2 * i + 1] },
+    )).collect();
+    let calls = AtomicUsize::new(0);
+    let pending = pool.par_owned(pairs)
+        .filter(|pair| pair.0.id % 2 == 0)
+        .filter_map(|pair| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            if pair.0.id % 5 == 1 { None } else { Some(pair) }
+        });
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    pending.unzip_into_vecs(&mut left, &mut right);
+    assert_eq!(calls.load(Ordering::Relaxed), n.div_ceil(2));
+    assert_eq!(old.load(Ordering::Relaxed), 3);
+    let ids: Vec<_> = (0..n).filter(|i| i % 2 == 0 && i % 5 != 1).collect();
+    assert_eq!(left.iter().map(|x| x.id).collect::<Vec<_>>(), ids);
+    assert_eq!(right.iter().map(|x| x.id).collect::<Vec<_>>(),
+        ids.iter().map(|i| n - *i).collect::<Vec<_>>());
+    for i in 0..n {
+        let dropped = if i % 2 == 0 && i % 5 != 1 { 0 } else { 1 };
+        assert_eq!(counts[2 * i].load(Ordering::Relaxed), dropped);
+        assert_eq!(counts[2 * i + 1].load(Ordering::Relaxed), dropped);
+    }
+    drop(left);
+    drop(right);
+    assert!(counts.iter().all(|count| count.load(Ordering::Relaxed) == 1));
+}

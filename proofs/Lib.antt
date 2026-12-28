@@ -262,3 +262,20 @@ fallible-impl-Pool-2-try_map_fold_batched-returns-in-Err-clause-failure generics
       (subst (λ it. CheckedRows post combine known.loop-rest.base known.loop-rest.total it _) rows
         (stopped post combine known.loop-rest.base front back known.map_batch-entries.result
           known.loop-rest.total (failure.index, failure.error) known.map_batch-entries.ensures.ordered next))
+
+-- Both columns advance on the same pair and exhaust the same iterator.
+pub unzip-replace-loop-pair-preserved : goal.unzip-replace-loop-pair-preserved-goal
+unzip-replace-loop-pair-preserved generics known =
+    let steps : known.loop-pair.pair-iterator ≡ known.in-Some.field-0 ∷ known.borrow-next.new = grind_qf in
+    let first = known.loop-pair.invariant.0 in
+    let second = known.loop-pair.invariant.1 in
+    ( grind (default_tactic, common_steps, append_assoc)
+    , grind (default_tactic, common_steps, append_assoc) )
+
+pub unzip-replace-returns-clause-first : goal.unzip-replace-returns-clause-first-goal
+unzip-replace-returns-clause-first generics known =
+    let first = known.loop-pair.invariant.0 in grind (default_tactic, common_steps, append-nil)
+
+pub unzip-replace-returns-clause-second : goal.unzip-replace-returns-clause-second-goal
+unzip-replace-returns-clause-second generics known =
+    let second = known.loop-pair.invariant.1 in grind (default_tactic, common_steps, append-nil)

@@ -1,0 +1,39 @@
+use parallel::Pool;
+
+#[derive(Drop)]
+struct Observation {
+    features: Vec<f32>,
+    label: Option<u8>,
+}
+
+fn training_batch(
+    pool: &Pool, rows: Vec<Observation>, features: &mut Vec<Vec<f32>>, labels: &mut Vec<u8>,
+) {
+    pool.par_owned(rows)
+        .filter(|row| row.features.len() == 2)
+        .filter_map(|row| match row.label {
+            Some(label) => Some((row.features, label)),
+            None => None,
+        })
+        .unzip_into_vecs(features, labels);
+}
+
+fn main() {
+    let pool = Pool::with_min_len(3, 1);
+    let mut features = Vec::with_capacity(4);
+    let mut labels = Vec::with_capacity(4);
+    let rows = vec![
+        Observation { features: vec![1.0, 3.0], label: Some(1) },
+        Observation { features: vec![2.0, 4.0], label: None },
+        Observation { features: vec![5.0], label: Some(1) },
+        Observation { features: vec![6.0, 8.0], label: Some(0) },
+    ];
+    training_batch(&pool, rows, &mut features, &mut labels);
+    assert_eq!(features, vec![vec![1.0, 3.0], vec![6.0, 8.0]]);
+    assert_eq!(labels, vec![1, 0]);
+    training_batch(&pool, vec![
+        Observation { features: vec![9.0, 7.0], label: Some(0) },
+    ], &mut features, &mut labels);
+    assert_eq!(features, vec![vec![9.0, 7.0]]);
+    assert_eq!(labels, vec![0]);
+}
