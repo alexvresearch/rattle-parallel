@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Add [`ParRange::collect_into_vec`](examples/low_stock.rt) to reuse a
+  destination across filtered ranges, indexed records, zips, chunks and windows.
+
 - Add lazy [`Pool::par_chunks` and `Pool::par_windows`](examples/rolling_load.rt)
   over borrowed slices. Both return `Err(ZeroWidth)` for width zero.
 

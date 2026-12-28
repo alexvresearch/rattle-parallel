@@ -58,11 +58,24 @@ A rejected item never reaches later stages. In
 [`range_alerts.rt`](examples/range_alerts.rt), filtering a suffix retains
 the original positions of repeated readings.
 
-Only `collect()` schedules work. It runs the combined callback once per
-index, stores one `Option` per index, then moves the retained outputs into
-a vector in ascending source order. A sparse result still needs temporary
-space proportional to the range length. Use `map_range` for a single
-one-to-one transform.
+Use `map_range` for a single one-to-one transform. For a lazy chain,
+choose one of the two collection methods below.
+
+### Collect a ParRange
+
+These methods work on integer ranges, indexed slices, exact zips, chunks
+and windows on main. Both schedule the combined callback once per source
+position and move retained results into source order without cloning.
+Each uses one temporary `Option` per source position, even for a sparse result.
+
+| Method | Destination |
+| --- | --- |
+| `collect()` | Return a new vector. |
+| `collect_into_vec(&mut output)` | Drop the previous contents and reuse the vector's allocation if the results fit. An empty input or all-skipped batch clears it. |
+
+The [inventory example](examples/low_stock.rt) replaces a list of orders
+after each count. The vector may grow if a batch needs more capacity.
+Dropping a previous item must not panic.
 
 ## Transforming slices
 
@@ -151,9 +164,8 @@ is `(index, &left[index], &right[index])`. A filter borrows the triple.
 Mapping and filtering preserve source order and the index stays attached
 until a transform discards it.
 
-Both sources use `ParRange` and run callbacks only at `collect()`. They
-store one optional output per input position before moving retained items
-into source order. For one result per position, use `map_indexed` or
+Both sources use [`ParRange` collection](#collect-a-parrange). Callbacks
+run at `collect()` or `collect_into_vec(&mut output)`. For one result per position, use `map_indexed` or
 `zip_map` directly.
 
 ## Iterators
@@ -287,8 +299,8 @@ chunk and no windows. The eager `map_chunks`, `map_windows` and
 Both pipelines borrow immutable slices. With five items and width three,
 chunks 0 and 1 start at positions 0 and 3. Windows start at 0, 1 and 2.
 `filter` borrows the pair. `map` and `filter_map` take it by value.
-`collect` schedules the work and preserves order, using one optional
-output slot per chunk or window. See [rolling load](examples/rolling_load.rt).
+Both [collection methods](#collect-a-parrange) preserve order and use
+one temporary slot per chunk or window. See [rolling load](examples/rolling_load.rt).
 
 Sorting moves the original items and can
 allocate temporary storage. Use a consistent total order. Equal keys keep

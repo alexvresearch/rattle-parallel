@@ -70,6 +70,11 @@ a different type or borrow part of each row. If you already have a chain of
 maps and filters, end it with `collect_into_vec(&mut output)`. Each call replaces
 the old contents. Reserve the expected output size once if you know it.
 
+On main, `collect_into_vec` also works on ranges, indexed records, exact
+zips, chunks and windows. The [inventory example](../examples/low_stock.rt)
+reuses one list for three counts. The list shrinks from three orders to
+one and then clears when every bin is stocked.
+
 For fallible callbacks on main, use `try_filter_map_into`. The
 [reading batches](../examples/reading_batches.rt) start with `[18, 21]`.
 The next batch has a blank, a valid reading and two bad fields. The call
@@ -77,7 +82,8 @@ reports index 2 and leaves `[18, 21]` intact. The next valid batch replaces
 it with `[23]`. An empty or all-blank batch clears the vector.
 
 The destination can keep its allocation while the workers still need
-temporary space. On the parallel path, workers accumulate matches in
+temporary space. On indexed pipelines the pool stages one optional result
+per position. For parallel slice filters, workers accumulate matches in
 private vectors and the caller gathers them in order. In a
 [one-million-row benchmark](../benches/search.md#reusing-a-filtered-vector)
 with about half the rows kept, the four-worker timing ranges overlapped

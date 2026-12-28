@@ -1,0 +1,91 @@
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Hit<'a> {
+    value: &'a usize,
+    drops: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Hit<'a> {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn replace_moves(pool: &Pool) {
+    let values: Vec<_> = (0usize..257).collect();
+    let previous = AtomicUsize::new(0);
+    let drops = AtomicUsize::new(0);
+    let mut hits = Vec::with_capacity(300);
+    let capacity = hits.capacity();
+    hits.push(Hit { value: &values[0], drops: &previous });
+
+    pool.par_iter_indexed(&values)
+        .map(|pair| Hit { value: pair.1, drops: &drops })
+        .filter(|hit| *hit.value % 3 == 1)
+        .collect_into_vec(&mut hits);
+    let expected: Vec<_> = (0usize..257).filter(|i| *i % 3 == 1).collect();
+    assert_eq!(hits.iter().map(|hit| *hit.value).collect::<Vec<_>>(), expected);
+    assert_eq!(previous.load(Ordering::Relaxed), 1);
+    assert_eq!(drops.load(Ordering::Relaxed), values.len() - hits.len());
+    assert_eq!(hits.capacity(), capacity);
+
+    pool.par_range(23..31)
+        .map(|i| Hit { value: &values[i], drops: &drops })
+        .collect_into_vec(&mut hits);
+    assert_eq!(hits.iter().map(|hit| *hit.value).collect::<Vec<_>>(), (23usize..31).collect::<Vec<_>>());
+    assert_eq!(drops.load(Ordering::Relaxed), values.len());
+    pool.par_range(11..7)
+        .map(|i| Hit { value: &values[i], drops: &drops })
+        .collect_into_vec(&mut hits);
+    assert!(hits.is_empty());
+    assert_eq!(hits.capacity(), capacity);
+    assert_eq!(drops.load(Ordering::Relaxed), values.len() + 8);
+    assert_eq!(previous.load(Ordering::Relaxed), 1);
+}
+
+fn replace_batches(pool: &Pool) {
+    let mut out = Vec::new();
+    let values: Vec<_> = (0usize..513).map(|i| i % 13).collect();
+    let labels: Vec<_> = (0usize..513).map(|i| i % 3 != 0).collect();
+    for n in [0usize, 513, 17, 0, 31, 1, 513] {
+        let capacity = out.capacity();
+        let mut expected = Vec::new();
+        for i in 0..n {
+            if labels[i] && values[i] != 0 {
+                expected.push((i, &values[i]));
+            }
+        }
+        pool.par_zip(&values[..n], &labels[..n]).unwrap()
+            .filter(|row| *row.2)
+            .filter_map(|row| if *row.1 == 0 { None } else { Some((row.0, row.1)) })
+            .collect_into_vec(&mut out);
+        assert_eq!(out, expected);
+        if expected.len() <= capacity {
+            assert_eq!(out.capacity(), capacity);
+        }
+    }
+    let capacity = out.capacity();
+    pool.par_iter_indexed(&values).filter(|_| false).collect_into_vec(&mut out);
+    assert!(out.is_empty());
+    assert_eq!(out.capacity(), capacity);
+}
+
+fn main() {
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 3);
+        let mut out = vec![91usize, 92, 93];
+        pool.par_range(10..16).filter(|i| *i % 2 == 1).collect_into_vec(&mut out);
+        assert_eq!(out, vec![11, 13, 15]);
+        replace_batches(&pool);
+        replace_moves(&pool);
+
+        let data = [1usize, 2, 3, 4, 5];
+        let mut views = Vec::with_capacity(5);
+        pool.par_chunks(&data, 2).unwrap().collect_into_vec(&mut views);
+        assert_eq!(views, vec![(0, &data[..2]), (1, &data[2..4]), (2, &data[4..])]);
+        pool.par_windows(&data, 3).unwrap().filter(|p| p.0 != 1).collect_into_vec(&mut views);
+        assert_eq!(views, vec![(0, &data[..3]), (2, &data[2..])]);
+    }
+    println!("reused indexed batches preserve order and drop old values");
+}
