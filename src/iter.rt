@@ -600,4 +600,79 @@ impl<'p, 'a, T: Sync, F> TryParIter<'p, 'a, T, F> {
     {
         self.pool.try_filter_map_into(self.input, output, self.step)
     }
+
+    /// Validate one batch at a time, retaining successes in source order.
+    #[partial]
+    pub fn collect_batched<U, E>(self, batch_size: usize) -> Result<Vec<U>, IndexedError<E>>
+    where
+        U: Drop + Send,
+        E: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> Result<Option<U>, E> + Sync,
+        requires accepts { (item : _) → F-Fn.pre self.step item }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures kept { (values : _) → result ≡ Ok values → mapping_specs.TriesKept (F-Fn.post self.step) 0 self.input.now [] (Ok values) }
+        ensures failed {
+            (failure : _) → result ≡ Err failure →
+              mapping_specs.TriesKept (F-Fn.post self.step) 0 self.input.now [] (Err (failure.index, failure.error))
+        }
+        ensures bounded { (values : _) → result ≡ Ok values → length values ≤ length self.input.now }
+        ensures inside { (failure : _) → result ≡ Err failure → failure.index < length self.input.now }
+    {
+        let step = self.step;
+        self.pool.try_map_fold_batched(
+            self.input, batch_size, Vec::new(),
+            move |_, item|
+                requires accepts { (x : _) → F-Fn.pre step x }
+                ensures { F-Fn.post step item result }
+                panics_only_if { (it : _) × (args : _) × F-Fn.call-allows this-call it args panic }
+            { step(item) },
+            |values, item|
+                requires { ⊤ }
+                ensures { result ≡ Ok (mapping_specs.retain values item) }
+                panics_only_if { ⊥ }
+            {
+                let mut kept = values;
+                if let Some(value) = item {
+                    kept.push(value);
+                }
+                Ok(kept)
+            },
+        )
+    }
+
+    /// Stop after a failing batch. Commit only when the entire input passes.
+    #[partial]
+    pub fn collect_into_vec_batched<U, E>(
+        self, batch_size: usize, output: &mut Vec<U>,
+    ) -> Result<(), IndexedError<E>>
+    where
+        U: Drop + Send,
+        E: Drop + Send,
+        F: Drop + Fn<0>(&'a T) -> Result<Option<U>, E> + Sync,
+        requires accepts { (item : _) → F-Fn.pre self.step item }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures kept { result ≡ Ok tt → mapping_specs.TriesKept (F-Fn.post self.step) 0 self.input.now [] (Ok output.new) }
+        ensures failed {
+            (failure : _) → result ≡ Err failure →
+              mapping_specs.TriesKept (F-Fn.post self.step) 0 self.input.now [] (Err (failure.index, failure.error))
+        }
+        ensures preserved { (failure : _) → result ≡ Err failure → output.new ≡ output.old }
+        ensures bounded { result ≡ Ok tt → length output.new ≤ length self.input.now }
+        ensures inside { (failure : _) → result ≡ Err failure → failure.index < length self.input.now }
+    {
+        match self.collect_batched(batch_size) {
+            Err(failure) => Err(failure),
+            Ok(mut values) => {
+                if values.len() > output.capacity() {
+                    *output = values;
+                } else {
+                    output.clear();
+                    output.append(&mut values);
+                }
+                Ok(())
+            }
+        }
+    }
 }

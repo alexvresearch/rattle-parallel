@@ -25,6 +25,7 @@ where to split the work.
 | Change records and compute running totals | `for_each_chunk_mut` and `scan_inclusive` | [Batches](../examples/batches.rt) |
 | Keep ties in their original order | `sort_by_key`, `sort_by` or `sort` | [Equal keys](../tests/sort.rt) |
 | Find the first or last match after filtering | `find_first` or `find_last` | [Sensor alerts](../examples/search.rt) |
+| Stop validation at the first bad batch and keep the previous data | `collect_into_vec_batched` (main) | [Inventory import](../examples/inventory_import.rt) |
 | Return the first bad field with its position | `try_map` | [Parsing](../examples/parse.rt) |
 | Skip blanks and report the first malformed reading | `try_filter_map` (main) | [Optional readings](../examples/optional_readings.rt) |
 | Catch the first invalid amount or overdraft in a ledger | `try_map_fold` (main) | [Ledger balance](../examples/ledger_balance.rt) |

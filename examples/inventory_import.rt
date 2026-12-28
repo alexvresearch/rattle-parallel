@@ -1,0 +1,33 @@
+use parallel::{IndexedError, Pool};
+
+fn import(
+    pool: &Pool, lines: &[&str], inventory: &mut Vec<(String, u32)>,
+) -> Result<(), IndexedError<&'static str>> {
+    pool.par_iter(lines)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .try_filter_map(|line| match line.split_once(',') {
+            Some((sku, count)) if !sku.is_empty() => Ok(Some((sku, count))),
+            _ => Err("missing SKU or quantity"),
+        })
+        .try_filter_map(|(sku, count)| match count.parse::<u32>() {
+            Ok(qty) => Ok(Some((sku.to_string(), qty))),
+            Err(_) => Err("invalid quantity"),
+        })
+        .collect_into_vec_batched(3, inventory)
+}
+
+fn main() {
+    let pool = Pool::with_min_len(3, 1);
+    let mut inventory = vec![("old".to_string(), 5u32)];
+    let broken = ["# count", "A,0", "", "B,7", "C,-2", "missing", "D,4"];
+    let error = import(&pool, &broken, &mut inventory).unwrap_err();
+    assert_eq!(error, IndexedError { index: 4, error: "invalid quantity" });
+    assert_eq!(inventory, vec![("old".to_string(), 5)]);
+
+    let corrected = ["# count", "A,0", "", "B,7", "C,2", "D,4"];
+    import(&pool, &corrected, &mut inventory).unwrap();
+    assert_eq!(inventory, vec![
+        ("A".to_string(), 0), ("B".to_string(), 7),
+        ("C".to_string(), 2), ("D".to_string(), 4),
+    ]);
+}

@@ -280,6 +280,21 @@ may have run callbacks before the error is returned, so keep external
 side effects out of validation. The [readings example](examples/validated_readings.rt)
 shows an earlier range error taking precedence over a later parse error.
 
+Use `collect_batched(width)` or `collect_into_vec_batched(width, &mut output)`
+to limit work after a bad row. The pool processes consecutive batches of
+`width.max(1)` source rows, counting even filtered and skipped rows. It
+finishes the failing batch and skips all subsequent batches. At most
+`width.max(1) - 1` rows after the first error can enter the pipeline.
+A width of one avoids speculative validation.
+
+The [inventory import](examples/inventory_import.rt) uses a batch size of
+three. A bad quantity at row 4 takes precedence over a malformed record
+at row 5. Row 6 is never processed. The destination retains its previous
+contents, including rows that would have been replaced by earlier batches.
+Temporary storage includes one batch of validation results plus the
+retained values staged for the entire import. On success, an existing
+destination with enough capacity keeps its allocation.
+
 ### Expand retained items (main)
 
 In the [pick list](examples/pick_list.rt), only released orders contribute items.

@@ -320,3 +320,50 @@ exact-impl-Pool-map_indexed_into-returns-clause-ordered generics known = λ _.
       omega only (known.len.ensures.value, known.len-2.ensures.value, known.if-len-len.is) in
     rw known.end-outputs (indexed-visits (generics.F-Fn.post known.args.f) whole 0 whole
       known.args.outputs.old known.borrow-visit_mut.new refl long known.visit_mut.ensures.value)
+
+-- The vector accumulator can only retain a value or skip it. The checked
+-- fold therefore fails exactly when the composed validation step fails.
+mod _ {T U E : Type 0} (post : RefValue T → Result (Option U) E → Type 0) where
+  checked-kept : (i : ℕ) (rows : List T) (kept : List U) (answer : Result (List U) (ℕ × E))
+      → CheckedRows (λ at entry. Lift (post at.1 entry))
+          (λ args next. Lift (next ≡ Ok (retain args.0 args.1))) i kept rows answer
+      → TriesKept post i rows kept answer
+  checked-kept i [] kept answer same = same
+  checked-kept i (_ ∷ rows) kept answer (Err error, gives, Err e, same, failed) =
+      (Err error, gives.lower, cc)
+  checked-kept i (_ ∷ rows) kept answer (Err _, _, Ok _, same, _) = cc
+  checked-kept i (_ ∷ rows) kept answer (Ok _, _, Err _, gives, _) =
+      let same = gives.lower in cc
+  checked-kept i (_ ∷ rows) kept answer (Ok value, gives, Ok next, added, more) =
+      let same = added.lower in
+      let retained : next ≡ retain kept value = cc in
+      (Ok value, gives.lower,
+        subst (λ it. TriesKept post (i + 1) rows it answer) retained
+          (checked-kept (i + 1) rows next answer more))
+
+pub iter-impl-TryParIter-p-a-T-F-2-collect_batched-closure-1-Fn-call-step-allowed : goal.iter-impl-TryParIter-p-a-T-F-2-collect_batched-closure-1-Fn-call-step-allowed-goal
+iter-impl-TryParIter-p-a-T-F-2-collect_batched-closure-1-Fn-call-step-allowed generics known = λ does. (_, _, does)
+
+pub iter-impl-TryParIter-p-a-T-F-2-collect_batched-returns-clause-kept : goal.iter-impl-TryParIter-p-a-T-F-2-collect_batched-returns-clause-kept-goal
+iter-impl-TryParIter-p-a-T-F-2-collect_batched-returns-clause-kept generics known = λ values ok.
+    let rows = rw known.new.ensures.value at known.try_map_fold_batched.ensures.success values ok in
+    checked-kept (generics.F-Fn.post known.args.self.step) 0 known.args.self.input.now [] (Ok values) rows
+
+pub iter-impl-TryParIter-p-a-T-F-2-collect_batched-returns-clause-failed : goal.iter-impl-TryParIter-p-a-T-F-2-collect_batched-returns-clause-failed-goal
+iter-impl-TryParIter-p-a-T-F-2-collect_batched-returns-clause-failed generics known = λ failure failed.
+    let rows = rw known.new.ensures.value at known.try_map_fold_batched.ensures.failure failure failed in
+    checked-kept (generics.F-Fn.post known.args.self.step) 0 known.args.self.input.now [] (Err (failure.index, failure.error)) rows
+
+pub iter-impl-TryParIter-p-a-T-F-2-collect_batched-returns-clause-bounded : goal.iter-impl-TryParIter-p-a-T-F-2-collect_batched-returns-clause-bounded-goal
+iter-impl-TryParIter-p-a-T-F-2-collect_batched-returns-clause-bounded generics known = λ values ok.
+    let rows = rw known.new.ensures.value at known.try_map_fold_batched.ensures.success values ok in
+    let post = generics.F-Fn.post known.args.self.step in
+    let kept = checked-kept post 0 known.args.self.input.now [] (Ok values) rows in
+    omega only (kept-length post 0 known.args.self.input.now [] values kept)
+
+pub iter-impl-TryParIter-p-a-T-F-2-collect_batched-returns-clause-inside : goal.iter-impl-TryParIter-p-a-T-F-2-collect_batched-returns-clause-inside-goal
+iter-impl-TryParIter-p-a-T-F-2-collect_batched-returns-clause-inside generics known = λ failure failed.
+    let rows = rw known.new.ensures.value at known.try_map_fold_batched.ensures.failure failure failed in
+    let post = generics.F-Fn.post known.args.self.step in
+    let tried = checked-kept post 0 known.args.self.input.now [] (Err (failure.index, failure.error)) rows in
+    omega only (error-index post 0 known.args.self.input.now [] failure.index failure.error tried)

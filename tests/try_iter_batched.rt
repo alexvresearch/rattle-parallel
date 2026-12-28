@@ -1,0 +1,116 @@
+use parallel::{IndexedError, Pool};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn main() {
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 2);
+        boundaries(&pool);
+        rollback(&pool);
+    }
+    let pool = Pool::with_min_len(3, 1);
+    let rows = [0usize, 1, 2, 3, 4, 5, 6, 7];
+    let mut output = vec![91, 92];
+    let calls = AtomicUsize::new(0);
+    let result = pool.par_iter(&rows)
+        .try_filter_map(|row| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            if *row == 5 || *row == 6 { Err(*row) } else { Ok(Some(*row)) }
+        })
+        .collect_into_vec_batched(3, &mut output);
+    assert_eq!(result, Err(IndexedError { index: 5, error: 5 }));
+    assert_eq!(output, vec![91, 92]);
+    assert_eq!(calls.load(Ordering::Relaxed), 6);
+}
+
+fn boundaries(pool: &Pool) {
+    let rows: Vec<_> = (0usize..67).collect();
+    for width in [0usize, 1, 2, 7, 16, 33, usize::MAX] {
+        for first in [0usize, 1, 6, 7, 8, 15, 16, 17, 31, 32, 33, 63, 64, 65, 66, 67] {
+            let visits: Vec<_> = rows.iter().map(|_| AtomicUsize::new(0)).collect();
+            let pending = pool.par_iter(&rows)
+                .filter(|i| {
+                    visits[**i].fetch_add(1, Ordering::Relaxed);
+                    **i >= first || **i % 5 != 2
+                })
+                .try_filter_map(|i| {
+                    if *i > first { Err(*i + 100) }
+                    else if *i != first && *i % 3 == 1 { Ok(None) }
+                    else { Ok(Some(*i)) }
+                })
+                .try_filter_map(|i| {
+                    if i == first { Err(i + 200) } else { Ok(Some(i % 11)) }
+                });
+            assert!(visits.iter().all(|c| c.load(Ordering::Relaxed) == 0));
+            let actual = pending.collect_batched(width);
+            let end = if first < rows.len() {
+                assert_eq!(actual, Err(IndexedError { index: first, error: first + 200 }));
+                let size = width.max(1).min(rows.len());
+                ((first / size + 1) * size).min(rows.len())
+            } else {
+                let expected: Vec<_> = (0usize..67)
+                    .filter(|i| i % 5 != 2 && i % 3 != 1)
+                    .map(|i| i % 11).collect();
+                assert_eq!(actual, Ok(expected));
+                rows.len()
+            };
+            for (i, count) in visits.iter().enumerate() {
+                assert_eq!(count.load(Ordering::Relaxed), if i < end { 1 } else { 0 });
+            }
+        }
+    }
+}
+
+struct Record<'a> {
+    id: usize,
+    drops: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Record<'a> {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn rollback(pool: &Pool) {
+    let prior = AtomicUsize::new(0);
+    let counts: Vec<_> = (0..19).map(|_| AtomicUsize::new(0)).collect();
+    let rows: Vec<_> = (0usize..19).collect();
+    let mut output = Vec::with_capacity(32);
+    output.push(Record { id: 99, drops: &prior });
+    let capacity = output.capacity();
+    let result = pool.par_iter(&rows).try_filter_map(|i| {
+        if *i == 9 || *i == 12 { Err(*i) }
+        else { Ok(Some(Record { id: *i, drops: &counts[*i] })) }
+    }).collect_into_vec_batched(7, &mut output);
+    assert_eq!(result.unwrap_err(), IndexedError { index: 9, error: 9 });
+    assert_eq!(output.len(), 1);
+    assert_eq!(output[0].id, 99);
+    assert_eq!(prior.load(Ordering::Relaxed), 0);
+    assert_eq!(output.capacity(), capacity);
+    for (i, count) in counts.iter().enumerate() {
+        let dropped = i < 14 && i != 9 && i != 12;
+        assert_eq!(count.load(Ordering::Relaxed), if dropped { 1 } else { 0 });
+    }
+    pool.par_iter(&rows).try_filter_map(|i| {
+        Ok::<_, usize>(Some(Record { id: *i, drops: &counts[*i] }))
+    }).collect_into_vec_batched(7, &mut output).unwrap();
+    assert_eq!(output.iter().map(|record| record.id).collect::<Vec<_>>(), rows);
+    assert_eq!(prior.load(Ordering::Relaxed), 1);
+    assert_eq!(output.capacity(), capacity);
+    pool.par_iter(&rows).try_filter_map(|_| Ok::<_, usize>(None))
+        .collect_into_vec_batched(5, &mut output).unwrap();
+    assert!(output.is_empty());
+    assert_eq!(output.capacity(), capacity);
+    for (i, count) in counts.iter().enumerate() {
+        let staged = i < 14 && i != 9 && i != 12;
+        assert_eq!(count.load(Ordering::Relaxed), if staged { 2 } else { 1 });
+    }
+
+    let mut fresh = Vec::new();
+    pool.par_iter(&rows).try_filter_map(|i| Ok::<_, usize>(Some(i)))
+        .collect_into_vec_batched(4, &mut fresh).unwrap();
+    assert_eq!(fresh, rows.iter().collect::<Vec<_>>());
+    pool.par_iter(&rows[..0]).try_filter_map(|i| Ok::<_, usize>(Some(i)))
+        .collect_into_vec_batched(4, &mut fresh).unwrap();
+    assert!(fresh.is_empty());
+}

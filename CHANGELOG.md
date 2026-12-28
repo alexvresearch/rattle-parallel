@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- Bound speculative validation with `collect_batched` and
+  [`collect_into_vec_batched`](examples/inventory_import.rt). A failed batch
+  stops later work and leaves the destination unchanged.
+
 - Fill initialized slices with [indexed transforms](examples/calibrate.rt)
   using `map_indexed_into` or a lazy `ParExact` chain. A mismatch leaves
   the destination untouched and skips all callbacks.
