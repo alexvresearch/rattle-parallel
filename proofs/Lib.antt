@@ -8,8 +8,9 @@ from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
 from Rattle.mapping.specs use CheckedRows, MapsFrom, CheckedFold, Tries, TriesKept, retain, merge, Associative, survivors
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
-from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
-from native.List use length, length-append
+from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.inplace.specs use Visits
+from native.List use drop, get_elem?, length, length-append
 from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
 from std.Logic use ◌↔◌
 use Rattle.core.specs.Lemmas.Traits.Cmp as laws
@@ -279,3 +280,43 @@ unzip-replace-returns-clause-first generics known =
 pub unzip-replace-returns-clause-second : goal.unzip-replace-returns-clause-second-goal
 unzip-replace-returns-clause-second generics known =
     let second = known.loop-pair.invariant.1 in grind (default_tactic, common_steps, append-nil)
+
+-- A visit to output i reads the head of the remaining input suffix.
+indexed-head : {T : Type 0} (i : ℕ) (all : List T) (x found : T) (xs : List T)
+    → drop i all ≡ x ∷ xs → get_elem? all i ≡ Some found
+    → (found ≡ x) × (drop (i + 1) all ≡ xs)
+indexed-head zero [] x found xs at is = cc
+indexed-head zero (_ ∷ _) x found xs at is = (cc, cc)
+indexed-head (suc i) [] x found xs at is = cc
+indexed-head (suc i) (first ∷ all) x found xs at is =
+    let (same, next) = indexed-head i all x found xs at is in
+    let moved : suc (i + 1) ≡ suc i + 1 = omega in
+    (same, subst (λ it. drop it (first ∷ all) ≡ xs) moved next)
+
+mod _ {T U : Type 0} (post : ℕ × RefValue T → U → Type 0) (all : List T) where
+  indexed-visits : (i : ℕ) (inputs : List T) (before after : List U)
+      → drop i all ≡ inputs → length inputs ≡ length before
+      → Visits (λ j _ new. Lift ((item : T) × (get_elem? all j ≡ Some item)
+          × post (j, record { now = item }) new)) i before after
+      → MapsFrom post i inputs after
+  indexed-visits i [] [] [] _ _ _ = tt
+  indexed-visits i [] [] (_ ∷ _) _ _ none = absurd none
+  indexed-visits i [] (_ ∷ _) _ _ same _ = absurd (omega only same)
+  indexed-visits i (_ ∷ _) [] _ _ same _ = absurd (omega only same)
+  indexed-visits i (_ ∷ _) (_ ∷ _) [] _ _ none = absurd none
+  indexed-visits i (x ∷ xs) (_ ∷ before) (y ∷ after) at same (here, later) =
+      let (item, is, gives) = here.lower in
+      let (equal, next) = indexed-head i all x item xs at is in
+      (subst (λ it. post (i, record { now = it }) y) equal gives,
+        indexed-visits (i + 1) xs before after next (omega only same) later)
+
+pub exact-impl-Pool-map_indexed_into-closure-1-Fn-call-f-slot-allowed : goal.exact-impl-Pool-map_indexed_into-closure-1-Fn-call-f-slot-allowed-goal
+exact-impl-Pool-map_indexed_into-closure-1-Fn-call-f-slot-allowed generics known = λ does. inl (_, _, does)
+
+pub exact-impl-Pool-map_indexed_into-returns-clause-ordered : goal.exact-impl-Pool-map_indexed_into-returns-clause-ordered-goal
+exact-impl-Pool-map_indexed_into-returns-clause-ordered generics known = λ _.
+    let whole = known.args.inputs.now in
+    let long : length whole ≡ length known.args.outputs.old =
+      omega only (known.len.ensures.value, known.len-2.ensures.value, known.if-len-len.is) in
+    rw known.end-outputs (indexed-visits (generics.F-Fn.post known.args.f) whole 0 whole
+      known.args.outputs.old known.borrow-visit_mut.new refl long known.visit_mut.ensures.value)

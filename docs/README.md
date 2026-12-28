@@ -12,6 +12,7 @@ where to split the work.
 | Keep original positions through filters (main) | `par_iter_indexed` | [Refill stock by bin](../examples/reorder.rt) |
 | Produce one output per item | `map`, `map_indexed` or `map_owned` | [Ordered map](../tests/map.rt) |
 | Filter, transform and aggregate without intermediate vectors | `par_iter` and `sum` or `reduce_with` | [Response sizes](../examples/quickstart.rt) · [Sum of squares](../examples/pipeline.rt) |
+| Refill an initialized slice after indexed transforms | `par_map_indexed` and `collect_into_slice` (main) | [Calibrate sensor frames](../examples/calibrate.rt) |
 | Reuse one destination across batches | `map_into` or `zip_map_into` | [Reusable buffers](../examples/buffers.rt) |
 | Filter aligned records and labels by index (main) | `par_zip` | [Review predictions](../examples/misclassified.rt) |
 | Combine inputs of equal length | `zip_map` | [Length checks](../tests/indexed.rt) |

@@ -19,6 +19,7 @@ pub struct Pool {
 }
 
 mod chunks;
+mod exact;
 mod fallible;
 mod indexed;
 mod iter;
@@ -32,6 +33,7 @@ mod sort;
 mod transform;
 mod unzip;
 
+pub use exact::ParExact;
 pub use fallible::IndexedError;
 pub use indexed::LengthMismatch;
 pub use iter::{FlatMap, ParIter, TryParIter};

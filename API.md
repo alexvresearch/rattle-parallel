@@ -103,6 +103,8 @@ and their destructors must not panic.
 | `map_owned(values, f)` | Consume a vector and move each item into its callback. Requires `Send` for inputs. No cloning or shared access to input items. |
 | `flat_map(xs, f)` | Expand each item with an `IntoIterator`. Process inputs in parallel and iterate each expansion locally. Collect in outer and then inner order. When work splits, it starts threads for the call. |
 | `par_iter_indexed(xs)` (main) | Start a [lazy indexed pipeline](#indexed-slice-pipelines) of `(usize, &T)` pairs. |
+| `map_indexed_into(xs, output, f)` (main) | Write `f(index, &item)` into each initialized slot at the same zero-based index. |
+| `par_map_indexed(xs, f)` (main) | Start a [one-to-one pipeline](#one-to-one-pipelines-main) for a slice destination. |
 | `map_indexed(xs, f)` | Pass `(index, &item)` to the callback. Indexes start at zero. |
 | `par_zip(left, right)` (main) | Check both lengths immediately. Return a [lazy indexed zip](#indexed-slice-pipelines) or `LengthMismatch`. |
 | `zip_map(left, right, f)` | Transform matching positions. Returns `Err(LengthMismatch { left, right })` with both lengths before any callback if lengths differ. |
@@ -116,7 +118,7 @@ and their destructors must not panic.
 | `try_filter_map_into(xs, output, f)` (main) | Replace the vector with the retained values in input order. On error, report the first failing input and keep the old vector intact. |
 | `try_for_each(xs, f)` | Like `try_map` for callbacks returning `Result<(), E>`. |
 
-The fixed-size methods `map_into` and `zip_map_into` check all lengths before
+The fixed-size methods `map_into`, `map_indexed_into` and `zip_map_into` check all lengths before
 the first callback or write.
 On a mismatch they return `Err(LengthMismatch { left, right })` and leave
 the destination unchanged. Workers overwrite disjoint chunks directly.
@@ -156,6 +158,26 @@ the previous one available. On success it reuses the destination when the
 values fit. If a serial result outgrows the destination, the pool transfers
 the temporary buffer to the caller. When work splits, it moves the values
 from each partition directly into the destination in order.
+
+## One-to-one pipelines (main)
+
+Use `pool.par_map_indexed(xs, f)` to build a lazy [`ParExact`](src/exact.rt)
+pipeline. The callback receives the zero-based index in `xs` and a reference
+to that item. Each `map` consumes the previous value and produces one new
+value. The [calibration example](examples/calibrate.rt) applies channel
+offsets and converts readings into the same frame buffer on every pass.
+
+`collect_into_slice(&mut output)` requires one initialized slot per input.
+An unequal length returns `Err(LengthMismatch { left, right })` with the
+input and destination lengths before running callbacks or writing any slot.
+On success, workers write directly to disjoint slots and drop the old values.
+The result is `Ok(())`. No intermediate output vector is required. Input
+items must be `Sync`, final values must be `Send`, and callbacks and
+destructors must not panic.
+
+For a single step, call `map_indexed_into` directly. If rows can be
+discarded, use `par_iter_indexed` and `collect_into_vec` instead.
+`ParExact` has no filtering adapters.
 
 ## Owned pipelines
 

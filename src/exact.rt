@@ -1,0 +1,113 @@
+ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from Prim.Native.Nat use ◌<◌ };
+ghost { from RattleGenerated.Prelude use Err, Ok, Some };
+ghost { from native.List use get_elem?, length };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Path use ◌≡◌ };
+
+use crate::{LengthMismatch, Pool};
+
+/// One result per input. Every adapter preserves the source length.
+#[derive(Drop)]
+pub struct ParExact<'p, 'a, T, F> {
+    pool: &'p Pool,
+    input: &'a [T],
+    step: F,
+}
+
+impl Pool {
+    /// Defer an indexed transform until the destination is known.
+    pub fn par_map_indexed<'p, 'a, T: Sync, U, F>(
+        &'p self, input: &'a [T], f: F,
+    ) -> ParExact<'p, 'a, T, F>
+    where
+        F: Drop + Fn<0>(usize, &'a T) -> U + Sync,
+        ensures source { result.input ≡ input }
+        ensures step { result.step ≡ f }
+    {
+        ParExact { pool: self, input, step: f }
+    }
+
+    /// Reject unequal lengths before scheduling any output visits.
+    #[partial]
+    pub fn map_indexed_into<'a, T, U, F>(
+        &self, inputs: &'a [T], outputs: &mut [U], f: F,
+    ) -> Result<(), LengthMismatch>
+    where
+        T: Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(usize, &'a T) -> U + Sync,
+        requires accepts { (index : _) (item : _) → index < length inputs.now → F-Fn.pre f (index, item) }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures ordered { result ≡ Ok tt → mapping_specs.MapsFrom (F-Fn.post f) 0 inputs.now outputs.new }
+        ensures decided { length inputs.now ≡ length outputs.old → result ≡ Ok tt }
+        ensures refused { (it : _) → result ≡ Err it → (it.left ≡ length inputs.now) × (it.right ≡ length outputs.old) × (outputs.new ≡ outputs.old) }
+    {
+        if inputs.len() != outputs.len() {
+            return Err(LengthMismatch { left: inputs.len(), right: outputs.len() });
+        }
+        inplace::visit_mut(
+            &self.inner,
+            self.block_size(inputs.len()).max(1),
+            outputs,
+            |index, slot|
+                requires inside { index < length inputs.now }
+                requires accepts { (i : _) (item : _) → i < length inputs.now → F-Fn.pre f.now (i, item) }
+                ensures { (item : _) × (get_elem? inputs.now index ≡ Some item) × F-Fn.post f.now (index, record { now = item }) slot.new }
+                panics_only_if {
+                    ((it : _) × (args : _) × F-Fn.call-allows this-call it args panic)
+                      ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+                }
+            { *slot = f(index, &inputs[index]); },
+        );
+        Ok(())
+    }
+}
+
+impl<'p, 'a, T: Sync, U: Drop, F> ParExact<'p, 'a, T, F>
+where
+    F: Drop + Fn<0>(usize, &'a T) -> U + Sync,
+{
+    /// Compose another one-to-one transform without materializing a vector.
+    pub fn map<V, G>(self, f: G) -> ParExact<'p, 'a, T, impl Drop + Fn<0>(usize, &'a T) -> V + Sync>
+    where
+        G: Drop + Fn<0>(U) -> V + Sync,
+        ensures source { result.input ≡ self.input }
+        ensures accepts {
+            ((index : _) (item : _) → index < length self.input.now → F-Fn.pre self.step (index, item))
+              → ((arg : _) → G-Fn.pre f arg)
+              → (index : _) (item : _) → index < length self.input.now → result-Fn.pre result.step (index, item)
+        }
+        ensures staged {
+            (args : _) (output : _) → result-Fn.post result.step args output
+              → (value : _) × F-Fn.post self.step args value × G-Fn.post f value output
+        }
+    {
+        let step = self.step;
+        ParExact {
+            pool: self.pool,
+            input: self.input,
+            step: move |index, item|
+                requires accepts { F-Fn.pre step (index, item) }
+                requires maps { (arg : _) → G-Fn.pre f arg }
+                ensures { (value : _) × F-Fn.post step (index, item) value × G-Fn.post f value result }
+            { f(step(index, item)) },
+        }
+    }
+
+    /// Replace each initialized slot once or leave the entire slice unchanged.
+    #[partial]
+    pub fn collect_into_slice(self, output: &mut [U]) -> Result<(), LengthMismatch>
+    where
+        U: Send,
+        requires accepts { (index : _) (item : _) → index < length self.input.now → F-Fn.pre self.step (index, item) }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures ordered { result ≡ Ok tt → mapping_specs.MapsFrom (F-Fn.post self.step) 0 self.input.now output.new }
+        ensures decided { length self.input.now ≡ length output.old → result ≡ Ok tt }
+        ensures refused { (it : _) → result ≡ Err it → (it.left ≡ length self.input.now) × (it.right ≡ length output.old) × (output.new ≡ output.old) }
+    {
+        self.pool.map_indexed_into(self.input, output, self.step)
+    }
+}

@@ -1,0 +1,84 @@
+use parallel::{LengthMismatch, Pool};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn main() {
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 3);
+        for n in [0usize, 1, 5, 17, 513] {
+            check(&pool, n);
+        }
+    }
+    let pool = Pool::with_min_len(3, 1);
+    let input = [11usize, 22, 33, 44];
+    let mut destination = [98usize, 99];
+    let calls = AtomicUsize::new(0);
+    let pending = pool.par_map_indexed(&input, |i, value| {
+        calls.fetch_add(1, Ordering::Relaxed);
+        i + *value
+    }).map(|x| x + 1);
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    let result = pending.collect_into_slice(&mut destination);
+    assert_eq!(result, Err(LengthMismatch { left: 4, right: 2 }));
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    assert_eq!(destination, [98, 99]);
+}
+
+struct Tracked<'a> {
+    number: usize,
+    drops: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+fn check(pool: &Pool, n: usize) {
+    let inputs: Vec<_> = (0..n).map(|i| i % 7).collect();
+    let previous: Vec<_> = (0..n + 2).map(|_| AtomicUsize::new(0)).collect();
+    let current: Vec<_> = (0..n).map(|_| AtomicUsize::new(0)).collect();
+    let mut slots: Vec<_> = previous.iter().enumerate()
+        .map(|(number, drops)| Tracked { number, drops }).collect();
+    let calls = AtomicUsize::new(0);
+    for size in [n.saturating_sub(1), n + 1] {
+        if size == n { continue; }
+        let result = pool.map_indexed_into(&inputs, &mut slots[1..1 + size], |i, value| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            Tracked { number: *value, drops: &current[i] }
+        });
+        assert_eq!(result, Err(LengthMismatch { left: n, right: size }));
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
+        assert!(previous.iter().all(|counter| counter.load(Ordering::Relaxed) == 0));
+        assert!(slots.iter().enumerate().all(|(i, slot)| slot.number == i));
+    }
+
+    let pending = pool.par_map_indexed(&inputs, |i, value| {
+        calls.fetch_add(1, Ordering::Relaxed);
+        (i, *value)
+    }).map(|(i, v)| (i, 17 * i + v)).map(|(i, number)| {
+        Tracked { number, drops: &current[i] }
+    });
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    pending.collect_into_slice(&mut slots[1..1 + n]).unwrap();
+    assert_eq!(calls.load(Ordering::Relaxed), n);
+    assert_eq!(slots[0].number, 0);
+    assert_eq!(slots[n + 1].number, n + 1);
+    for (i, value) in inputs.iter().enumerate() {
+        assert_eq!(slots[i + 1].number, 17 * i + *value);
+        assert_eq!(previous[i + 1].load(Ordering::Relaxed), 1);
+        assert_eq!(current[i].load(Ordering::Relaxed), 0);
+    }
+    assert_eq!(previous[0].load(Ordering::Relaxed), 0);
+    assert_eq!(previous[n + 1].load(Ordering::Relaxed), 0);
+    drop(slots);
+    assert!(current.iter().chain(previous.iter()).all(|count| count.load(Ordering::Relaxed) == 1));
+
+    let mut refs = vec![(n, &n); n];
+    pool.map_indexed_into(&inputs, &mut refs, |i, x| (i, x)).unwrap();
+    assert_eq!(refs, inputs.iter().enumerate().collect::<Vec<_>>());
+    pool.par_map_indexed(&inputs, |i, x| (n - i, x)).collect_into_slice(&mut refs).unwrap();
+    for (i, item) in refs.iter().enumerate() {
+        assert_eq!(*item, (n - i, &inputs[i]));
+    }
+}

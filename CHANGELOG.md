@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- Fill initialized slices with [indexed transforms](examples/calibrate.rt)
+  using `map_indexed_into` or a lazy `ParExact` chain. A mismatch leaves
+  the destination untouched and skips all callbacks.
+
 - Collect [pairs](examples/training_batch.rt) into two reusable vectors with
   `unzip_into_vecs` on borrowed, indexed, range and owned pipelines.
 

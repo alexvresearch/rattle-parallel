@@ -1,0 +1,30 @@
+use parallel::Pool;
+
+#[derive(Debug, PartialEq, Drop)]
+struct Reading {
+    channel: usize,
+    millivolts: i64,
+}
+
+fn calibrate(pool: &Pool, raw: &[i32], offsets: &[i32], output: &mut [Reading]) {
+    assert_eq!(raw.len(), offsets.len());
+    pool.par_map_indexed(raw, |channel, sample| {
+        (channel, *sample as i64 - offsets[channel] as i64)
+    }).map(|(channel, adjusted)| Reading {
+        channel, millivolts: adjusted * 5,
+    }).collect_into_slice(output).unwrap();
+}
+
+fn main() {
+    let pool = Pool::with_min_len(3, 1);
+    let offsets = [4, 0, 3, 1, 2];
+    let mut frame: Vec<_> = (0..offsets.len())
+        .map(|channel| Reading { channel, millivolts: 0 }).collect();
+    for samples in [[8, 3, 2, 7, 0], [0, 0, 3, 5, 9]] {
+        calibrate(&pool, &samples, &offsets, &mut frame);
+        for (channel, reading) in frame.iter().enumerate() {
+            assert_eq!(reading.channel, channel);
+            assert_eq!(reading.millivolts, 5 * (samples[channel] - offsets[channel]) as i64);
+        }
+    }
+}
