@@ -1,0 +1,27 @@
+ghost { use Rattle.mapping.specs as mapping_specs };
+ghost { from RattleGenerated.Prelude use Err, Ok };
+ghost { from std.List use [] };
+ghost { from std.Logic use Lift };
+ghost { from std.Path use ◌≡◌ };
+
+/// Keep present tickets in arrival order or leave the old queue intact.
+#[partial]
+pub fn replace(
+    pool: &parallel::Pool, entries: &[Result<Option<usize>, usize>], queue: &mut Vec<usize>,
+) -> Result<(), parallel::IndexedError<usize>>
+    ensures loaded {
+        result ≡ Ok tt →
+          mapping_specs.TriesKept (λ row answer. Lift (answer ≡ row.now)) 0 entries.now [] (Ok queue.new)
+    }
+    ensures failed {
+        (failure : _) → result ≡ Err failure →
+          mapping_specs.TriesKept (λ row answer. Lift (answer ≡ row.now)) 0 entries.now [] (Err (failure.index, failure.error))
+    }
+    ensures preserved { (failure : _) → result ≡ Err failure → queue.new ≡ queue.old }
+{
+    pool.try_filter_map_into(entries, queue, |entry|
+        requires { ⊤ }
+        ensures { result ≡ entry.now }
+        panics_only_if { ⊥ }
+    { *entry })
+}

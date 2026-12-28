@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "load",
+    proved = False,
+    deps = [
+        "//intake:intake",
+        "@rattle_parallel//:parallel",
+        "@rattle//library/std",
+    ],
+)

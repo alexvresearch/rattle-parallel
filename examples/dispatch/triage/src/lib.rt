@@ -1,0 +1,16 @@
+ghost { from Rattle.core.specs.Sequences.Sort use Permutes, Sorts };
+ghost { from Rattle.core.specs.Traits.Cmp use nat_cmp };
+ghost { from std.Path use ◌≡◌ };
+
+/// Smaller priorities come first. Keep arrival order within each priority.
+#[partial]
+pub fn order(pool: &parallel::Pool, tickets: &mut [(usize, usize)])
+    ensures same_tickets { Permutes tickets }
+    ensures priority { Sorts (λ x y. nat_cmp x.0 y.0) tickets }
+{
+    pool.sort_by_key(tickets, |ticket|
+        requires { ⊤ }
+        ensures { result ≡ ticket.now.0 }
+        panics_only_if { ⊥ }
+    { ticket.0 });
+}

@@ -1,0 +1,8 @@
+module(name = "dispatch")
+
+bazel_dep(name = "rattle")
+bazel_dep(name = "rattle_parallel", version = "0.3.1")
+local_path_override(
+    module_name = "rattle_parallel",
+    path = "../rattle-parallel",
+)

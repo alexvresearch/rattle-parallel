@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
+use Rattle.intake.crate.needs {𝓁} as goal
+
+pub replace-returns-clause-loaded : goal.replace-returns-clause-loaded-goal
+replace-returns-clause-loaded known = known.try_filter_map_into.ensures.kept
+
+pub replace-returns-clause-failed : goal.replace-returns-clause-failed-goal
+replace-returns-clause-failed known = known.try_filter_map_into.ensures.failed

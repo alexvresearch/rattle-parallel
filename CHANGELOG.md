@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Add a [standalone Bazel application](examples/dispatch/README.md) that
+  checks stable ticket priorities and queue replacement after failed loads.
+
 - Expose [`Pool::block_size`](examples/block_peaks.rt) to choose a fixed
   chunk width from the available thread budget and grain.
 

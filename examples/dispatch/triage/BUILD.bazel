@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "triage",
+    visibility = ["//visibility:public"],
+    logic = "@rattle//compiler:front_logic",
+    deps = [
+        "@rattle_parallel//:parallel",
+        "@rattle//compiler/lemmas/goals:goal_lemmas",
+        "@rattle//library/std",
+    ],
+)

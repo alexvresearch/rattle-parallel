@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "queue",
+    proved = False,
+    deps = [
+        "//triage:triage",
+        "@rattle_parallel//:parallel",
+        "@rattle//library/std",
+    ],
+)

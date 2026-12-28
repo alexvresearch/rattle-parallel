@@ -21,6 +21,11 @@ The compiler prints a notice for unproved builds. The runtime suites and
 examples use this mode. Check the exit status of the proof command for the
 library itself.
 
+The [dispatch application](examples/dispatch/README.md) is a separate
+Bazel module. Follow its two build commands when changing the example or
+its dependencies. The commands above only cover this checkout as a library
+and the programs run by `./run`.
+
 ## Change an operation
 
 1. Add an assertion to the relevant [test program](tests), or add a new

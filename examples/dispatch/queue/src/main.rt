@@ -1,0 +1,21 @@
+use parallel::Pool;
+
+fn main() {
+    // Each ticket has a priority and its arrival number.
+    let tickets: Vec<_> = (0usize..513).map(|i| (i % 4, i)).collect();
+    let mut expected = Vec::new();
+    for priority in 0usize..4 {
+        for ticket in &tickets {
+            if ticket.0 == priority {
+                expected.push(*ticket);
+            }
+        }
+    }
+    for threads in [1usize, 2, 3] {
+        let pool = Pool::with_min_len(threads, 1);
+        let mut queue = tickets.clone();
+        triage::order(&pool, &mut queue);
+        assert_eq!(queue, expected);
+    }
+    println!("513 tickets in priority and arrival order");
+}

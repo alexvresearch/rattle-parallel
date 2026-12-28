@@ -54,6 +54,10 @@ first proof check covers the logic and the standard library too.
 
 ## Import the Bazel library
 
+For a complete application, follow the [Rayon migration example](../examples/dispatch/README.md)
+on main. It checks stable ticket ordering and fallible batch loading on main
+and includes a separate compatibility recipe for v0.3.1.
+
 Use an environment that can [build Rattle from source](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/README.md#building-from-source).
 The following example assumes three sibling directories.
 

@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
+use Rattle.triage.crate.needs {𝓁} as goal
+from Rattle.core.specs.Sequences.Sort use Sorts
+from Rattle.core.specs.Traits.Cmp use nat_cmp
+from std.Path use subst, sym
+
+pub order-returns-clause-priority : goal.order-returns-clause-priority-goal
+order-returns-clause-priority known =
+    subst (λ it. Sorts (λ x y. nat_cmp x.0 y.0) (record { old = known.args.tickets.old; new = it }))
+      (sym known.end-tickets)
+      (known.sort_by_key.ensures.sorts (λ ticket. ticket.0) (λ ticket key gave. gave.lower))
