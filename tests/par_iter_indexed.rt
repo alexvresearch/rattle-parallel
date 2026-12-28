@@ -1,0 +1,56 @@
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Drop)]
+struct Record {
+    code: usize,
+    open: bool,
+}
+
+fn main() {
+    let values = [4usize, 1, 4, 3, 4];
+    let pool = Pool::with_min_len(3, 1);
+    let retained = pool.par_iter_indexed(&values)
+        .filter(|pair| *pair.1 == 4)
+        .collect();
+    assert_eq!(retained, vec![(0, &4), (2, &4), (4, &4)]);
+
+    let records: Vec<_> = (0usize..513)
+        .map(|i| Record { code: i % 7, open: i % 3 != 0 })
+        .collect();
+    for workers in [1usize, 2, 5] {
+        for n in [0usize, 1, 7, 31, 65, 513] {
+            let input = &records[..n];
+            let mut expected = Vec::new();
+            let mut open = 0;
+            for (i, row) in input.iter().enumerate() {
+                if row.open {
+                    open += 1;
+                    if row.code != 0 && i % 2 == 0 {
+                        expected.push((i, &row.code));
+                    }
+                }
+            }
+            let hits = {
+                let pool = Pool::with_min_len(workers, 3);
+                let visits = AtomicUsize::new(0);
+                let pending = pool.par_iter_indexed(input)
+                    .filter(|pair| pair.1.open)
+                    .map(|pair| {
+                        visits.fetch_add(1, Ordering::Relaxed);
+                        (pair.0, &pair.1.code)
+                    })
+                    .filter_map(|pair| if *pair.1 == 0 { None } else { Some(pair) })
+                    .filter(|pair| pair.0 % 2 == 0);
+                assert_eq!(visits.load(Ordering::Relaxed), 0);
+                let actual = pending.collect();
+                assert_eq!(visits.load(Ordering::Relaxed), open);
+                actual
+            };
+            assert_eq!(hits, expected);
+        }
+    }
+    drop(pool.par_iter_indexed(&records).filter(|_| panic!("unconsumed")));
+    assert!(pool.par_iter_indexed(&records).filter(|_| false).collect().is_empty());
+    println!("indexed borrowed pipelines keep source positions");
+}

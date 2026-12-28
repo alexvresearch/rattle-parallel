@@ -52,7 +52,7 @@ input. A reversed or empty range runs no callbacks.
 | `fold_range(range, init, step)` | Return one accumulator per nonempty partition. Each step takes the accumulator and an absolute index. |
 | `for_each_range(range, f)` | Run an action once per index in any order. |
 
-Chain `map`, `filter` and `filter_map` on a `ParRange`. The first `filter`
+Chain `map`, `filter` and `filter_map` after `par_range`. The first `filter`
 borrows a `&usize`. The first `map` or `filter_map` takes a `usize` by value.
 A rejected item never reaches later stages. In
 [`range_alerts.rt`](examples/range_alerts.rt), filtering a suffix retains
@@ -73,6 +73,7 @@ one-to-one transform.
 | `zip_map_into(left, right, output, f)` | Write one result per pair into an existing slice. Check left against right first, then left against output. |
 | `map_owned(values, f)` | Consume a vector and move each item into its callback. Requires `Send` for inputs. No cloning or shared access to input items. |
 | `flat_map(xs, f)` | Expand each item with an `IntoIterator`. Process inputs in parallel and iterate each expansion locally. Collect in outer and then inner order. When work splits, it starts threads for the call. |
+| `par_iter_indexed(xs)` (main) | Start a [lazy indexed pipeline](#indexed-slice-pipelines) of `(usize, &T)` pairs. |
 | `map_indexed(xs, f)` | Pass `(index, &item)` to the callback. Indexes start at zero. |
 | `zip_map(left, right, f)` | Transform matching positions. Returns `Err(LengthMismatch { left, right })` with both lengths before any callback if lengths differ. |
 | `filter(xs, keep)` | Clone matching elements into a new vector. |
@@ -125,6 +126,22 @@ the previous one available. On success it reuses the destination when the
 values fit. If a serial result outgrows the destination, the pool transfers
 the temporary buffer to the caller. When work splits, it moves the values
 from each partition directly into the destination in order.
+
+## Indexed slice pipelines
+
+On main, `pool.par_iter_indexed(&rows)` pairs each record with its
+zero-based position in the supplied slice. Filtering keeps the original
+positions, including those of equal records. A subslice starts at zero.
+Use [`par_range`](#integer-ranges) with the original slice to start at a
+nonzero offset.
+
+The initial `filter` receives `&(usize, &T)`. The initial `map` and
+`filter_map` take the pair by value. The [reorder example](examples/reorder.rt)
+keeps bin numbers and borrows product codes without cloning records.
+
+The pipeline uses `ParRange` and runs only at `collect()`. It stores one
+optional output per input before moving retained items into source order.
+For a single transform with one output per item, use `map_indexed`.
 
 ## Iterators
 

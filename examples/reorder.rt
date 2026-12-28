@@ -1,0 +1,29 @@
+use parallel::Pool;
+
+#[derive(Drop)]
+struct Stock {
+    sku: usize,
+    available: usize,
+    minimum: usize,
+}
+
+fn main() {
+    let bins = [
+        Stock { sku: 18, available: 9, minimum: 6 },
+        Stock { sku: 42, available: 2, minimum: 5 },
+        Stock { sku: 51, available: 4, minimum: 4 },
+        Stock { sku: 42, available: 0, minimum: 8 },
+    ];
+    let pool = Pool::with_min_len(2, 1);
+    let orders = pool.par_iter_indexed(&bins)
+        .filter(|pair| pair.1.available < pair.1.minimum)
+        .map(|pair| {
+            let (bin, stock) = pair;
+            (bin, &stock.sku, stock.minimum - stock.available)
+        })
+        .collect();
+
+    // Two bins need the same SKU. Keep their separate refill locations.
+    assert_eq!(orders, vec![(1, &42, 3), (3, &42, 8)]);
+    println!("bin, SKU and refill quantity {orders:?}");
+}

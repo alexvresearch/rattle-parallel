@@ -1,7 +1,7 @@
 ghost { use Rattle.mapping.specs as mapping_specs };
-ghost { from Prim.Native.Nat use ◌-◌ };
+ghost { from Prim.Native.Nat use ◌-◌, ◌<◌, ◌≤◌ };
 ghost { from RattleLemmas.Quantifiers use AllZip };
-ghost { from native.List use length };
+ghost { from native.List use get_elem?, length };
 ghost { from std.Path use ◌≡◌ };
 
 ghost { from RattleGenerated.Prelude use None, Some };
@@ -69,6 +69,39 @@ pub struct ParRange<'p, F> {
 }
 
 impl Pool {
+    /// Enumerate borrowed records before applying any filters.
+    pub fn par_iter_indexed<'p, 'a, T: Sync>(&'p self, input: &'a [T])
+        -> ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a T)> + Sync>
+        ensures start { result.range.start ≡ 0 }
+        ensures end { result.range.end ≡ length input.now }
+        ensures accepts { (index : _) → result-Fn.pre result.step index }
+        ensures indexed {
+            (index : _) (output : _) → result-Fn.post result.step index output →
+              index < length input.now → (item : _) → get_elem? input.now index ≡ Some item →
+              output ≡ Some (index, record { now = item })
+        }
+        ensures outside {
+            (index : _) (output : _) → result-Fn.post result.step index output →
+              length input.now ≤ index → output ≡ None
+        }
+    {
+        ParRange {
+            pool: self,
+            range: 0..input.len(),
+            step: move |i|
+                requires { ⊤ }
+                ensures indexed {
+                    i < length input.now → (item : _) → get_elem? input.now i ≡ Some item →
+                      result ≡ Some (i, record { now = item })
+                }
+                ensures outside { length input.now ≤ i → result ≡ None }
+                panics_only_if { ⊥ }
+            {
+                if i < input.len() { Some((i, &input[i])) } else { None }
+            },
+        }
+    }
+
     /// A reversed range yields no indices.
     pub fn par_range<'p>(&'p self, range: Range<usize>)
         -> ParRange<'p, impl Drop + Fn<0>(usize) -> Option<usize> + Sync>

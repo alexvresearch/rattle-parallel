@@ -9,6 +9,7 @@ where to split the work.
 
 | If you need to… | Start with | Run an example |
 | --- | --- | --- |
+| Keep original positions through filters (main) | `par_iter_indexed` | [Refill stock by bin](../examples/reorder.rt) |
 | Produce one output per item | `map`, `map_indexed` or `map_owned` | [Ordered map](../tests/map.rt) |
 | Filter, transform and aggregate without intermediate vectors | `par_iter` and `sum` or `reduce_with` | [Response sizes](../examples/quickstart.rt) · [Sum of squares](../examples/pipeline.rt) |
 | Reuse one destination across batches | `map_into` or `zip_map_into` | [Reusable buffers](../examples/buffers.rt) |
@@ -44,6 +45,9 @@ Pass any linked program to the runner, for example `./run examples/index.rt`.
   before any writes, so an error leaves the last batch intact.
 - Use `map_range(100..200, f)` to generate results from indices. For a
   summary, `fold_range` keeps an accumulator for each partition.
+- For a Rayon `rows.par_iter().enumerate()` pipeline on main, start with
+  `pool.par_iter_indexed(&rows)`. Enumerating before filtering preserves
+  the original row numbers.
 - On main, move a Rayon `(start..end).into_par_iter()` chain to
   `pool.par_range(start..end)` for lazy `filter`, `map`, `filter_map` and
   ordered `collect`. [Check new readings](../examples/range_alerts.rt)
