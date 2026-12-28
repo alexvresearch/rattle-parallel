@@ -1,0 +1,29 @@
+use parallel::Pool;
+
+// Mark every reading tied for the peak in its block.
+fn mark_peaks(pool: &Pool, readings: &[usize]) -> Vec<bool> {
+    let width = pool.block_size(readings.len()).max(1);
+    let peaks = pool.map_chunks(readings, width, |_, block| {
+        *block.iter().max().unwrap()
+    });
+    let mut flags = vec![false; readings.len()];
+    pool.for_each_chunk_mut(&mut flags, width, |i, block| {
+        for (j, flag) in block.iter_mut().enumerate() {
+            *flag = readings[i * width + j] == peaks[i];
+        }
+    });
+    flags
+}
+
+fn main() {
+    let pool = Pool::with_min_len(2, 3);
+    let readings = [4usize, 8, 8, 3, 2, 5, 1];
+    let peaks = mark_peaks(&pool, &readings);
+    if pool.threads() == 1 {
+        assert_eq!(peaks, vec![false, true, true, false, false, false, false]);
+    } else {
+        assert_eq!(peaks, vec![false, true, true, false, false, true, false]);
+    }
+    assert!(mark_peaks(&pool, &[]).is_empty());
+    println!("block peaks {peaks:?}");
+}

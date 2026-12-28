@@ -1,10 +1,11 @@
 ghost { use Rattle.mapping.specs as mapping_specs };
-ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use min, ℕ, ◌*◌, ◌%◌, ◌/◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
 ghost { from Rattle.core.specs.Traits.Clone use IsEquality };
 ghost { from Rattle.pool.specs.Map use Accepts, Maps };
 ghost { from RattleLemmas.Quantifiers use All, AllZip };
 ghost { from native.List use drop, get_elem?, length };
 ghost { from std.List use List, [], ◌++◌, ◌∷◌ };
+ghost { from std.Logic use ◌⊎◌ };
 ghost { from std.Path use ◌≡◌ };
 
 use crate::Pool;
@@ -41,8 +42,18 @@ impl Pool {
         mapping::filter_map_into(&self.inner, size, input, output, f)
     }
 
-    // Inputs per block when each partition is one block.
-    pub(crate) fn block_size(&self, len: usize) -> usize {
+    /// Smallest fixed width that spans len items in at most partitions(len) blocks.
+    /// Empty inputs return zero. Explicit chunk operations require positive widths.
+    pub fn block_size(&self, len: usize) -> usize
+        ensures empty { len ≡ 0 → result ≡ 0 }
+        ensures positive { 0 < len → 0 < result }
+        ensures serial { (self.now.threads ≡ 1) ⊎ (len / self.now.min_len < 2) → result ≡ len }
+        ensures split {
+            1 < self.now.threads → 2 ≤ len / self.now.min_len →
+            (parts : ℕ) → parts ≡ min (self.now.threads * 8) (len / self.now.min_len) →
+            result ≡ len / parts + min 1 (len % parts)
+        }
+    {
         len.div_ceil(self.partitions(len).max(1))
     }
 

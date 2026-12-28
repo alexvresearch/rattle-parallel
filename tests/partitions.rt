@@ -1,11 +1,59 @@
 use parallel::{bounds, Pool};
 
+fn check_plan(pool: &Pool, minimum: usize, n: usize) {
+    let grains = n / minimum.max(1);
+    let expected = if n == 0 {
+        0
+    } else if pool.threads() == 1 || grains < 2 {
+        1
+    } else {
+        grains.min(8 * pool.threads())
+    };
+    let parts = pool.partitions(n);
+    assert_eq!(parts, expected);
+    let width = pool.block_size(n);
+    if parts == 0 {
+        assert_eq!(width, 0);
+        return;
+    }
+    let extra = if n % parts == 0 { 0 } else { 1 };
+    assert_eq!(width, n / parts + extra);
+    let mut cursor = 0;
+    for i in 0..parts {
+        let (lo, hi) = bounds(n, parts, i);
+        assert_eq!(lo, cursor);
+        assert!(lo < hi && hi <= n);
+        assert!(hi - lo <= width);
+        cursor = hi;
+    }
+    assert_eq!(cursor, n);
+    assert_eq!(bounds(n, parts, 0).1, width);
+    assert!(n.div_ceil(width) <= parts);
+}
+
 fn main() {
     for workers in [0usize, 1, 2, 3, 7] {
-        for minimum in [0usize, 1, 4, 1000] {
+        for minimum in [0usize, 1, 4, 1000, usize::MAX / 2, usize::MAX] {
             let pool = Pool::with_min_len(workers, minimum);
-            for n in [0usize, 1, 3, 7, 31, 512] {
+            for n in [0usize, 1, 2, 7, 8, 9, 15, 16, 17, 1999, 2000, 2001, usize::MAX - 1, usize::MAX] {
+                check_plan(&pool, minimum, n);
+            }
+            for n in [0usize, 1, 3, 7, 17, 31, 512] {
+                assert_eq!(pool.block_size(n), n.div_ceil(pool.partitions(n).max(1)));
                 let numbers: Vec<_> = (0..n).collect();
+                let width = pool.block_size(n).max(1);
+                let chunks = pool.map_chunks(&numbers, width, |i, chunk| {
+                    assert_eq!(chunk[0], i * width);
+                    chunk
+                });
+                assert_eq!(chunks.len(), n.div_ceil(width));
+                let mut offset = 0;
+                for chunk in chunks {
+                    let end = (offset + width).min(n);
+                    assert_eq!(*chunk, numbers[offset..end]);
+                    offset = end;
+                }
+                assert_eq!(offset, n);
                 let pieces = pool.map_partitions(&numbers, |base, part| {
                     assert_eq!(part[0], base);
                     part

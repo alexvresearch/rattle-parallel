@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Expose [`Pool::block_size`](examples/block_peaks.rt) to choose a fixed
+  chunk width from the available thread budget and grain.
+
 - Add [`Pool::try_filter_map_reduce`](examples/optional_readings.rt) to
   combine optional values without collecting them. Skips preserve the
   original index of the first error.

@@ -13,6 +13,7 @@ thread. Do not depend on the order of its side effects.
 | `Pool::with_min_len(n, grain)` | Set the minimum logical partition size. Zero grain selects one. |
 | `pool.threads()` | Read the available budget. Check this value if a workload needs a specific number of workers. |
 | `pool.partitions(len)` | Number of pieces for `map_partitions`. Zero for an empty input. At most eight per available thread. |
+| `pool.block_size(len)` (main) | Fixed chunk width for `len` items. Returns `len.div_ceil(pool.partitions(len).max(1))`, zero for empty input. |
 | `parallel::bounds(len, parts, i)` | Half-open range `(start, end)` for part `i`. Earlier parts get any remainder. Returns `(len, len)` if `i >= parts`, including zero parts. |
 | `pool.map_partitions(xs, f)` | Call `f(start, slice)` once for each nonempty balanced partition. The first argument is an absolute element offset. |
 | `pool.join(left, right)` | Invoke two independent `FnOnce` closures, then return their results as a pair in argument order. With one worker, run left first. Nested calls can reuse the same pool. |
@@ -31,6 +32,12 @@ may panic, and dropping either closure, value or error must be panic-free.
 With one worker or less than two grains of input, `map` and the balanced
 partition operations take a serial path. Larger plain maps use the upstream
 scheduler's own chunk size. Explicit chunk widths take precedence over grain.
+
+Use [`block_size`](examples/block_peaks.rt) to choose the same width for
+several passes. Pass `width.max(1)` to `map_chunks` and `for_each_chunk_mut`
+so empty slices have a valid width. Fixed chunks can be fewer than balanced
+partitions. For example, 17 items and 16 partitions give a width of 2 and
+nine chunks, including one final item. Use `bounds` for balanced offsets.
 
 ## Integer ranges
 
