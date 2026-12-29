@@ -4,7 +4,7 @@
 
 [Search latency and filtered vector reuse](search.md) ·
 [Input size and fixed buffers](sizes.md) · [Benchmark protocol](protocol.md) · [Loan portfolio forecast](workload.md) ·
-[Checked vector replacement memory](filter.md)
+[Checked vector replacement memory](filter.md) · [Mapping batches with uneven work](balance.md)
 
 Rattle had lower four-worker medians for filtering, stable sorting and
 the combined pipeline on both inputs. Rayon had lower medians for map

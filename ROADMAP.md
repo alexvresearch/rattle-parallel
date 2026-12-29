@@ -23,8 +23,8 @@ and exposes its own API. There is no drop-in compatibility guarantee.
 
 ## Next
 
-- Measure native x86-64 performance and skewed task sizes. Investigate the
-  four-worker map and compute-and-sum results.
+- Repeat the [map, map into and compute-and-sum measurements](benches/balance.md)
+  on native x86-64. The current uniform and clustered results use translation.
 - Reduce the fixed cost of `sum` and `flat_map` on mid-sized inputs.
 
 ## Later

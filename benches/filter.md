@@ -74,7 +74,7 @@ sustained throughput across successive calls or isolate the cost of copying.
 
 From the repository root, with Docker configured for Linux x86-64 and
 CPUs 0 through 3 available, cache the Python image pinned in
-[filter.sh](filter.sh) and run
+[profile.sh](profile.sh) and run
 
 ```sh
 sh benches/filter.sh > filter.csv

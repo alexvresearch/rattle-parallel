@@ -1,0 +1,110 @@
+use parallel::Pool;
+use std::time::Instant;
+
+fn project(id: u64, steps: usize) -> u64 {
+    let mut x = 3 * id + 7;
+    if id % 32 == 0 {
+        for _ in 0..steps {
+            x = x * 48_271 % 2_147_483_647;
+        }
+    }
+    x
+}
+
+fn check(values: &[u64], expected: &[u64]) {
+    assert_eq!(values.len(), expected.len());
+    for i in 0..expected.len() {
+        assert_eq!(values[i], expected[i]);
+    }
+}
+
+fn sample(pool: &Pool, input: &[u64], expected: &[u64], total: u64, steps: usize, first: usize) {
+    let start = Instant::now();
+    let edges = pool.map_partitions(input, |base, part| (base, part.len(), part[0]));
+    let dispatch = start.elapsed().as_nanos();
+    let width = pool.block_size(input.len());
+    assert_eq!(edges.len() * width, input.len());
+    for (i, edge) in edges.iter().enumerate() {
+        assert_eq!(edge.0, i * width);
+        assert_eq!(edge.1, width);
+        assert_eq!(edge.2, input[i * width]);
+    }
+
+    let start = Instant::now();
+    let mut output = vec![u64::MAX; input.len()];
+    let init = start.elapsed().as_nanos();
+    assert!(output.iter().all(|x| *x == u64::MAX));
+    println!("{} {}", dispatch, init);
+
+    for i in 0..3 {
+        let operation = (i + first) % 3;
+        if operation == 0 {
+            let start = Instant::now();
+            let values = pool.map(input, |id| project(*id, steps));
+            let elapsed = start.elapsed().as_nanos();
+            check(&values, expected);
+            println!("{}", elapsed);
+        } else if operation == 1 {
+            let start = Instant::now();
+            pool.map_into(input, &mut output, |id| project(*id, steps)).unwrap();
+            let elapsed = start.elapsed().as_nanos();
+            check(&output, expected);
+            println!("{}", elapsed);
+        } else {
+            let start = Instant::now();
+            let sum = pool.map_reduce(input, || 0u64, |id| project(*id, steps), |a, b| a + b);
+            let elapsed = start.elapsed().as_nanos();
+            assert_eq!(sum, total);
+            println!("{}", elapsed);
+        }
+    }
+}
+
+fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    assert_eq!(args.len(), 7);
+    let workers = args[1].parse::<usize>().unwrap();
+    let rows = args[2].parse::<usize>().unwrap();
+    let steps = args[3].parse::<usize>().unwrap();
+    let factor = args[4].parse::<u64>().unwrap();
+    let first = args[5].parse::<usize>().unwrap();
+    let clustered = args[6] == "clustered";
+    let pool = Pool::new(workers);
+    assert_eq!(pool.threads(), workers);
+
+    let mut input = Vec::with_capacity(rows);
+    let mut expected = Vec::with_capacity(rows);
+    let mut total = 0u64;
+    let mut count = 0usize;
+    let mut busiest = 0usize;
+    let width = pool.block_size(rows);
+    for i in 0..rows {
+        let id = if !clustered {
+            i + 1
+        } else if i < rows / 32 {
+            (i + 1) * 32
+        } else {
+            let offset = i - rows / 32;
+            offset + offset / 31 + 1
+        };
+        let id = id as u64;
+        input.push(id);
+        // Python supplies the modular power, independently of the timed loop.
+        let mut value = 3 * id + 7;
+        if id % 32 == 0 {
+            value = value * factor % 2_147_483_647;
+            if steps > 0 {
+                count += 1;
+            }
+        }
+        if (i + 1) % width == 0 {
+            busiest = busiest.max(count);
+            count = 0;
+        }
+        expected.push(value);
+        total += value;
+    }
+    println!("{} {} {}", width, busiest, total);
+    sample(&pool, &input, &expected, total, steps, first);
+    sample(&pool, &input, &expected, total, steps, first);
+}
