@@ -1,0 +1,72 @@
+use parallel::Pool;
+use std::time::Instant;
+
+fn main() {
+    let args: Vec<_> = std::env::args().collect();
+    assert_eq!(args.len(), 6);
+    let workers = args[1].parse::<usize>().unwrap();
+    let rows = args[2].parse::<usize>().unwrap();
+    let percent = args[3].parse::<usize>().unwrap();
+    let pool = Pool::new(workers);
+    assert_eq!(pool.threads(), workers);
+    let block = pool.block_size(rows);
+    assert!(rows > 0 && rows % block == 0 && block % 100 == 0 && percent <= 100);
+
+    // Replay try_each's growth on one equal block in a separate process.
+    if args[5] == "capacity" {
+        let mut chunk = Vec::with_capacity(0);
+        for i in 0..(block / 100 * percent) {
+            chunk.push(i);
+        }
+        println!("{} {}", block, chunk.capacity());
+        return;
+    }
+
+    let mut input = Vec::with_capacity(rows);
+    let mut output = Vec::new();
+    if args[4] == "reuse" {
+        output.reserve_exact(rows);
+    }
+    for i in 0..rows {
+        input.push(i);
+        if args[4] == "reuse" {
+            output.push(rows + i);
+        }
+    }
+    let previous = output.len();
+    let capacity = output.capacity();
+    let reject = if args[5] == "error" { rows - 1 } else { rows };
+    let start = Instant::now();
+    let result = pool.try_filter_map_into(&input, &mut output, |id| {
+        if *id == reject {
+            Err(*id)
+        } else if *id % 100 < percent {
+            Ok(Some(*id + 1))
+        } else {
+            Ok(None)
+        }
+    });
+    let elapsed = start.elapsed().as_nanos();
+    if args[5] == "error" {
+        let failure = result.unwrap_err();
+        assert_eq!(failure.index, rows - 1);
+        assert_eq!(failure.error, rows - 1);
+        assert_eq!(output.len(), previous);
+        assert_eq!(output.capacity(), capacity);
+        for i in 0..previous {
+            assert_eq!(output[i], rows + i);
+        }
+    } else {
+        result.unwrap();
+        assert_eq!(output.len(), rows / 100 * percent);
+        if previous > 0 {
+            assert_eq!(output.capacity(), capacity);
+        }
+        for group in 0..(rows / 100) {
+            for offset in 0..percent {
+                assert_eq!(output[group * percent + offset], group * 100 + offset + 1);
+            }
+        }
+    }
+    println!("{} {} {} {}", elapsed, output.len(), capacity, output.capacity());
+}

@@ -19,12 +19,10 @@ and exposes its own API. There is no drop-in compatibility guarantee.
 | Scheduling | Reusable pools, grain control, balanced partitions, [fixed chunk planning](examples/block_peaks.rt), nested `join` and [`try_join`](examples/try_join.rt) | Closures must tolerate serial execution. `try_join` waits for both jobs and gives the left error priority. |
 | Ordering | Indexed transforms, exact zip, stable partition, sort, prefix scans and earliest error even [after skipping inputs](examples/optional_readings.rt) | Serial search scans directly. Parallel search checks the shared cutoff between blocks of up to 64 items. Batched fallible transforms finish the current batch before returning an error. |
 | Verification | [AnTT proofs](CONTRIBUTING.md#proof-coverage) for the whole library, with contracts for the result of every operation | How often callbacks run and retained capacity have runtime tests. |
-| Performance | [Collection workloads](benches/README.md), [input sizes](benches/sizes.md) and [search and filter timings](benches/search.md) against serial Rust and Rayon. See the [serial](benches/serial.md) and [parallel](benches/traversal.md) search experiments. | Current results use Linux x86-64 translation on Apple silicon. |
+| Performance | [Checked replacement memory](benches/filter.md) on main. [Collection workloads](benches/README.md), [input sizes](benches/sizes.md) and [search and filter timings](benches/search.md) against serial Rust and Rayon. See the [serial](benches/serial.md) and [parallel](benches/traversal.md) search experiments. | Current results use Linux x86-64 translation on Apple silicon. |
 
 ## Next
 
-- Measure peak memory for filtered batches with different match rates.
-  Account for both worker vectors and the final destination.
 - Measure native x86-64 performance and skewed task sizes. Investigate the
   four-worker map and compute-and-sum results.
 - Reduce the fixed cost of `sum` and `flat_map` on mid-sized inputs.

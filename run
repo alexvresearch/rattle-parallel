@@ -58,6 +58,7 @@ compile() {
 
 case "${1-example}" in
     benchmark) shift; exec sh benches/local.sh "$@" ;;
+    build-filter) compile benches/filter.rt release ;;
     build-workload) compile benches/workload.rt release ;;
     build-benchmark|build-search)
         target=query
@@ -128,5 +129,5 @@ case "${1-example}" in
             '
         ;;
     *.rt) compile "$1" debug ;;
-    *) echo "usage: ./run [example|test|check|prove|benchmark|build-benchmark|build-search|build-workload|examples/file.rt|tests/file.rt]" >&2; exit 2 ;;
+    *) echo "usage: ./run [example|test|check|prove|benchmark|build-benchmark|build-search|build-workload|build-filter|examples/file.rt|tests/file.rt]" >&2; exit 2 ;;
 esac
