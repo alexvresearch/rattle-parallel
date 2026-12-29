@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- Plan [large groups of items](examples/split_orders.rt) with
+  [`Pool::split_slices`](API.md#when-one-group-contains-most-of-the-work).
+  Check the combined length before splitting, then dispatch borrowed
+  pieces on the same pool. Lazy `flat_map` keeps inner iterators local.
+
 - Check [owned batches](examples/dispatch_labels.rt) with
   `try_collect_owned`. Keep present values in order or recover the first
   rejected record and its staged index without cloning.

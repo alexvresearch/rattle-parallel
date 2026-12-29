@@ -1,0 +1,32 @@
+use parallel::Pool;
+
+// Apply the same shipping surcharge to every parcel, in order of receipt.
+fn prices(pool: &Pool, orders: &[&[usize]], limit: usize) -> Option<Vec<usize>> {
+    let parts = pool.split_slices(orders, limit)?;
+    let batches = pool.map_chunks(&parts, 1, |_, job| {
+        job[0].iter().map(|weight| 300 + 2 * *weight).collect::<Vec<_>>()
+    });
+    let mut cents = Vec::new();
+    for mut batch in batches {
+        cents.append(&mut batch);
+    }
+    Some(cents)
+}
+
+fn main() {
+    let bulk: Vec<_> = (1usize..=8192).collect();
+    let orders: [&[usize]; 4] = [&[7, 2], &[], &bulk, &[3]];
+    for workers in [1usize, 4] {
+        let pool = Pool::new(workers);
+        let (accepted, rejected) = pool.join(
+            || prices(&pool, &orders, 8195),
+            || prices(&pool, &orders, 8194),
+        );
+        assert!(rejected.is_none());
+        let cents = accepted.unwrap();
+        assert_eq!(cents.len(), 8195);
+        assert_eq!(&cents[..3], &[314, 304, 302]);
+        assert_eq!(&cents[8193..], &[16684, 306]);
+        println!("{} parcel prices", cents.len());
+    }
+}

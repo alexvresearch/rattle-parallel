@@ -4,6 +4,7 @@ pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
 use Rattle.parallel.crate.needs {𝓁} as goal
 from std.Logic use Lift, inl, inr
 from RattleLemmas.Proofs.Rules use common_steps
+from RattleLemmas.Lists use flat_map
 from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
 from Rattle.mapping.specs use CheckedRows, MapsFrom, CheckedFold, Tries, TriesKept, retain, merge, Associative, survivors
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
@@ -388,3 +389,35 @@ owned-consume_rows-loop-row-preserved generics known =
             (subst (λ it. TriesKept (λ row value. value ≡ row.now) it known.borrow-next.new
               known.keep_present-output.result answer) known.index.is later)));
     }
+
+-- The total includes the groups already visited. The rest accounts for
+-- exactly the elements still missing, including any repeated slices.
+pub slices-checked_items-loop-group-preserved : goal.slices-checked_items-loop-group-preserved-goal
+slices-checked_items-loop-group-preserved generics known =
+    let steps : known.loop-group.group-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let before = rw steps at known.loop-group.invariant.whole in
+    let size = length-append known.in-Some.field-0.now.now (flat_map (λ group. group.now) known.borrow-next.new) in
+    let fit = known.loop-group.invariant.bounded in
+    record { bounded = grind default_tactic; whole = grind default_tactic }
+
+pub slices-append_slices-loop-rest-preserved : goal.slices-append_slices-loop-rest-preserved-goal
+slices-append_slices-loop-rest-preserved generics known =
+    grind (default_tactic, common_steps, append_assoc)
+
+pub slices-append_slices-returns-clause-whole : goal.slices-append_slices-returns-clause-whole-goal
+slices-append_slices-returns-clause-whole generics known =
+    grind (default_tactic, common_steps, append-nil)
+
+-- Appending the next group's pieces moves its entire contents from the
+-- front of the unvisited groups to the end of the planned prefix.
+pub slices-impl-Pool-split_slices-loop-group-preserved : goal.slices-impl-Pool-split_slices-loop-group-preserved-goal
+slices-impl-Pool-split_slices-loop-group-preserved generics known =
+    let steps : known.loop-group.group-iterator ≡ known.in-Some-next.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some-next.is at known.next.ensures.value.lower in
+    let before = rw steps at known.loop-group.invariant in
+    grind (default_tactic, common_steps, append_assoc)
+
+pub slices-impl-Pool-split_slices-returns-clause-ordered : goal.slices-impl-Pool-split_slices-returns-clause-ordered-goal
+slices-impl-Pool-split_slices-returns-clause-ordered generics known =
+    grind (default_tactic, common_steps, append-nil)

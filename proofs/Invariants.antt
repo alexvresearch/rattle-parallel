@@ -6,6 +6,7 @@ from Rattle.mapping.specs use CheckedRows, CheckedFold, survivors, TriesKept
 from Prim.Native.Nat use ◌+◌, ◌≤◌
 from native.List use length
 from std.List use map, [], ◌++◌
+from RattleLemmas.Lists use flat_map
 from std.Path use ◌≡◌
 
 abbrev pub ranges-compact : (generics : _) → goal.ranges-compact-given {0} generics
@@ -52,4 +53,25 @@ owned-consume_rows generics = record {
     done : (answer : _) → TriesKept (λ row value. value ≡ row.now) now.index now.row-iterator now.output answer
       → TriesKept (λ row value. value ≡ row.now) 0 now.args.rows [] answer;
   };
+}
+
+abbrev pub slices-checked_items : (generics : _) → goal.slices-checked_items-given {0} generics
+slices-checked_items generics = record {
+  loop-group = λ now. record {
+    bounded : now.total ≤ now.args.limit;
+    whole : now.total + length (flat_map (λ group. group.now) now.group-iterator)
+      ≡ length (flat_map (λ group. group.now) now.args.groups.now);
+  };
+}
+
+abbrev pub slices-append_slices : (generics : _) → goal.slices-append_slices-given {0} generics
+slices-append_slices generics = record {
+  loop-rest = λ now. flat_map (λ part. part.now) now.out.old ++ now.rest.now
+    ≡ flat_map (λ part. part.now) now.args.out.old ++ now.args.group.now;
+}
+
+abbrev pub slices-impl-Pool-split_slices : (generics : _) → goal.slices-impl-Pool-split_slices-given {0} generics
+slices-impl-Pool-split_slices generics = record {
+  loop-group = λ now. flat_map (λ part. part.now) now.parts ++ flat_map (λ group. group.now) now.group-iterator
+    ≡ flat_map (λ group. group.now) now.args.groups.now;
 }

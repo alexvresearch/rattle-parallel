@@ -29,6 +29,7 @@ mod ranges;
 mod reduce;
 mod scan;
 mod select;
+mod slices;
 mod sort;
 mod transform;
 mod unzip;

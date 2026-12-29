@@ -1,0 +1,50 @@
+use parallel::Pool;
+
+fn check(pool: &Pool, groups: &[&[usize]]) {
+    let total: usize = groups.iter().map(|group| group.len()).sum();
+    if total != 0 {
+        assert!(pool.split_slices(groups, total - 1).is_none());
+    }
+    let width = pool.block_size(total).max(1);
+    let mut expected = Vec::new();
+    for group in groups {
+        for i in 0..group.len().div_ceil(width) {
+            let (start, end) = parallel::block_bounds(group.len(), width, i);
+            expected.push(&group[start..end]);
+        }
+    }
+    let parts = pool.split_slices(groups, total).unwrap();
+    assert_eq!(parts, expected);
+    assert_eq!(pool.split_slices(groups, usize::MAX).unwrap(), expected);
+    let actual = pool.map_chunks(&parts, 1, |_, job| job[0].to_vec());
+    let mut joined = Vec::new();
+    for mut part in actual {
+        joined.append(&mut part);
+    }
+    let mut serial = Vec::new();
+    for group in groups {
+        for value in *group { serial.push(*value); }
+    }
+    assert_eq!(joined, serial);
+}
+
+fn main() {
+    let values: Vec<_> = (0usize..8193).collect();
+    let short = &values[41..44];
+    for budget in [1usize, 2, 4] {
+        for grain in [0usize, 13, 1024, usize::MAX] {
+            let pool = Pool::with_min_len(budget, grain);
+            check(&pool, &[]);
+            check(&pool, &[&[], &[]]);
+            check(&pool, &[short, short, &[], short]);
+            let groups = [short, &[], &values[..], &[], &values[1..2]];
+            let ((), ()) = pool.join(
+                || check(&pool, &groups),
+                || check(&pool, &[&values[..]]),
+            );
+            let single = pool.split_slices(&[&values[..]], values.len()).unwrap();
+            assert_eq!(single.len() > 1, pool.threads() > 1 && grain <= values.len() / 2);
+        }
+    }
+    println!("split slices passed");
+}

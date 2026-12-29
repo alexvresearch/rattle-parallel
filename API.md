@@ -14,6 +14,7 @@ thread. Do not depend on the order of its side effects.
 | `pool.threads()` | Read the available budget. Check this value if a workload needs a specific number of workers. |
 | `pool.partitions(len)` | Number of pieces for `map_partitions`. Zero for an empty input. At most eight per available thread. |
 | `pool.block_size(len)` (main) | Fixed chunk width for `len` items. Returns `len.div_ceil(pool.partitions(len).max(1))`, zero for empty input. |
+| `pool.split_slices(groups, limit)` (main) | Return [borrowed pieces](#when-one-group-contains-most-of-the-work) in input order as `Some(parts)`, or `None` if the combined length exceeds the element limit. |
 | `parallel::block_bounds(len, width, i)` (main) | Half-open range of fixed chunk `i`. Returns `(len, len)` for zero width or a block beyond the input. |
 | `parallel::bounds(len, parts, i)` | Half-open range `(start, end)` for part `i`. Earlier parts get any remainder. Returns `(len, len)` if `i >= parts`, including zero parts. |
 | `pool.map_partitions(xs, f)` | Call `f(start, slice)` once for each nonempty balanced partition. The first argument is an absolute element offset. |
@@ -43,6 +44,49 @@ recover that last range, `(16, 17)`, from a chunk callback's index.
 The next block starts and ends at 17. The helper also handles lengths
 and indices up to `usize::MAX` without wrapping. Use `bounds` for
 balanced offsets.
+
+### When one group contains most of the work
+
+The [shipping example](examples/split_orders.rt) prices 8,195 parcels,
+8,192 of them in a single order. On main, pass a slice of slices (`&[&[T]]`) to
+`split_slices`. The planner checks the cumulative element count against
+`limit` before splitting. Counts above `usize::MAX` also fail, even when
+the groups borrow the same data repeatedly.
+
+Each group starts a fresh sequence of pieces at width
+`pool.block_size(total)`. Empty groups add no pieces. A final short piece
+stays separate from the next group. With four available workers at
+the default grain, the example's width is 1,025 and the big order yields
+eight pieces. With one worker, each nonempty order stays whole. Reading
+the pieces in order gives all the inputs in outer and then inner order.
+
+Planning starts no jobs. To dispatch one piece per callback on the same
+pool, use `map_chunks(&parts, 1, ...)`. Each callback receives a one-entry
+slice and can access the piece at `job[0]`. Explicit width one avoids
+applying the grain again to the much shorter list of pieces. Callbacks can
+run serially. The example eagerly collects one vector per piece, then
+appends those vectors in order.
+
+The plan stores one borrowed slice per piece. A million singleton groups
+still require a million entries. For many small groups or general
+iterators, consider the existing `flat_map` path.
+
+### Reduce pieces without changing the answer
+
+Keep piece results in plan order. With an associative operation, reduce
+each piece from its first item, then combine those answers from left to
+right. Skip empty groups. If there are no items anywhere, the result is
+`None`. Concatenation is associative even though swapping its arguments
+can change the answer. Merging as callbacks finish can change its result.
+
+When every piece starts from a fresh seed, use a two-sided identity. For
+addition, a seed of ten per piece adds ten for every piece. Apply any
+one-time adjustment once, outside that repeated step.
+
+For subtraction, folding `[10, 4, 3, 1]` from the left gives 2. Reducing
+`[10, 4]` and `[3, 1]` separately gives 6 and 2, whose difference is 4.
+Use an ordered serial fold for such operations. Floating-point addition
+can also change when the grouping changes.
 
 ## Integer ranges
 

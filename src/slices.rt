@@ -1,0 +1,62 @@
+ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌ };
+ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from RattleLemmas.Lists use flat_map };
+ghost { from native.List use length };
+ghost { from std.List use ◌++◌ };
+ghost { from std.Path use ◌≡◌ };
+
+use crate::Pool;
+
+#[never_panics]
+fn checked_items<T>(groups: &[&[T]], limit: usize) -> Option<usize>
+    ensures size {
+        (n : _) → result ≡ Some n →
+          (n ≡ length (flat_map (λ group. group.now) groups.now)) × (n ≤ limit)
+    }
+    ensures over { result ≡ None → limit < length (flat_map (λ group. group.now) groups.now) }
+{
+    let mut total = 0usize;
+    for group in groups {
+        let n = group.len();
+        if n > limit - total {
+            return None;
+        }
+        total += n;
+    }
+    Some(total)
+}
+
+#[never_panics]
+fn append_slices<'a, T>(out: &mut Vec<&'a [T]>, group: &'a [T], width: usize)
+    ensures whole {
+        flat_map (λ part. part.now) out.new ≡ flat_map (λ part. part.now) out.old ++ group.now
+    }
+{
+    let mut rest = group;
+    while !rest.is_empty() {
+        let (front, back) = rest.split_at(rest.len().min(width.max(1)));
+        out.push(front);
+        rest = back;
+    }
+}
+
+impl Pool {
+    /// Split each group into borrowed pieces using the block size for the
+    /// combined input. Reject a total above the element limit before splitting.
+    pub fn split_slices<'a, T>(&self, groups: &[&'a [T]], limit: usize) -> Option<Vec<&'a [T]>>
+        ensures ordered {
+            (parts : _) → result ≡ Some parts →
+              (flat_map (λ part. part.now) parts ≡ flat_map (λ group. group.now) groups.now)
+              × (length (flat_map (λ group. group.now) groups.now) ≤ limit)
+        }
+        ensures over { result ≡ None → limit < length (flat_map (λ group. group.now) groups.now) }
+    {
+        let Some(total) = checked_items(groups, limit) else { return None; };
+        let width = self.block_size(total);
+        let mut parts = Vec::new();
+        for group in groups {
+            append_slices(&mut parts, *group, width);
+        }
+        Some(parts)
+    }
+}

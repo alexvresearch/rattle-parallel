@@ -3,6 +3,7 @@ mod Reductions where
 from Rattle.mapping.specs use Associative, Identity, folded, map_folded, merge, reduced
 from RattleGenerated.Prelude use Option, Some, None
 from RattleLemmas.Lists use flat_map
+from RattleOwnership.References use RefValue
 from RattleLemmas.Quantifiers use AllZip
 from std.List use List, [], ◌∷◌, ◌++◌, append-nil
 from std.Path use ◌≡◌, ◌∙◌, ap, refl, sym
@@ -88,3 +89,34 @@ mod _ {T U : Type 0} (map : T → U) (combine : U → U → U) (start : U)
         ∙ ap (λ it. map_folded map combine it (flat_map items blocks))
             (ap (combine total) here ∙ sym (afresh total (items block)))
         ∙ sym (map_folded-append total (items block) (flat_map items blocks))
+
+-- Supply (ordered pieces accepted).0 from Pool::split_slices. Each side
+-- can start with an already accumulated prefix. Neither the number of
+-- pieces nor the presence of empty original groups affects the result.
+pub split-slices-reduce : {T : Type 0} (function : T → T → T)
+    → Associative function → (total : Option T)
+    → (groups pieces : List (RefValue (List T)))
+    → flat_map (λ part. part.now) pieces ≡ flat_map (λ group. group.now) groups
+    → (before after : List (Option T))
+    → AllZip (λ group answer. answer ≡ reduced function group.now) groups before
+    → AllZip (λ part answer. answer ≡ reduced function part.now) pieces after
+    → folded (merge function) total after ≡ folded (merge function) total before
+split-slices-reduce function assoc total groups pieces ordered before after original planned =
+    reduce_blocks function assoc (λ part. part.now) total pieces after planned
+      ∙ ap (λ xs. merge function total (reduced function xs)) ordered
+      ∙ sym (reduce_blocks function assoc (λ group. group.now) total groups before original)
+
+-- A mapper can change the type. Restarting each piece with a seed now
+-- requires the seed to be a two-sided identity for the combining function.
+pub split-slices-map-reduce : {T U : Type 0} (project : T → U) (combine : U → U → U)
+    (start : U) → Associative combine → Identity combine start → (total : U)
+    → (groups pieces : List (RefValue (List T)))
+    → flat_map (λ part. part.now) pieces ≡ flat_map (λ group. group.now) groups
+    → (before after : List U)
+    → AllZip (λ group answer. answer ≡ map_folded project combine start group.now) groups before
+    → AllZip (λ part answer. answer ≡ map_folded project combine start part.now) pieces after
+    → folded combine total after ≡ folded combine total before
+split-slices-map-reduce project combine start assoc identity total groups pieces ordered before after original planned =
+    map_reduce_blocks project combine start assoc identity (λ part. part.now) total pieces after planned
+      ∙ ap (map_folded project combine total) ordered
+      ∙ sym (map_reduce_blocks project combine start assoc identity (λ group. group.now) total groups before original)
