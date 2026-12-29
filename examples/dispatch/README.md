@@ -1,10 +1,11 @@
-# Move a dispatch queue and shipping ledger to Rattle
+# Move a dispatch queue, shipping manifest and account ledger to Rattle
 
 Two callers share a local Bazel module. [Triage](triage/src/lib.rt) groups
 tickets by priority and keeps arrival order within a priority. [Intake](intake/src/lib.rt)
 replaces the queue with the present ticket IDs from a decoded batch. A bad
 row leaves the previous queue intact. The same intake library checks a
-shipping manifest against a truck's remaining capacity.
+shipping manifest against a truck's remaining capacity and posts signed
+amounts to an account.
 
 From the main checkout, run both applications in the pinned image.
 
@@ -60,6 +61,30 @@ up to `batch_size.max(1)` results plus worker bookkeeping. Later rows in
 the failing batch may already have run. Width one avoids speculative work.
 Queue replacement separately stages retained ticket IDs before committing.
 
+## Post signed amounts in order on main
+
+The [account example](load/src/main.rt) starts at 40 and posts 20, −70,
+90 and a malformed amount. The debit on row 1 would leave −10. The
+later credit and decoder error must not change that outcome. A parallel
+sum followed by a single balance check would miss the overdraft.
+
+Keep the decoder and pass one `Result<i64, usize>` per original row.
+Use integer minor units, such as cents, for the opening balance and
+every posting. [`intake::balance`](intake/src/lib.rt) applies checked
+addition before testing for an overdraft. It returns the closing balance
+or the first failing row's zero-based index and one of these reasons.
+
+| Reason | Meaning |
+| --- | --- |
+| `Some(Err(code))` | The decoder rejected this row. Code zero is valid. |
+| `Some(Ok(debt))` | The sum fits in `i64` and is negative. `debt` is that signed balance. |
+| `None` | The sum exceeds either signed 64-bit limit. |
+
+The opening value is supplied by the caller. Only postings are checked,
+so an empty batch returns the opening value unchanged. The input stays
+borrowed. The same staging bounds and callback restrictions as the
+shipping check apply. Update the stored balance only after success.
+
 ## Choose a replacement for a Rayon operation
 
 | Rayon 1.12 idiom | Parallel v0.3.1 | Parallel on main |
@@ -89,7 +114,7 @@ local checkout. Both revisions declare module version `0.3.1`.
 ```sh
 git clone https://github.com/alexvresearch/rattle-parallel.git
 cp -R rattle-parallel/examples/dispatch dispatch
-git -C rattle-parallel checkout 1f991b6379c34774675f8afed7b3406281f5ffd0
+git -C rattle-parallel checkout 406a07227fc41f4b0ca7a2c0764a307e69a4e7b4
 cd dispatch
 export RATTLE="$PWD/../upstream/rattle"
 bazel build --override_module=rattle="$RATTLE" \
@@ -101,19 +126,24 @@ bazel build --override_module=rattle="$RATTLE" \
 The first program checks the short queue batches, then compares 513
 tickets against a serial scan for each priority. It prints
 `513 tickets in priority and arrival order`.
-The second program checks remaining capacity and the first ledger failure
-against `checked_sub` in 2,340 cases. It also prints
+
+The second program compares 1,458 signed account results with a serial
+loop and checks that the input rows stay unchanged. It requests one,
+two and three threads, grains of 1, 4 and 1,024, and six batch sizes.
+For shipping, it checks remaining capacity and the first failure
+against `checked_sub` in 2,340 cases. It prints
 `queue replacement and original error indices match serial loading`.
 It checks the full queue and error after every batch, including an empty
 batch, skipped tickets, ticket zero, competing errors and a late failure.
 
 Build `//triage:triage` and `//intake:intake` explicitly to check the
 AnTT contracts on main. Triage proves a stable permutation by priority.
-Intake proves ordered replacement
-or the original error index and unchanged destination. Its
+Intake proves ordered replacement or the original error index and
+unchanged destination. Its
 [proofs](intake/proofs/Lib.antt) check both success and failure against
-the [serial queue and manifest rules](intake/specs/Lib.antt). Each proof
-starts with decoded rows. It does not verify a text parser. The binaries use
+the [serial queue, manifest and account rules](intake/specs/Lib.antt).
+For the account, the result contract assumes the pool call returns.
+The proof starts with decoded rows and excludes text parsing. The binaries use
 `proved = False` for runtime assertions with one, two and three requested
 threads. The `refresh` staging loop has runtime checks only. Its call to
 `triage::order` uses the proved sort. Building the binaries alone runs

@@ -67,3 +67,42 @@ pub fn remaining(
         },
     )
 }
+
+/// Post signed amounts in source order. A rejected row reports None for
+/// overflow, Some(Ok(debt)) for an overdraft or Some(Err(code)) for bad data.
+#[partial]
+pub fn balance(
+    pool: &parallel::Pool, rows: &[Result<i64, usize>], opening: i64, batch_size: usize,
+) -> Result<i64, parallel::IndexedError<Option<Result<i64, usize>>>>
+    ensures posted {
+        (final_balance : _) → result ≡ Ok final_balance → specs.Account 0 opening rows.now (Ok final_balance)
+    }
+    ensures rejected {
+        (failure : _) → result ≡ Err failure →
+          specs.Account 0 opening rows.now (Err (failure.index, failure.error))
+    }
+{
+    pool.try_map_fold_batched(
+        rows, batch_size, opening,
+        |_, row|
+            requires { ⊤ }
+            ensures { result ≡ specs.posting row.now }
+            panics_only_if { ⊥ }
+        {
+            match *row {
+                Ok(amount) => Ok(amount),
+                Err(code) => Err(Some(Err(code))),
+            }
+        },
+        |current, amount|
+            requires { ⊤ }
+            ensures { specs.Post current amount result }
+            panics_only_if { ⊥ }
+        {
+            match current.checked_add(amount) {
+                None => Err(None),
+                Some(next) => if next < 0 { Err(Some(Ok(next))) } else { Ok(next) },
+            }
+        },
+    )
+}

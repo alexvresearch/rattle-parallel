@@ -1,3 +1,5 @@
+from RattleIntegers.Integer use ℤ, pos, ◌+ℤ◌, ◌<ℤ◌, ◌≤ℤ◌
+from Rattle.core.specs.Numbers.Int use Fits, SomeIf
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from std.List use List, [], ◌∷◌, ◌++◌
@@ -32,3 +34,29 @@ Queue _ [] kept answer = answer ≡ Ok kept
 Queue index (Err code ∷ _) _ answer = answer ≡ Err (index, code)
 Queue index (Ok None ∷ rows) kept answer = Queue (index + 1) rows kept answer
 Queue index (Ok (Some ticket) ∷ rows) kept answer = Queue (index + 1) rows (kept ++ [ ticket ]) answer
+
+-- Preserve decoder errors separately from the two arithmetic failures.
+abbrev pub posting : Result ℤ ℕ → Result ℤ (Option (Result ℤ ℕ))
+posting (Ok amount) = Ok amount
+posting (Err code) = Err (Some (Err code))
+
+-- A signed sum must fit i64 before it can be compared with zero.
+abbrev pub Post : ℤ → ℤ → Result ℤ (Option (Result ℤ ℕ)) → Type 0
+Post balance amount (Ok next) =
+    SomeIf (Some next) (Fits 64 (balance +ℤ amount)) (balance +ℤ amount) × (pos 0 ≤ℤ next)
+Post balance amount (Err None) =
+    SomeIf None (Fits 64 (balance +ℤ amount)) (balance +ℤ amount)
+Post balance amount (Err (Some (Ok debt))) =
+    SomeIf (Some debt) (Fits 64 (balance +ℤ amount)) (balance +ℤ amount) × (debt <ℤ pos 0)
+Post _ _ (Err (Some (Err _))) = ⊥
+
+-- A successful posting advances by one row. Both rejection paths stop here.
+abbrev pub Account : ℕ → ℤ → List (Result ℤ ℕ) → Result ℤ (ℕ × Option (Result ℤ ℕ)) → Type 0
+Account _ balance [] answer = answer ≡ Ok balance
+Account index balance (Err code ∷ _) answer = answer ≡ Err (index, Some (Err code))
+Account index balance (Ok amount ∷ rest) answer =
+    (next : Result ℤ (Option (Result ℤ ℕ))) × Post balance amount next ×
+      elim next [
+        Err reason ↦ answer ≡ Err (index, reason)
+      | Ok value ↦ Account (index + 1) value rest answer
+      ]

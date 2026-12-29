@@ -2,7 +2,8 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
-from Rattle.intake.specs use Debit, Ledger, Queue, weight
+from RattleIntegers.Integer use ℤ
+from Rattle.intake.specs use Account, Debit, Ledger, Post, Queue, posting, weight
 from Rattle.mapping.specs use CheckedRows, TriesKept
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from std.List use List, [], ◌∷◌, ◌++◌
@@ -65,3 +66,37 @@ replace-returns-clause-queued known = λ ok.
 pub replace-returns-clause-rejected : goal.replace-returns-clause-rejected-goal
 replace-returns-clause-rejected known = λ failure failed.
     serial-queue 0 known.args.entries.now [] _ (known.try_filter_map_into.ensures.failed failure failed)
+
+-- Transfer the public checked-fold contract to the account's row-by-row rule.
+account : (index : ℕ) (balance : ℤ) (rows : List (Result ℤ ℕ))
+    (answer : Result ℤ (ℕ × Option (Result ℤ ℕ)))
+    → CheckedRows (λ at entry. Lift (entry ≡ posting at.1.now))
+        (λ args next. Lift (Post args.0 args.1 next)) index balance rows answer
+    → Account index balance rows answer
+account index balance [] answer same = same
+account index balance (Err code ∷ _) answer (Err _, read, Err _, same, failed) =
+    let decoded = read.lower in cc
+account index balance (_ ∷ _) answer (Err _, _, Ok _, same, _) = cc
+account index balance (Err code ∷ _) answer (Ok _, read, _, _, _) =
+    let decoded = read.lower in cc
+account index balance (Ok amount ∷ _) answer (Err _, read, Err _, _, _) =
+    let decoded = read.lower in cc
+account index balance (Ok amount ∷ rest) answer (Ok delta, read, Err reason, rejected, failed) =
+    let decoded = read.lower in
+    let same : delta ≡ amount = cc in
+    (Err reason, subst (λ it. Post balance it (Err reason)) same rejected.lower, failed)
+account index balance (Ok amount ∷ rest) answer (Ok delta, read, Ok next, posted, later) =
+    let decoded = read.lower in
+    let same : delta ≡ amount = cc in
+    (Ok next, subst (λ it. Post balance it (Ok next)) same posted.lower,
+      account (index + 1) next rest answer later)
+
+pub balance-returns-clause-posted : goal.balance-returns-clause-posted-goal
+balance-returns-clause-posted known = λ final ok.
+    account 0 known.args.opening known.args.rows.now (Ok final)
+      (known.try_map_fold_batched.ensures.success final ok)
+
+pub balance-returns-clause-rejected : goal.balance-returns-clause-rejected-goal
+balance-returns-clause-rejected known = λ failure failed.
+    account 0 known.args.opening known.args.rows.now (Err (failure.index, failure.error))
+      (known.try_map_fold_batched.ensures.failure failure failed)

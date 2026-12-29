@@ -42,7 +42,65 @@ fn check_manifest(pool: &Pool, entries: &[Entry]) {
     }
 }
 
+type Posting = Result<i64, usize>;
+type Rejection = Option<Result<i64, usize>>;
+
+fn serial_balance(rows: &[Posting], mut balance: i64) -> Result<i64, (usize, Rejection)> {
+    for (index, row) in rows.iter().enumerate() {
+        let amount = match *row {
+            Ok(value) => value,
+            Err(code) => return Err((index, Some(Err(code)))),
+        };
+        balance = match balance.checked_add(amount) {
+            None => return Err((index, None)),
+            Some(next) => next,
+        };
+        if balance < 0 {
+            return Err((index, Some(Ok(balance))));
+        }
+    }
+    Ok(balance)
+}
+
+fn check_balance(pool: &Pool, rows: &[Posting], opening: i64, expected: Result<i64, (usize, Rejection)>) {
+    let original: Vec<_> = rows.iter().map(|row| *row).collect();
+    assert_eq!(serial_balance(rows, opening), expected);
+    for width in [0usize, 1, 2, 3, 8, usize::MAX] {
+        let actual = intake::balance(pool, rows, opening, width).map_err(|e| (e.index, e.error));
+        assert_eq!(actual, expected);
+        assert_eq!(rows, &original[..]);
+    }
+}
+
+fn check_accounts() {
+    for threads in [1usize, 2, 3] {
+        for grain in [1usize, 4, 1024] {
+            let pool = Pool::with_min_len(threads, grain);
+            check_balance(&pool, &[], 40, Ok(40));
+            check_balance(&pool, &[Ok(20), Ok(-60), Ok(7)], 40, Ok(7));
+            check_balance(&pool, &[Ok(1), Ok(-1)], i64::MAX - 1, Ok(i64::MAX - 1));
+            check_balance(&pool, &[Ok(i64::MIN)], i64::MAX, Err((0, Some(Ok(-1)))));
+            check_balance(&pool, &[Ok(-1)], i64::MIN, Err((0, None)));
+            // A later credit or malformed amount cannot repair an overdraft.
+            check_balance(&pool, &[Ok(20), Ok(-70), Ok(90), Err(7)], 40, Err((1, Some(Ok(-10)))));
+            for first in [0usize, 1, 2, 7, 8, 15, 16] {
+                let mut rows = vec![Ok(0i64); 18];
+                rows[first] = Ok(-1);
+                rows[first + 1] = Err(0);
+                check_balance(&pool, &rows, 0, Err((first, Some(Ok(-1)))));
+                rows[first] = Ok(1);
+                check_balance(&pool, &rows, i64::MAX, Err((first, None)));
+                rows[first] = Err(0);
+                rows[first + 1] = Ok(-1);
+                check_balance(&pool, &rows, 0, Err((first, Some(Err(0)))));
+            }
+        }
+    }
+}
+
 fn main() {
+    check_accounts();
+    println!("signed balances and first rejected rows match the serial account");
     for threads in [1usize, 2, 3] {
         let pool = Pool::with_min_len(threads, 1);
         let ledger = [Ok(Some(5usize)), Ok(None), Ok(Some(6)), Err(17usize)];
