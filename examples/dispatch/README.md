@@ -6,12 +6,32 @@ replaces the queue with the present ticket IDs from a decoded batch. A bad
 row leaves the previous queue intact. The same intake library checks a
 shipping manifest against a truck's remaining capacity.
 
-From the Parallel checkout, run the two applications in the pinned image.
+From the main checkout, run both applications in the pinned image.
 
 ```sh
 ./run examples/dispatch/load/src/main.rt
 ./run examples/dispatch/queue/src/main.rt
 ```
+
+## Refresh a short queue on either revision
+
+For a Rayon `par_iter().map(decode).collect()` that returns a fallible
+vector of optional tickets, keep the old queue until decoding succeeds.
+[`refresh`](queue/src/main.rt) uses `try_map` to stage one optional ticket
+per input. On success it moves the present tickets into a new vector,
+sorts by priority and replaces the queue. Two tickets with priority 2
+arrive as IDs 8 then 3. They stay in that order. On failure even skipped
+rows count toward the error index. The example checks every possible
+first failure in a 17-row batch and keeps the last good queue.
+
+Reuse one `Pool::with_min_len(threads, 1)` across batches. Grain one lets a
+short batch split when workers are available. It does not guarantee a
+speedup. The default grain of 1,024 would keep these small maps serial.
+During compaction, allow room for the old queue, the decoded vector
+and the next queue. Parallel mapping can also hold per-block vectors.
+On main, if you only need the retained IDs in arrival order,
+[`replace`](intake/src/lib.rt) combines filtering and transactional
+replacement in one call.
 
 ## Migrate a serial shipping check
 
@@ -50,7 +70,8 @@ Queue replacement separately stages retained ticket IDs before committing.
 | [`try_reduce`](https://docs.rs/rayon/1.12.0/rayon/iter/trait.ParallelIterator.html#method.try_reduce) with fallible mapping | Stage with `try_map` before reducing | `try_map_reduce` accepts a fallible map and an infallible associative combine |
 | Checked serial `try_fold` after parallel mapping | Stage decoded rows and fold on the caller | `try_map_fold_batched` checks each update and skips later batches |
 
-Rayon can return any of several competing errors in `try_reduce`.
+Rayon can return any of several competing errors in `try_reduce` or
+[collection into a `Result`](https://docs.rs/rayon/1.12.0/rayon/iter/trait.FromParallelIterator.html).
 Parallel's fallible maps report the lowest failing source index. Skips
 still count. In the [load check](load/src/main.rt), a skip and a ticket
 precede two errors. The error at index 2 wins even if the later job finishes
@@ -68,39 +89,45 @@ local checkout. Both revisions declare module version `0.3.1`.
 ```sh
 git clone https://github.com/alexvresearch/rattle-parallel.git
 cp -R rattle-parallel/examples/dispatch dispatch
-git -C rattle-parallel checkout 423acc58bcc3c82eab762a6615c3b901a48f7986
+git -C rattle-parallel checkout 1f991b6379c34774675f8afed7b3406281f5ffd0
 cd dispatch
 export RATTLE="$PWD/../upstream/rattle"
 bazel build --override_module=rattle="$RATTLE" \
-    //triage:triage //intake:intake //queue:queue //load:load
+    //triage:triage //queue:queue //intake:intake //load:load
 ./bazel-bin/queue/queue
 ./bazel-bin/load/load
 ```
 
-The first program compares 513 tickets against a serial scan for each
-priority. It prints `513 tickets in priority and arrival order`.
+The first program checks the short queue batches, then compares 513
+tickets against a serial scan for each priority. It prints
+`513 tickets in priority and arrival order`.
 The second program checks remaining capacity and the first ledger failure
 against `checked_sub` in 2,340 cases. It also prints
 `queue replacement and original error indices match serial loading`.
 It checks the full queue and error after every batch, including an empty
 batch, skipped tickets, ticket zero, competing errors and a late failure.
 
-Build the library targets explicitly to check the AnTT contracts. Triage
-proves a stable permutation by priority. Intake proves ordered replacement
+Build `//triage:triage` and `//intake:intake` explicitly to check the
+AnTT contracts on main. Triage proves a stable permutation by priority.
+Intake proves ordered replacement
 or the original error index and unchanged destination. Its
-[ledger proof](intake/proofs/Lib.antt) checks both success and failure
-against the [serial manifest rule](intake/specs/Lib.antt). The proof
+[proofs](intake/proofs/Lib.antt) check both success and failure against
+the [serial queue and manifest rules](intake/specs/Lib.antt). Each proof
 starts with decoded rows. It does not verify a text parser. The binaries use
 `proved = False` for runtime assertions with one, two and three requested
-threads. Building the binaries alone runs no proof checks.
+threads. The `refresh` staging loop has runtime checks only. Its call to
+`triage::order` uses the proved sort. Building the binaries alone runs
+no proof checks.
 
 ## Try the stable sort with v0.3.1
 
-The priority queue also ran against v0.3.1 and reproduced the same order
-for all 513 tickets. The caller proofs were checked against the main
-revision above. On v0.3.1 the separate proof build remains unverified.
-The release lacks `try_filter_map_into` and `try_map_fold_batched`, so build just the priority queue
-from the same application directory.
+The same triage proof and queue program passed on v0.3.1 and the main
+revision above. Both revisions produced the same order for 513 tickets
+and preserved the previous queue in every failing short batch.
+
+The release lacks `try_filter_map_into` and `try_map_fold_batched`, so build
+just the priority queue and triage library from the same application
+directory.
 
 ```sh
 git -C ../rattle-parallel checkout 278191467d9c008f739502002d8f487b140d3ad3

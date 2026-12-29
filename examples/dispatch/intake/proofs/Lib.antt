@@ -1,11 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
-from RattleGenerated.Prelude use Err, None, Ok, Option, Result
-from Rattle.intake.specs use Debit, Ledger, weight
-from Rattle.mapping.specs use CheckedRows
+from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
+from Rattle.intake.specs use Debit, Ledger, Queue, weight
+from Rattle.mapping.specs use CheckedRows, TriesKept
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use subst, ◌≡◌
 from std.Logic use Lift
 use Rattle.intake.crate.needs {𝓁} as goal
@@ -43,3 +43,25 @@ pub remaining-returns-clause-failed : goal.remaining-returns-clause-failed-goal
 remaining-returns-clause-failed known = λ failure failed.
     serial 0 known.args.capacity known.args.entries.now (Err (failure.index, failure.error))
       (known.try_map_fold_batched.ensures.failure failure failed)
+
+serial-queue : (index : ℕ) (rows : List (Result (Option ℕ) ℕ)) (kept : List ℕ)
+    (answer : Result (List ℕ) (ℕ × ℕ))
+    → TriesKept (λ row value. Lift (value ≡ row.now)) index rows kept answer
+    → Queue index rows kept answer
+serial-queue index [] kept answer same = same
+serial-queue index (row ∷ rows) kept answer (Err code, read, same) =
+    subst (λ it. Queue index (it ∷ rows) kept answer) read.lower same
+serial-queue index (row ∷ rows) kept answer (Ok None, read, later) =
+    subst (λ it. Queue index (it ∷ rows) kept answer) read.lower
+      (serial-queue (index + 1) rows kept answer later)
+serial-queue index (row ∷ rows) kept answer (Ok (Some ticket), read, later) =
+    subst (λ it. Queue index (it ∷ rows) kept answer) read.lower
+      (serial-queue (index + 1) rows (kept ++ [ ticket ]) answer later)
+
+pub replace-returns-clause-queued : goal.replace-returns-clause-queued-goal
+replace-returns-clause-queued known = λ ok.
+    serial-queue 0 known.args.entries.now [] _ (known.try_filter_map_into.ensures.kept ok)
+
+pub replace-returns-clause-rejected : goal.replace-returns-clause-rejected-goal
+replace-returns-clause-rejected known = λ failure failed.
+    serial-queue 0 known.args.entries.now [] _ (known.try_filter_map_into.ensures.failed failure failed)

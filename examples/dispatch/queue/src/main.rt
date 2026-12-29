@@ -1,5 +1,48 @@
 use parallel::Pool;
 
+type Ticket = (usize, usize);
+type Entry = Result<Option<Ticket>, usize>;
+
+// Works on v0.3.1 and main. Commit only after every row has decoded.
+fn refresh(pool: &Pool, rows: &[Entry], queue: &mut Vec<Ticket>) -> Result<(), (usize, usize)> {
+    let decoded = match pool.try_map(rows, |row| *row) {
+        Ok(items) => items,
+        Err(e) => return Err((e.index, e.error)),
+    };
+    let mut next = Vec::new();
+    for item in decoded {
+        match item {
+            Some(ticket) => next.push(ticket),
+            None => {}
+        }
+    }
+    triage::order(pool, &mut next);
+    *queue = next;
+    Ok(())
+}
+
+fn small_batches(pool: &Pool) {
+    let mut queue = vec![(2usize, 100usize)];
+    let ready = [Ok(Some((2, 8))), Ok(None), Ok(Some((1, 9))), Ok(Some((2, 3)))];
+    assert_eq!(refresh(pool, &ready, &mut queue), Ok(()));
+    // Arrival order breaks ties, even when ticket IDs run backwards.
+    let expected = vec![(1, 9), (2, 8), (2, 3)];
+    assert_eq!(queue, expected);
+    for failed in 0usize..17 {
+        let mut batch: Vec<Entry> = (0usize..17).map(|i| {
+            if i % 3 == 0 { Ok(None) } else { Ok(Some((i % 2, i))) }
+        }).collect();
+        batch[failed] = Err(7);
+        if failed < 16 {
+            batch[16] = Err(1);
+        }
+        assert_eq!(refresh(pool, &batch, &mut queue), Err((failed, 7)));
+        assert_eq!(queue, expected);
+    }
+    assert_eq!(refresh(pool, &[], &mut queue), Ok(()));
+    assert!(queue.is_empty());
+}
+
 fn main() {
     // Each ticket has a priority and its arrival number.
     let tickets: Vec<_> = (0usize..513).map(|i| (i % 4, i)).collect();
@@ -13,6 +56,7 @@ fn main() {
     }
     for threads in [1usize, 2, 3] {
         let pool = Pool::with_min_len(threads, 1);
+        small_batches(&pool);
         let mut queue = tickets.clone();
         triage::order(&pool, &mut queue);
         assert_eq!(queue, expected);

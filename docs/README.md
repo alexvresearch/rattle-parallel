@@ -28,6 +28,7 @@ where to split the work.
 | Stop validation at the first bad batch and keep the previous data | `collect_into_vec_batched` (main) | [Inventory import](../examples/inventory_import.rt) |
 | Return the first bad field with its position | `try_map` | [Parsing](../examples/parse.rt) |
 | Skip blanks and report the first malformed reading | `try_filter_map` (main) | [Optional readings](../examples/optional_readings.rt) |
+| Refresh a short queue and keep priority ties in arrival order | `try_map` and `sort_by_key` | [Dispatch on v0.3.1 and main](../examples/dispatch/README.md#refresh-a-short-queue-on-either-revision) |
 | Deduct shipment weights and report the first failure | `try_map_fold_batched` (main) | [Dispatch migration](../examples/dispatch/README.md) |
 | Catch the first invalid amount or overdraft in a ledger | `try_map_fold` (main) | [Ledger balance](../examples/ledger_balance.rt) |
 | Validate a file in batches and stop after the first bad batch | `try_map_fold_batched` (main) | [Validate records](../examples/check_batch.rt) |

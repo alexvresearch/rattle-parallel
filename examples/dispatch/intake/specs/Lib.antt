@@ -1,6 +1,6 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌∷◌, ◌++◌
 from std.Path use ◌≡◌
 
 -- Missing shipments use no space. Keep decoder error codes, including zero.
@@ -24,3 +24,11 @@ Ledger index free (row ∷ rest) answer =
     | Ok amount ↦ ((amount ≤ free → Ledger (index + 1) (free - amount) rest answer)
         × (free < amount → answer ≡ Err (index, None)))
     ]
+
+-- Serial queue replacement. Every row consumes an index, even a skipped
+-- ticket. Only a fully decoded batch yields a replacement queue.
+abbrev pub Queue : ℕ → List (Result (Option ℕ) ℕ) → List ℕ → Result (List ℕ) (ℕ × ℕ) → Type 0
+Queue _ [] kept answer = answer ≡ Ok kept
+Queue index (Err code ∷ _) _ answer = answer ≡ Err (index, code)
+Queue index (Ok None ∷ rows) kept answer = Queue (index + 1) rows kept answer
+Queue index (Ok (Some ticket) ∷ rows) kept answer = Queue (index + 1) rows (kept ++ [ ticket ]) answer

@@ -17,6 +17,11 @@ pub fn replace(
         (failure : _) → result ≡ Err failure →
           mapping_specs.TriesKept (λ row answer. Lift (answer ≡ row.now)) 0 entries.now [] (Err (failure.index, failure.error))
     }
+    ensures queued { result ≡ Ok tt → specs.Queue 0 entries.now [] (Ok queue.new) }
+    ensures rejected {
+        (failure : _) → result ≡ Err failure →
+          specs.Queue 0 entries.now [] (Err (failure.index, failure.error))
+    }
     ensures preserved { (failure : _) → result ≡ Err failure → queue.new ≡ queue.old }
 {
     pool.try_filter_map_into(entries, queue, |entry|
