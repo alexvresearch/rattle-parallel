@@ -137,8 +137,12 @@ vectors and move their results into the destination in partition order.
 [Repeated batches](examples/filtered_batches.rt) show all three APIs.
 
 Both error types live under `parallel`. Each fallible partition stops at
-its first error. Other partitions can still run. A failure does not roll back
-effects. See [the parsing example](examples/parse.rt).
+its first error. On main, `try_map`, `try_for_each`, `try_filter_map` and
+`try_filter_map_into` share the lowest failure index between workers.
+Before starting another row, a worker can stop if it has reached or passed
+that index. Earlier rows still run and an earlier failure takes priority.
+Calls already in progress can finish. A failure does not roll back effects.
+See [the parsing example](examples/parse.rt).
 
 [`try_filter_map`](examples/optional_readings.rt) takes a callback from
 `&T` to `Result<Option<U>, E>` and returns `Result<Vec<U>, IndexedError<E>>`.
@@ -297,7 +301,8 @@ batch of only skips clears the destination. On error the old contents
 stay intact. The pool stages retained values until the batch succeeds.
 
 Both terminals report the lowest failing index in the original slice.
-Earlier filters and skips still count toward that index. A later partition
+Earlier filters and skips still count toward that index. Workers check
+for earlier failures before each new source row. A later partition
 may have run callbacks before the error is returned, so keep external
 side effects out of validation. The [readings example](examples/validated_readings.rt)
 shows an earlier range error taking precedence over a later parse error.

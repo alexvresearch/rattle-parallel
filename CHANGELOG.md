@@ -8,6 +8,10 @@
   `try_collect_owned`. Keep present values in order or recover the first
   rejected record and its staged index without cloning.
 
+- Stop unbatched fallible collection early when another worker reports a
+  lower error index. [Validation pipelines](examples/validated_readings.rt)
+  still return the first bad row and keep the previous output on failure.
+
 - Recover the source range of any fixed-width chunk with
   [`block_bounds`](examples/block_peaks.rt), including a short final chunk.
 

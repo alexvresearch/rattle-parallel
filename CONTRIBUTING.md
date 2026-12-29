@@ -96,6 +96,13 @@ For `try_filter_map_into`, success gives the exact retained sequence and
 bounds its length by the input length. Failure leaves the vector unchanged
 and reports the earliest failing input with an index inside the slice.
 
+The unbatched fallible collectors treat the shared index as a hint.
+A worker reports its first failure or hands back the retained prefix
+and the slice it has yet to visit. The caller processes reports in order,
+finishing each unvisited suffix until it encounters a failure. This proves
+the same ordered result for any cutoff reads. The [callback tests](tests/try_iter_cutoff.rt)
+measure extra visits and exercise overlapping failures.
+
 A new pool has at least one thread and at most the budget. The system can
 refuse to start some of them, so no contract promises the full budget.
 `partitions` gives the exact number of pieces for the pool's settings.

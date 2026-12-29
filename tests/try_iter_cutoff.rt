@@ -1,0 +1,161 @@
+use parallel::{IndexedError, Pool};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+// Every block fails on its first callback. A worker that has already
+// reported a failure can skip all its subsequent higher blocks.
+fn surplus(pool: &Pool) {
+    let rows: Vec<_> = (0usize..4096).collect();
+    let width = pool.block_size(rows.len());
+    let blocks = rows.len().div_ceil(width);
+    let calls = AtomicUsize::new(0);
+    let error = pool.par_iter(&rows)
+        .try_filter_map(|row| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            Err::<Option<usize>, _>(*row + 10)
+        }).collect().unwrap_err();
+    assert_eq!(error, IndexedError { index: 0, error: 10 });
+    let visits = calls.load(Ordering::Relaxed);
+    // A descending dispatch can reach every block before its cutoff.
+    assert!(visits >= 1 && visits <= blocks);
+    println!("{} workers, {blocks} blocks, {} surplus calls", pool.threads(), visits - 1);
+}
+
+fn main() {
+    for workers in [1usize, 2, 3, 5] {
+        let pool = Pool::with_min_len(workers, 1);
+        surplus(&pool);
+        boundaries(&pool);
+        if workers == 2 {
+            overlap(&pool, false);
+            overlap(&pool, true);
+        }
+    }
+}
+
+struct Tracked<'a> {
+    source: usize,
+    drops: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Tracked<'a> {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+// Let a worker already inside a callback observe another block discarding
+// its prefix. A timeout also permits execution on a single available CPU.
+fn wait_for(signal: &AtomicUsize) -> bool {
+    let started = std::time::Instant::now();
+    while signal.load(Ordering::SeqCst) == 0 {
+        if started.elapsed().as_nanos() >= 50_000_000 {
+            return false;
+        }
+    }
+    true
+}
+
+fn overlap(pool: &Pool, later_fails_first: bool) {
+    let rows: Vec<_> = (0usize..1024).collect();
+    let width = pool.block_size(rows.len());
+    if width == rows.len() {
+        println!("observed overlap false (serial execution)");
+        return;
+    }
+    let drops: Vec<_> = rows.iter().map(|_| AtomicUsize::new(0)).collect();
+    let visits: Vec<_> = rows.iter().map(|_| AtomicUsize::new(0)).collect();
+    let earlier_started = AtomicUsize::new(0);
+    let later_started = AtomicUsize::new(0);
+    let participants = AtomicUsize::new(0);
+    let observed = AtomicUsize::new(0);
+    let previous = AtomicUsize::new(0);
+    let mut out = Vec::with_capacity(8);
+    out.push(Tracked { source: 5000, drops: &previous });
+    let capacity = out.capacity();
+    let failure = pool.par_iter(&rows)
+        .try_filter_map(|i| {
+            visits[*i].fetch_add(1, Ordering::Relaxed);
+            if *i == 1 {
+                earlier_started.fetch_add(1, Ordering::SeqCst);
+                if wait_for(&later_started) && later_fails_first {
+                    let index = later_started.load(Ordering::SeqCst);
+                    if wait_for(&drops[index]) {
+                        observed.fetch_add(index, Ordering::Relaxed);
+                    }
+                }
+            } else if *i >= width && *i % width == 0 && participants.fetch_add(1, Ordering::SeqCst) == 0 {
+                // Only one later block participates. Publish its start index
+                // after both callbacks have entered the rendezvous.
+                if wait_for(&earlier_started) {
+                    later_started.fetch_add(*i, Ordering::SeqCst);
+                    if !later_fails_first && wait_for(&drops[0]) {
+                        observed.fetch_add(*i, Ordering::Relaxed);
+                    }
+                }
+            }
+            if *i % width == 1 {
+                return Err(Tracked { source: *i, drops: &drops[*i] });
+            }
+            Ok(Some(Tracked { source: *i, drops: &drops[*i] }))
+        }).collect_into_vec(&mut out).unwrap_err();
+    assert_eq!(failure.index, 1);
+    assert_eq!(failure.error.source, 1);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].source, 5000);
+    assert_eq!(out.capacity(), capacity);
+    assert_eq!(previous.load(Ordering::Relaxed), 0);
+    let other = observed.load(Ordering::Relaxed);
+    let concurrent = other > 0;
+    if concurrent {
+        assert_eq!(visits[other + 1].load(Ordering::Relaxed), usize::from(later_fails_first));
+    }
+    for i in 0..rows.len() {
+        let calls = visits[i].load(Ordering::Relaxed);
+        assert!(calls <= 1);
+        if i <= 1 {
+            assert_eq!(calls, 1);
+        }
+        // Every visited row constructs one owned value or error. Only the
+        // lowest error is still live, including when another failed first.
+        assert_eq!(drops[i].load(Ordering::Relaxed) + usize::from(i == 1), calls);
+    }
+    drop(failure);
+    for i in 0..rows.len() {
+        assert_eq!(drops[i].load(Ordering::Relaxed), visits[i].load(Ordering::Relaxed));
+    }
+    println!("later failure first requested {later_fails_first}, observed overlap {concurrent}");
+}
+
+fn boundaries(pool: &Pool) {
+    let rows: Vec<_> = (0usize..257).collect();
+    let width = pool.block_size(rows.len());
+    for cut in (width..rows.len()).step_by(width) {
+        for first in [cut - 1, cut, cut + 1] {
+            let calls: Vec<_> = rows.iter().map(|_| AtomicUsize::new(0)).collect();
+            let result = pool.par_iter(&rows)
+                .filter(|i| {
+                    calls[**i].fetch_add(1, Ordering::Relaxed);
+                    **i == first || **i % 3 != 0
+                })
+                .try_filter_map(|i| {
+                    if *i > first { Err(*i + 1000) }
+                    else if *i != first && *i % 7 == 0 { Ok(None) }
+                    else { Ok(Some(*i)) }
+                })
+                .try_filter_map(|i| if i == first { Err(i + 2000) } else { Ok(Some(i)) })
+                .collect();
+            if first < rows.len() {
+                assert_eq!(result, Err(IndexedError { index: first, error: first + 2000 }));
+            } else {
+                assert_eq!(result.unwrap(), (0usize..257).filter(|i| i % 3 != 0 && i % 7 != 0).collect::<Vec<_>>());
+            }
+            for i in 0..rows.len() {
+                let count = calls[i].load(Ordering::Relaxed);
+                assert!(count <= 1);
+                if i <= first {
+                    assert_eq!(count, 1);
+                }
+            }
+        }
+    }
+}

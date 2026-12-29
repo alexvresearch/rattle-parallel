@@ -184,6 +184,33 @@ Wrapped post input (Ok None) = ⊥
 Wrapped post input (Ok (Some value)) = post input (Ok value)
 Wrapped post input (Err error) = post input (Err error)
 
+-- A paused block retains exactly the values before its unvisited suffix.
+-- An error is final. An atomic hint never serves as evidence of an error.
+abbrev pub Report : Type 0 → Type 0 → Type 0 → Type 0
+Report T U E = Result (List U) (ℕ × E) × ℕ × RefValue (List T)
+
+abbrev pub Fits : {T U E : Type 0} → ℕ → List (Report T U E) → Type 0
+Fits _ [] = Unit
+Fits end (part ∷ rest) = (part.1 + length part.2.now ≤ end) × Fits end rest
+
+mod _ {T U E : Type 0} (post : RefValue T → Result (Option U) E → Type 0) where
+  abbrev pub Resume : Report T U E → Result (List U) (ℕ × E) → Type 0
+  Resume (Err error, _, _) answer = answer ≡ Err error
+  Resume (Ok kept, index, tail) answer = TriesKept post index tail.now kept answer
+
+  abbrev pub Prefix : ℕ → List T → List U → Report T U E → Type 0
+  Prefix base inputs kept part =
+      (answer : Result (List U) (ℕ × E)) → Resume part answer → TriesKept post base inputs kept answer
+
+  abbrev pub Settled : List (List U) → List (Report T U E) → Result (List (List U)) (ℕ × E) → Type 0
+  Settled chunks [] answer = answer ≡ Ok chunks
+  Settled chunks (part ∷ rest) answer =
+      (value : Result (List U) (ℕ × E)) × Resume part value ×
+        elim value [
+          Err error ↦ answer ≡ Err error
+        | Ok kept ↦ Settled (chunks ++ [ kept ]) rest answer
+        ]
+
 -- Every part that succeeded, or the first failure among them.
 abbrev pub gathered : {U E : Type 0} → List U → List (Result U E) → Result (List U) E
 gathered done [] = Ok done

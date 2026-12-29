@@ -13,6 +13,8 @@ ghost { from std.List use [], ◌++◌ };
 ghost { from std.Path use ◌≡◌ };
 ghost { from Rattle.core.specs.Traits.Clone use IsEquality };
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 /// Call `f` once per input on this thread and return the outputs in order.
 fn map_each<T, U: Drop, F: Drop + Fn<0>(&T) -> U>(inputs: &[T], f: &F) -> Vec<U>
     requires { All (Accepts (record { pre = F-Fn.pre; post = F-Fn.post }) f.now) inputs.now }
@@ -812,50 +814,76 @@ pub fn filter_into<T: Clone + Drop + Send + Sync, F: Drop + Fn<0>(&T) -> bool + 
     );
 }
 
-/// Advance the source index even when the callback skips an item.
+/// A cutoff is a hint. Keep the prefix and the exact tail for the ordered join.
+/// Without a cutoff the loop finishes the block or returns its first error.
 #[partial]
 fn try_each<'a, T, U: Drop, E: Drop, F: Drop + Fn<0>(&'a T) -> Result<Option<U>, E>>(
     base: usize,
     end: usize,
     inputs: &'a [T],
-    reserve_all: bool,
+    prefix: Vec<U>,
+    cutoff: Option<&AtomicUsize>,
     f: &F,
-) -> Result<Vec<U>, (usize, E)>
+) -> (Result<Vec<U>, (usize, E)>, usize, &'a [T])
     requires fits { base + length inputs.now ≤ end }
     requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
-    ensures tried { specs.TriesKept (F-Fn.post f.now) base inputs.now [] result }
+    ensures within { result.1 + length result.2.now ≤ end }
+    ensures report { specs.Prefix (F-Fn.post f.now) base inputs.now prefix result }
+    ensures tried { cutoff ≡ None → specs.TriesKept (F-Fn.post f.now) base inputs.now prefix result.0 }
     panics_only_if {
         ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
           ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
     }
 {
-    let mut outputs = Vec::with_capacity(if reserve_all { inputs.len() } else { 0 });
+    let mut outputs = prefix;
     let mut index = base;
-    for input in inputs {
+    let mut rest = inputs;
+    while let Some((input, tail)) = rest.split_first() {
+        if let Some(limit) = cutoff {
+            if index >= limit.load(Ordering::Relaxed) {
+                return (Ok(outputs), index, rest);
+            }
+        }
         match f(input) {
             Ok(item) => {
                 if let Some(value) = item {
                     outputs.push(value);
                 }
             }
-            Err(error) => return Err((index, error)),
+            Err(error) => {
+                if let Some(limit) = cutoff {
+                    limit.fetch_min(index, Ordering::Relaxed);
+                }
+                return (Err((index, error)), index, rest);
+            }
         }
         index += 1;
+        rest = tail;
     }
-    Ok(outputs)
+    (Ok(outputs), index, rest)
 }
 
-/// Take the value out of every part, or return the first failure.
+/// An earlier error discards every later report. Otherwise finish only
+/// unvisited rows, even if a worker read an arbitrarily small cutoff.
 #[partial]
 #[never_panics]
-fn gather<U: Drop, E: Drop>(parts: Vec<Result<U, E>>) -> Result<Vec<U>, E>
-    ensures { result ≡ specs.gathered [] parts }
+fn gather<'a, T, U: Drop, E: Drop, F: Drop + Fn<0>(&'a T) -> Result<Option<U>, E>>(
+    parts: Vec<(Result<Vec<U>, (usize, E)>, usize, &'a [T])>, end: usize, f: &F,
+) -> Result<Vec<Vec<U>>, (usize, E)>
+    requires fits { specs.Fits end parts }
+    requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+    requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures { specs.Settled (F-Fn.post f.now) [] parts result }
 {
     let mut done = Vec::with_capacity(parts.len());
     for part in parts {
-        match part {
-            Ok(value) => done.push(value),
+        match part.0 {
             Err(error) => return Err(error),
+            Ok(prefix) => match try_each(part.1, end, part.2, prefix, None, f).0 {
+                Ok(values) => done.push(values),
+                Err(error) => return Err(error),
+            },
         }
     }
     Ok(done)
@@ -877,20 +905,25 @@ fn try_parts<'a, T: Sync, U: Send + Drop, E: Send + Drop, F: Drop + Fn<0>(&'a T)
     ensures tried { specs.TriesKept (F-Fn.post f) 0 inputs.now [] (specs.flattened result) }
 {
     let total = inputs.len();
+    let cutoff = AtomicUsize::new(total);
     let jobs = numbered(inputs, size);
     let parts = workers.map(
         &jobs,
         |job|
             requires fits { job.now.0 + length job.now.1.now ≤ total.now }
             requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
-            ensures { specs.TriesKept (F-Fn.post f.now) job.now.0 job.now.1.now [] result }
+            ensures within { result.1 + length result.2.now ≤ total.now }
+            ensures report { specs.Prefix (F-Fn.post f.now) job.now.0 job.now.1.now [] result }
             panics_only_if {
                 ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
                   ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
             }
-        { try_each(job.0, total, job.1, reserve_all, &f) },
+        {
+            let prefix = Vec::with_capacity(if reserve_all { job.1.len() } else { 0 });
+            try_each(job.0, total, job.1, prefix, Some(&cutoff), &f)
+        },
     );
-    gather(parts)
+    gather(parts, total, &f)
 }
 
 /// Gather each block's retained values in order or return the first failure.
@@ -911,7 +944,8 @@ pub fn try_collect<'a, T: Sync, U: Send + Drop, E: Send + Drop, F: Drop + Fn<0>(
 {
     let total = inputs.len();
     if total <= size {
-        return try_each(0, total, inputs, reserve_all, &f);
+        let prefix = Vec::with_capacity(if reserve_all { total } else { 0 });
+        return try_each(0, total, inputs, prefix, None, &f).0;
     }
     match try_parts(workers, size, inputs, reserve_all, f) {
         Ok(chunks) => Ok(join(chunks)),
@@ -937,7 +971,7 @@ pub fn try_collect_into<'a, T: Sync, U: Send + Drop, E: Send + Drop, F: Drop + F
     ensures preserved { (failure : _) → result ≡ Err failure → output.new ≡ output.old }
 {
     if inputs.len() <= size {
-        return match try_each(0, inputs.len(), inputs, false, &f) {
+        return match try_each(0, inputs.len(), inputs, Vec::new(), None, &f).0 {
             Ok(mut values) => {
                 if values.len() > output.capacity() {
                     *output = values;

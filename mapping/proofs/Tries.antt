@@ -1,9 +1,9 @@
 -- Trying block by block gives the first failure of the whole input, or all values.
 mod Tries where
-from Rattle.mapping.specs use Starts, Tries, TriesKept, Wrapped, flattened, gathered, retain
+from Rattle.mapping.specs use Starts, Tries, TriesKept, Wrapped, flattened, Fits, Prefix, Report, Settled, retain
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
-from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from native.List use length
 from RattleLemmas.Lists use flat_map
 from RattleLemmas.Quantifiers use AllZip
@@ -71,28 +71,43 @@ mod _ {T U E : Type 0} (post : RefValue T → Result (Option U) E → Type 0) wh
       (Ok value, gives, continue (base + 1) rest second (retain kept value) middle answer more
         (subst (λ it. TriesKept post it second middle answer) omega later))
 
+  pub reports-fit : (end : ℕ) (blocks : List (ℕ × RefValue (List T))) (parts : List (Report T U E))
+      → AllZip (λ _ part. part.1 + length part.2.now ≤ end) blocks parts
+      → Fits end parts
+  reports-fit end [] [] _ = tt
+  reports-fit end [] (_ ∷ _) none = absurd none
+  reports-fit end (_ ∷ _) [] none = absurd none
+  reports-fit end (_ ∷ blocks) (_ ∷ parts) (here, later) = (here, reports-fit end blocks parts later)
+
+  -- A paused worker contributes only its successful prefix. Settling that
+  -- report provides the missing suffix, or a failure in that suffix. Thus
+  -- only an actual error can discharge the remaining blocks without visits.
   pub tried_blocks : (base : ℕ) (blocks : List (ℕ × RefValue (List T)))
-      (parts : List (Result (List U) (ℕ × E))) (chunks : List (List U))
+      (parts : List (Report T U E)) (chunks : List (List U)) (answer : Result (List (List U)) (ℕ × E))
       → Starts base blocks
-      → AllZip (λ block part. TriesKept post block.0 block.1.now [] part) blocks parts
+      → AllZip (λ block part. Prefix post block.0 block.1.now [] part) blocks parts
+      → Settled post chunks parts answer
       → TriesKept post base (flat_map (λ it. it.1.now) blocks) (flat_map (λ it. it) chunks)
-          (flattened (gathered chunks parts))
-  tried_blocks base [] [] chunks _ _ = refl
-  tried_blocks base [] (_ ∷ _) chunks _ none = absurd none
-  tried_blocks base (_ ∷ _) [] chunks _ none = absurd none
-  tried_blocks base (block ∷ blocks) (Err error ∷ parts) chunks (at, starts) (here, later) =
+          (flattened answer)
+  tried_blocks base [] [] chunks answer _ _ same = ap flattened same
+  tried_blocks base [] (_ ∷ _) chunks answer _ none _ = absurd none
+  tried_blocks base (_ ∷ _) [] chunks answer _ none _ = absurd none
+  tried_blocks base (block ∷ blocks) (_ ∷ parts) chunks result (at, starts) (prefix, later) (Err error, suffix, same) =
       let kept = flat_map (λ it. it) chunks in
-      fails base block.1.now (flat_map (λ it. it.1.now) blocks) kept error
-        (subst (λ it. TriesKept post it block.1.now kept (Err error)) at
-          (subst (λ it. TriesKept post block.0 block.1.now it (Err error)) (append-nil kept)
-            (shift kept block.0 block.1.now [] (Err error) here)))
-  tried_blocks base (block ∷ blocks) (Ok part ∷ parts) chunks (at, starts) (here, later) =
+      let here = prefix _ suffix in
+      subst (λ it. TriesKept post base (block.1.now ++ flat_map (λ it. it.1.now) blocks) kept (flattened it)) (sym same)
+        (fails base block.1.now (flat_map (λ it. it.1.now) blocks) kept error
+          (subst (λ it. TriesKept post it block.1.now kept (Err error)) at
+            (subst (λ it. TriesKept post block.0 block.1.now it (Err error)) (append-nil kept)
+              (shift kept block.0 block.1.now [] (Err error) here))))
+  tried_blocks base (block ∷ blocks) (_ ∷ parts) chunks result (at, starts) (prefix, later) (Ok part, suffix, more) =
       let kept = flat_map (λ it. it) chunks in
-      let answer = flattened (gathered (chunks ++ [ part ]) parts) in
+      let answer = flattened result in
+      let here = prefix _ suffix in
       continue base block.1.now (flat_map (λ it. it.1.now) blocks) kept (kept ++ part) answer
         (subst (λ it. TriesKept post it block.1.now kept (Ok (kept ++ part))) at
           (subst (λ it. TriesKept post block.0 block.1.now it (Ok (kept ++ part))) (append-nil kept)
             (shift kept block.0 block.1.now [] (Ok part) here)))
         (subst (λ it. TriesKept post (base + length block.1.now) (flat_map (λ it. it.1.now) blocks) it answer)
           (flat-push chunks part)
-          (tried_blocks (base + length block.1.now) blocks parts (chunks ++ [ part ]) starts later))
+          (tried_blocks (base + length block.1.now) blocks parts (chunks ++ [ part ]) result starts later more))

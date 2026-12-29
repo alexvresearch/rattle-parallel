@@ -19,7 +19,7 @@ from Rattle.mapping.crate.proofs.TryReduce use reduce-blocks, step
 from Rattle.mapping.crate.proofs.Scans use pairs-weaken, preceding-append, running-append, scanned_blocks, zip-length
 from Rattle.mapping.crate.proofs.Survivors use survivors-blocks, survivors-count
 from Rattle.mapping.crate.proofs.Pairs use found-at, maps_pairs
-from Rattle.mapping.crate.proofs.Tries use tried_all, tried_blocks
+from Rattle.mapping.crate.proofs.Tries use reports-fit, tried_all, tried_blocks
 from Rattle.mapping.crate.proofs.Ranges use covers-next, covers-spans, span_blocks, spans-inside
 from RattleGenerated.Prelude use Err, None, Ok, Option, Some
 from Rattle.alloc.specs.Lemmas.Global use never_panics
@@ -626,26 +626,71 @@ try_each-drop-outputs-allowed generics known = elim [
   ]
 
 pub try_each-returns-in-Err-clause-tried : goal.try_each-returns-in-Err-clause-tried-goal
-try_each-returns-in-Err-clause-tried generics known =
-    let steps : known.loop-input.input-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
-      rw known.in-Some.is at known.next.ensures.value.lower in
+try_each-returns-in-Err-clause-tried generics known = λ _.
+    let steps : known.loop-rest.rest.now ≡ known.in-Some.field-0.0.now ∷ known.in-Some.field-0.1.now = grind default_tactic in
     let gives = rw known.in-Err.is at known.f.ensures.value in
-    known.loop-input.invariant.done _ (rw steps (_, gives, refl))
+    known.loop-rest.invariant.done _ (rw steps (_, gives, refl))
 
-pub try_each-loop-input-preserved : goal.try_each-loop-input-preserved-goal
-try_each-loop-input-preserved generics known =
+pub try_each-returns-in-Err-clause-report : goal.try_each-returns-in-Err-clause-report-goal
+try_each-returns-in-Err-clause-report generics known = λ answer failed.
+    let steps : known.loop-rest.rest.now ≡ known.in-Some.field-0.0.now ∷ known.in-Some.field-0.1.now = grind default_tactic in
+    let gives = rw known.in-Err.is at known.f.ensures.value in
+    known.loop-rest.invariant.done _ (rw steps (_, gives, failed))
+
+pub try_each-loop-rest-preserved : goal.try_each-loop-rest-preserved-goal
+try_each-loop-rest-preserved generics known =
     let post = generics.F-Fn.post known.args.f.now in
-    let steps : known.loop-input.input-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
-      rw known.in-Some.is at known.next.ensures.value.lower in
+    let steps : known.loop-rest.rest.now ≡ known.in-Some.field-0.0.now ∷ known.in-Some.field-0.1.now = grind default_tactic in
     let gives = rw known.in-Ok.is at known.f.ensures.value in
-    let left = known.loop-input.invariant.here in
+    let left = known.loop-rest.invariant.here in
     record {
       here = grind (default_tactic, common_steps);
-      done = λ answer later. known.loop-input.invariant.done answer (rw steps (_, gives,
-        subst (λ it. specs.TriesKept post it known.borrow-next.new
-            (specs.retain known.loop-input.outputs known.in-Ok.field-0) answer) known.index.is
+      done = λ answer later. known.loop-rest.invariant.done answer (rw steps (_, gives,
+        subst (λ it. specs.TriesKept post it known.in-Some.field-0.1.now
+            (specs.retain known.loop-rest.outputs known.in-Ok.field-0) answer) known.index.is
           (grind default_tactic)));
     }
+
+pub try_each-returns-clause-tried : goal.try_each-returns-clause-tried-goal
+try_each-returns-clause-tried generics known = λ _.
+    let ended : known.loop-rest.rest.now ≡ [] = grind default_tactic in
+    known.loop-rest.invariant.done _ (rw ended refl)
+
+pub gather-returns-in-Err : goal.gather-returns-in-Err-goal
+gather-returns-in-Err generics known =
+    let part = known.in-Some.field-0 in
+    let steps : known.loop-part.part-iterator ≡ part ∷ known.borrow-next.new = grind_qf in
+    let post = generics.F-Fn.post known.args.f.now in
+    known.loop-part.invariant.done _ (rw steps (Err known.in-Err.field-0,
+      subst (λ it. specs.Resume post (it, part.1, part.2) (Err known.in-Err.field-0)) (sym known.in-Err.is) refl, refl))
+
+pub gather-returns-in-Err-2 : goal.gather-returns-in-Err-2-goal
+gather-returns-in-Err-2 generics known =
+    let part = known.in-Some.field-0 in
+    let steps : known.loop-part.part-iterator ≡ part ∷ known.borrow-next.new = grind_qf in
+    let post = generics.F-Fn.post known.args.f.now in
+    let tried = rw known.in-Err-try_each.is at known.try_each.ensures.tried refl in
+    known.loop-part.invariant.done _ (rw steps (Err known.in-Err-try_each.field-0,
+      subst (λ it. specs.Resume post (it, part.1, part.2) (Err known.in-Err-try_each.field-0)) (sym known.in-Ok.is) tried, refl))
+
+pub gather-loop-part-preserved : goal.gather-loop-part-preserved-goal
+gather-loop-part-preserved generics known =
+    let part = known.in-Some.field-0 in
+    let steps : known.loop-part.part-iterator ≡ part ∷ known.borrow-next.new = grind_qf in
+    let post = generics.F-Fn.post known.args.f.now in
+    let fits = rw steps at known.loop-part.invariant.fits in
+    let tried = rw known.in-Ok-try_each.is at known.try_each.ensures.tried refl in
+    record {
+      fits = fits.1;
+      done = λ answer later. known.loop-part.invariant.done answer
+        (rw steps (Ok known.in-Ok-try_each.field-0, subst (λ it. specs.Resume post (it, part.1, part.2) (Ok known.in-Ok-try_each.field-0))
+          (sym known.in-Ok.is) tried, grind default_tactic));
+    }
+
+pub gather-returns : goal.gather-returns-goal
+gather-returns generics known =
+    let ended : known.loop-part.part-iterator ≡ [] = grind default_tactic in
+    known.loop-part.invariant.done _ (rw ended refl)
 
 pub try_parts-map-parts-requires-clause-accepts : goal.try_parts-map-parts-requires-clause-accepts-goal
 try_parts-map-parts-requires-clause-accepts generics known =
@@ -659,17 +704,24 @@ try_parts-map-parts-requires-clause-accepts generics known =
       accepts = known.requires.accepts;
     } }
 
+pub try_parts-gather-requires-clause-fits : goal.try_parts-gather-requires-clause-fits-goal
+try_parts-gather-requires-clause-fits generics known =
+    let post = generics.F-Fn.post known.args.f in
+    let end = known.len-total.result in
+    let each = maps_each (λ _ part. part.1 + length part.2.now ≤ end)
+      (λ block part gives. gives.lower.within) known.deref.result.now known.map-parts.result known.map-parts.ensures.value in
+    reports-fit post end known.deref.result.now known.map-parts.result each
+
 pub try_parts-returns-clause-tried : goal.try_parts-returns-clause-tried-goal
 try_parts-returns-clause-tried generics known =
     let post = generics.F-Fn.post known.args.f in
     let parts = known.map-parts.result in
     let whole : flat_map (λ it. it.1.now) known.deref.result.now ≡ known.args.inputs.now = grind_qf in
     let starts : specs.Starts 0 known.deref.result.now = grind_qf in
-    let each = maps_each (λ block part. specs.TriesKept post block.0 block.1.now [] part)
-      (λ block part gives. gives.lower) known.deref.result.now parts known.map-parts.ensures.value in
-    subst (λ it. specs.TriesKept post 0 known.args.inputs.now [] (flattened it)) (sym known.gather.ensures.value)
-      (subst (λ it. specs.TriesKept post 0 it [] (flattened (specs.gathered [] parts))) whole
-        (tried_blocks post 0 known.deref.result.now parts [] starts each))
+    let each = maps_each (λ block part. specs.Prefix post block.0 block.1.now [] part)
+      (λ block part gives. gives.lower.report) known.deref.result.now parts known.map-parts.ensures.value in
+    subst (λ it. specs.TriesKept post 0 it [] (flattened known.gather.result)) whole
+      (tried_blocks post 0 known.deref.result.now parts [] _ starts each known.gather.ensures.value)
 
 pub try_map-closure-1-Fn-call-f-allowed : goal.try_map-closure-1-Fn-call-f-allowed-goal
 try_map-closure-1-Fn-call-f-allowed generics known = λ does. (_, _, does)
