@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "tickets",
+    visibility = ["//visibility:public"],
+    logic = "@rattle//compiler:front_logic",
+    deps = [
+        "//shared:shared",
+        "@rattle_threads//:threads",
+        "@rattle_threads//pieces:threads_pieces",
+        "@rattle//compiler/lemmas/goals:goal_lemmas",
+        "@rattle//library/std",
+    ],
+)

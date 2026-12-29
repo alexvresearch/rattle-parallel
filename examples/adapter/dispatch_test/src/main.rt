@@ -1,0 +1,63 @@
+//! A serial insertion scan checks the entire output, including tie order.
+use shared::Pool;
+
+type Ticket = (usize, usize);
+
+fn serial(rows: &[Option<Ticket>]) -> (Vec<Ticket>, Vec<Ticket>) {
+    let mut arrival = Vec::new();
+    let mut priority = Vec::new();
+    for row in rows {
+        let ticket = match *row {
+            Some(value) => value,
+            None => continue,
+        };
+        arrival.push(ticket);
+        let mut index = priority.len();
+        priority.push(ticket);
+        while index > 0 && priority[index - 1].0 > ticket.0 {
+            priority[index] = priority[index - 1];
+            index -= 1;
+        }
+        priority[index] = ticket;
+    }
+    (arrival, priority)
+}
+
+fn check(pool: &Pool, rows: &[Option<Ticket>]) {
+    let (arrival, expected) = serial(rows);
+    let mut queue = tickets::released(pool, rows);
+    assert_eq!(queue, arrival);
+    tickets::prioritize(&mut queue);
+    assert_eq!(queue, expected);
+}
+
+fn main() {
+    let ties = [Some((3usize, 90usize)), None, Some((1, 7)), Some((3, 6)), Some((1, 4)), Some((3, 2))];
+    let extremes = [Some((usize::MAX, 5usize)), Some((0, 8)), Some((usize::MAX, 4)), Some((0, 3))];
+    let repeated: Vec<Option<Ticket>> = (0usize..513).map(|i| {
+        if i % 7 == 3 { None } else { Some((i % 5, 513 - i)) }
+    }).collect();
+    let equal: Vec<Option<Ticket>> = (0usize..129).map(|i| Some((1, 129 - i))).collect();
+    for budget in [0usize, 1, 2, 4] {
+        let pool = Pool::new(budget);
+        check(&pool, &[]);
+        check(&pool, &[None, None]);
+        check(&pool, &[Some((0, 0))]);
+        check(&pool, &ties);
+        check(&pool, &extremes);
+        check(&pool, &repeated);
+        check(&pool, &equal);
+        // Both children submit to this same pool, even when only the caller runs.
+        let (mut left, mut right) = pool.join(
+            || tickets::released(&pool, &repeated),
+            || tickets::released(&pool, &equal),
+        );
+        assert_eq!(left, serial(&repeated).0);
+        assert_eq!(right, serial(&equal).0);
+        tickets::prioritize(&mut left);
+        tickets::prioritize(&mut right);
+        assert_eq!(left, serial(&repeated).1);
+        assert_eq!(right, serial(&equal).1);
+    }
+    println!("shared ticket filtering and stable priorities match serial order");
+}

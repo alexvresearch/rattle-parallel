@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "dispatch_test",
+    proved = False,
+    deps = [
+        "//shared:shared",
+        "//tickets:tickets",
+        "@rattle//library/std",
+    ],
+)

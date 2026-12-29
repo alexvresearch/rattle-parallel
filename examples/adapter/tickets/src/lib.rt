@@ -1,0 +1,34 @@
+//! Retain released tickets in arrival order, then prioritize them on the caller.
+ghost { from Rattle.threads.specs use kept };
+ghost { from Rattle.core.specs.Sequences.Sort use Permutes, Sorts };
+ghost { from std.Path use ◌≡◌ };
+
+use shared::Pool;
+use std::cmp::Ordering;
+
+/// None marks a canceled ticket. The pair holds priority and ticket ID.
+#[partial]
+pub fn released(pool: &Pool, rows: &[Option<(usize, usize)>]) -> Vec<(usize, usize)>
+    ensures ordered { result ≡ kept rows.now }
+{
+    pool.filter_map(rows, |row|
+        requires { ⊤ }
+        ensures { result ≡ row.now }
+        panics_only_if { ⊥ }
+    { *row })
+}
+
+/// Compare only the priority. Tied tickets retain their arrival order.
+#[partial]
+pub fn prioritize<K: Ord>(tickets: &mut [(K, usize)])
+    ensures same_tickets { Permutes tickets }
+    ensures priority { Sorts (λ x y. K-Ord.cmp x.0 y.0) tickets }
+{
+    tickets.sort_by(
+        |left: &(K, usize), right: &(K, usize)| -> Ordering
+            requires { ⊤ }
+            ensures { result ≡ K-Ord.cmp left.now.0 right.now.0 }
+            panics_only_if { ⊤ }
+        { left.0.cmp(&right.0) },
+    );
+}

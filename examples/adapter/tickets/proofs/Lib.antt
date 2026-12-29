@@ -1,0 +1,53 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
+use Rattle.tickets.crate.needs {𝓁} as goal
+use Rattle.core.specs.Lemmas.Traits.Cmp as laws
+from Rattle.core.specs.Sequences.Sort use Sorts
+from Rattle.core.specs.Traits.Cmp use Ordering
+from Prim.Native.Nat use ℕ
+from Rattle.threads.specs use kept
+from Rattle.threads_pieces.specs use Every, Paired
+from std.List use List, [], ◌∷◌
+from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
+from std.Logic use ◌↔◌
+
+ready {ℓ} : {T : Type 0} (P : T → Type ℓ) (rows : List T) → ((x : T) → P x) → Every P rows
+ready P [] accepts = tt
+ready P (x ∷ xs) accepts = (accepts x, ready P xs accepts)
+
+pub released-filter_map-requires-clause-accepts : goal.released-filter_map-requires-clause-accepts-goal
+released-filter_map-requires-clause-accepts it =
+    ready _ it.args.rows.now (λ _. record { lower = tt })
+
+-- Each decision reproduces the optional input at that position.
+unchanged {ℓ} : {T : Type 0} (P : T → T → Type ℓ) (rows decisions : List T)
+    → Paired P rows decisions → ((x y : T) → P x y → y ≡ x) → decisions ≡ rows
+unchanged P [] [] _ same = refl
+unchanged P [] (_ ∷ _) bad same = absurd bad.lower
+unchanged P (_ ∷ _) [] bad same = absurd bad.lower
+unchanged P (x ∷ xs) (y ∷ ys) (first, later) same =
+    ap (λ it. it ∷ ys) (same x y first) ∙ ap (λ it. x ∷ it) (unchanged P xs ys later same)
+
+pub released-returns-clause-ordered : goal.released-returns-clause-ordered-goal
+released-returns-clause-ordered it =
+    let (decisions, paired, exact) = it.filter_map.ensures.value in
+    exact ∙ ap (λ xs. kept xs) (unchanged _ it.args.rows.now decisions paired (λ x y gave. gave.lower))
+
+-- The projection to the priority inherits the key's total order. The
+-- comparator has no state and never consults the ticket ID.
+pub prioritize-sort_by-requires : goal.prioritize-sort_by-requires-goal
+prioritize-sort_by-requires g it = λ state x y reached _ _. record { lower = tt }
+
+pub prioritize-returns-clause-same_tickets : goal.prioritize-returns-clause-same_tickets-goal
+prioritize-returns-clause-same_tickets g it = grind_qf
+
+pub prioritize-returns-clause-priority : goal.prioritize-returns-clause-priority-goal
+prioritize-returns-clause-priority g it =
+    let cmp : (g.K.Value × ℕ) → (g.K.Value × ℕ) → Ordering = λ x y. g.K-Ord.cmp x.0 y.0 in
+    subst (λ after. Sorts cmp (record { old = it.args.tickets.old; new = after })) (sym it.end-tickets)
+      (it.sort_by.ensures.sorts cmp
+        (laws.total_on (λ row. row.0) g.K-Ord.total,
+          λ state args result after reached gave.
+            subst (λ answer. (answer ≡ _) ↔ (g.K-Ord.cmp args.0.now.0 args.1.now.0 ≡ _))
+              (sym gave.lower) (λ proof. proof, λ proof. proof)))
