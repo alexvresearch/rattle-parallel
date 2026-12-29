@@ -14,6 +14,7 @@ thread. Do not depend on the order of its side effects.
 | `pool.threads()` | Read the available budget. Check this value if a workload needs a specific number of workers. |
 | `pool.partitions(len)` | Number of pieces for `map_partitions`. Zero for an empty input. At most eight per available thread. |
 | `pool.block_size(len)` (main) | Fixed chunk width for `len` items. Returns `len.div_ceil(pool.partitions(len).max(1))`, zero for empty input. |
+| `parallel::block_bounds(len, width, i)` (main) | Half-open range of fixed chunk `i`. Returns `(len, len)` for zero width or a block beyond the input. |
 | `parallel::bounds(len, parts, i)` | Half-open range `(start, end)` for part `i`. Earlier parts get any remainder. Returns `(len, len)` if `i >= parts`, including zero parts. |
 | `pool.map_partitions(xs, f)` | Call `f(start, slice)` once for each nonempty balanced partition. The first argument is an absolute element offset. |
 | `pool.join(left, right)` | Invoke two independent `FnOnce` closures, then return their results as a pair in argument order. With one worker, run left first. Nested calls can reuse the same pool. |
@@ -37,7 +38,11 @@ Use [`block_size`](examples/block_peaks.rt) to choose the same width for
 several passes. Pass `width.max(1)` to `map_chunks` and `for_each_chunk_mut`
 so empty slices have a valid width. Fixed chunks can be fewer than balanced
 partitions. For example, 17 items and 16 partitions give a width of 2 and
-nine chunks, including one final item. Use `bounds` for balanced offsets.
+nine chunks, including one final item. Use `block_bounds(17, 2, 8)` to
+recover that last range, `(16, 17)`, from a chunk callback's index.
+The next block starts and ends at 17. The helper also handles lengths
+and indices up to `usize::MAX` without wrapping. Use `bounds` for
+balanced offsets.
 
 ## Integer ranges
 

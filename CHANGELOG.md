@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- Recover the source range of any fixed-width chunk with
+  [`block_bounds`](examples/block_peaks.rt), including a short final chunk.
+
 - Chain `map` and `filter` after `flat_map` and search for the
   [first matching line](examples/expedite.rt) in outer and inner order.
 

@@ -25,6 +25,27 @@ pub fn bounds(len: usize, parts: usize, i: usize) -> (usize, usize)
     (start, stop)
 }
 
+/// Return the half-open range of fixed-width block i.
+/// A zero width or an exhausted input has no block at this index.
+#[inline]
+pub fn block_bounds(len: usize, width: usize, i: usize) -> (usize, usize)
+    ensures valid { (result.0 ≤ result.1) × (result.1 ≤ len) }
+    ensures disabled { width ≡ 0 → (result.0 ≡ len) × (result.1 ≡ len) }
+    ensures first { 0 < width → i ≡ 0 → result.0 ≡ 0 }
+    ensures start { 0 < width → result.0 ≡ min len (i * width) }
+    ensures stop { 0 < width → result.1 ≡ min len ((i + 1) * width) }
+    ensures remaining { 0 < width → i * width < len → result.0 < result.1 }
+    ensures tail { len ≤ (i + 1) * width → result.1 ≡ len }
+    ensures outside { len ≤ i * width → (result.0 ≡ len) × (result.1 ≡ len) }
+{
+    if width == 0 {
+        return (len, len);
+    }
+    let start = i.saturating_mul(width).min(len);
+    let stop = start + width.min(len - start);
+    (start, stop)
+}
+
 /// Return the exclusive end of the next search block, at most 64 ranks.
 /// Once either limit is reached the block is empty.
 #[inline]

@@ -53,6 +53,11 @@ impl Pool {
             (parts : ℕ) → parts ≡ min (self.now.threads * 8) (len / self.now.min_len) →
             result ≡ len / parts + min 1 (len % parts)
         }
+        ensures covers {
+            1 < self.now.threads → 2 ≤ len / self.now.min_len →
+            (parts : ℕ) → parts ≡ min (self.now.threads * 8) (len / self.now.min_len) →
+            len ≤ parts * result
+        }
     {
         len.div_ceil(self.partitions(len).max(1))
     }

@@ -37,7 +37,7 @@ pub use exact::ParExact;
 pub use fallible::IndexedError;
 pub use indexed::LengthMismatch;
 pub use iter::{Expanded, FlatMap, ParIter, TryParIter};
-pub use layout::bounds;
+pub use layout::{block_bounds, bounds};
 pub use owned::ParOwned;
 pub use ranges::{ParRange, ZeroWidth};
 

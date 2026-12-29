@@ -1,4 +1,4 @@
-use parallel::Pool;
+use parallel::{block_bounds, Pool};
 
 // Mark every reading tied for the peak in its block.
 fn mark_peaks(pool: &Pool, readings: &[usize]) -> Vec<bool> {
@@ -8,8 +8,10 @@ fn mark_peaks(pool: &Pool, readings: &[usize]) -> Vec<bool> {
     });
     let mut flags = vec![false; readings.len()];
     pool.for_each_chunk_mut(&mut flags, width, |i, block| {
+        let (start, end) = block_bounds(readings.len(), width, i);
+        let source = &readings[start..end];
         for (j, flag) in block.iter_mut().enumerate() {
-            *flag = readings[i * width + j] == peaks[i];
+            *flag = source[j] == peaks[i];
         }
     });
     flags

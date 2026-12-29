@@ -1,4 +1,4 @@
-use parallel::{bounds, Pool};
+use parallel::{block_bounds, bounds, Pool};
 
 fn check_plan(pool: &Pool, minimum: usize, n: usize) {
     let grains = n / minimum.max(1);
@@ -12,6 +12,19 @@ fn check_plan(pool: &Pool, minimum: usize, n: usize) {
     let parts = pool.partitions(n);
     assert_eq!(parts, expected);
     let width = pool.block_size(n);
+    let count = n.div_ceil(width.max(1));
+    assert!(count <= parts);
+    let mut next = 0;
+    for i in 0..count {
+        let (start, end) = block_bounds(n, width, i);
+        assert_eq!(start, next);
+        assert!(start < end && end <= n);
+        assert_eq!(end - start, width.min(n - next));
+        next = end;
+    }
+    assert_eq!(next, n);
+    assert_eq!(block_bounds(n, width, count), (n, n));
+    assert_eq!(block_bounds(n, width, usize::MAX), (n, n));
     if parts == 0 {
         assert_eq!(width, 0);
         return;
@@ -28,10 +41,17 @@ fn check_plan(pool: &Pool, minimum: usize, n: usize) {
     }
     assert_eq!(cursor, n);
     assert_eq!(bounds(n, parts, 0).1, width);
-    assert!(n.div_ceil(width) <= parts);
 }
 
 fn main() {
+    let max = usize::MAX;
+    assert_eq!(block_bounds(9, 0, 0), (9, 9));
+    assert_eq!(block_bounds(17, 2, 8), (16, 17));
+    assert_eq!(block_bounds(17, 2, 9), (17, 17));
+    assert_eq!(block_bounds(max, 1, max - 1), (max - 1, max));
+    assert_eq!(block_bounds(max, 2, max / 2), (max - 1, max));
+    assert_eq!(block_bounds(max, 2, max / 2 + 1), (max, max));
+    assert_eq!(block_bounds(max, max, max), (max, max));
     for workers in [0usize, 1, 2, 3, 7] {
         for minimum in [0usize, 1, 4, 1000, usize::MAX / 2, usize::MAX] {
             let pool = Pool::with_min_len(workers, minimum);
@@ -43,7 +63,9 @@ fn main() {
                 let numbers: Vec<_> = (0..n).collect();
                 let width = pool.block_size(n).max(1);
                 let chunks = pool.map_chunks(&numbers, width, |i, chunk| {
-                    assert_eq!(chunk[0], i * width);
+                    let (lo, hi) = block_bounds(n, width, i);
+                    assert_eq!(chunk[0], lo);
+                    assert_eq!(chunk.len(), hi - lo);
                     chunk
                 });
                 assert_eq!(chunks.len(), n.div_ceil(width));

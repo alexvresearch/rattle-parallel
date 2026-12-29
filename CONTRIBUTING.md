@@ -50,7 +50,7 @@ the results.
 
 | Part | What its contracts say |
 | --- | --- |
-| [Layout](layout/src/lib.rt) | Endpoints and sizes of balanced partitions, search block endpoints and reverse indices |
+| [Layout](layout/src/lib.rt) | Endpoints and sizes of balanced partitions and fixed-width chunks, search block endpoints and reverse indices |
 | [Gather](gather/src/lib.rt) | Worker vectors joined in order, into a new or an existing vector |
 | [Mapping](mapping/src/lib.rt) | Maps, filters, partitions, counts, folds, reductions, scans, range visits and the first failure of `try_map`, `try_map_reduce`, `try_filter_map` and `try_filter_map_into` |
 | [In place](inplace/src/lib.rt) | Chunks, windows, mutable access and writes into existing slices |
@@ -99,6 +99,10 @@ and reports the earliest failing input with an index inside the slice.
 A new pool has at least one thread and at most the budget. The system can
 refuse to start some of them, so no contract promises the full budget.
 `partitions` gives the exact number of pieces for the pool's settings.
+`block_size` rounds up so those pieces suffice to cover the input.
+For a positive width, `block_bounds` uses the same capped boundary for
+one chunk's end and the next chunk's start. The first boundary is zero.
+All boundaries at or beyond the input length equal that length.
 
 No contract says how often a callback runs, how much capacity a vector keeps
 or how fast anything is. Runtime tests cover the first two.
