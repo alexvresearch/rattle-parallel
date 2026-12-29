@@ -107,6 +107,26 @@ case "${1-example}" in
                     //:parallel //examples/total:total
             '
         ;;
+    examples/scoped/main.rt)
+        : "${THREADS_SOURCE:?set THREADS_SOURCE to a rattle-threads checkout}"
+        COPYFILE_DISABLE=1 tar -cf - layout/src "$1" -C "$THREADS_SOURCE" src crew/src pieces/src loops/src |
+            with_rattle sh -ec '
+                tar --no-same-owner --warning=no-unknown-keyword -xf -
+                set -- build --unproved --crate-name app --output "$PWD/app" \
+                    --library-crates core,os,access,heap,global,alloc,std
+                for dep in core os access heap global alloc std; do
+                    set -- "$@" "$dep=$RATTLE_HOME/lib/std/$dep/$dep.rti"
+                done
+                rattle "$@" \
+                    "layout=$PWD/layout/src/lib.rt,core,os,std" \
+                    "threads_crew=$PWD/crew/src/lib.rt,core,os,std" \
+                    "threads_pieces=$PWD/pieces/src/lib.rt,core,os,std,threads_crew" \
+                    "threads_loops=$PWD/loops/src/lib.rt,core,os,std,threads_pieces" \
+                    "threads=$PWD/src/lib.rt,core,os,std,threads_crew,threads_pieces,threads_loops" \
+                    "app=$PWD/examples/scoped/main.rt,core,os,std,layout,threads" >&2
+                exec timeout -k 5s 120s "$PWD/app"
+            '
+        ;;
     *.rt) compile "$1" debug ;;
     *) echo "usage: ./run [example|test|check|prove|benchmark|build-benchmark|build-search|build-workload|examples/file.rt|tests/file.rt]" >&2; exit 2 ;;
 esac

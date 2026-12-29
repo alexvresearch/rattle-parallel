@@ -198,3 +198,8 @@ can deadlock if the pool runs them sequentially.
 On main, [`try_join`](../examples/try_join.rt) waits for both callbacks.
 If both columns contain bad data, the left column's error wins even when
 the right column fails on an earlier row. Use `join` to keep both results.
+
+For a fixed list of borrowed jobs, the optional
+[shipment example](../examples/scoped/README.md) on main uses Parallel's
+partition planner with a single Threads pool. The first failing batch
+wins. Changing the grain can change which error reaches the caller.

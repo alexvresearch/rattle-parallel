@@ -33,8 +33,10 @@ and exposes its own API. There is no drop-in compatibility guarantee.
 
 - Broaden [parallel iterator](https://docs.rs/rayon/1.12.0/rayon/iter/trait.ParallelIterator.html)
   support to include reductions after expansion, more source types and collection targets.
-- Explore scoped tasks beyond binary joins. Define what happens when a
-  nested task fails before exposing a spawning API.
+- The [Threads example](examples/scoped/README.md) on main handles a fixed
+  batch of borrowed jobs. Before exposing a spawning API, prove result
+  order and borrow confinement for dynamically submitted children and
+  measure the cost of draining them.
 
 ## Project history
 

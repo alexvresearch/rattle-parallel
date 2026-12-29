@@ -1,0 +1,58 @@
+//! Validate borrowed shipments in balanced partitions, reporting the first bad one.
+use layout::{bounds, partition_count};
+use threads::Pool;
+
+fn main() {
+    for budget in [0usize, 1, 2, 4] {
+        let pool = Pool::new(budget);
+        assert_eq!(inspect(&pool, &[], 2), Ok(vec![]));
+        let weights = [3usize, 7, 1, 2, 5, 6, 8, 4, 9];
+        let bad = [3usize, 7, 1, 0, 12, 6, 8, 14, 9];
+        if pool.threads() == 1 {
+            assert_eq!(inspect(&pool, &weights, 2), Ok(vec![(0, 45)]));
+            assert_eq!(inspect(&pool, &bad, 2), Err((0, "empty")));
+            // Both faults share a batch. The left check takes priority.
+            assert_eq!(inspect(&pool, &[12, 0], 1), Err((0, "empty")));
+        } else {
+            assert_eq!(inspect(&pool, &weights, 2), Ok(vec![(0, 11), (3, 7), (5, 14), (7, 13)]));
+            // Both checks fail in partition 1. Partition 3 also fails.
+            assert_eq!(inspect(&pool, &bad, 2), Err((1, "empty")));
+            // Separate batches report the first submitted failure.
+            assert_eq!(inspect(&pool, &[12, 0], 1), Err((0, "heavy")));
+        }
+        assert_eq!(inspect(&pool, &[12], 0), Err((0, "heavy")));
+        assert_eq!(inspect(&pool, &[12, 0], 2), Err((0, "empty")));
+        assert_eq!(inspect(&pool, &[5, 1], 3), Ok(vec![(0, 6)]));
+    }
+    println!("shipment checks passed");
+}
+
+fn inspect(
+    pool: &Pool, weights: &[usize], grain: usize,
+) -> Result<Vec<(usize, usize)>, (usize, &'static str)> {
+    let count = partition_count(weights.len(), pool.threads(), grain);
+    let mut visits = vec![(0usize, 0usize); count];
+    let mut jobs = Vec::with_capacity(count);
+    for (i, (left, right)) in visits.iter_mut().enumerate() {
+        let (start, end) = bounds(weights.len(), count, i);
+        let batch = &weights[start..end];
+        jobs.push(move || {
+            pool.try_join(
+                || {
+                    *left += 1;
+                    if batch.contains(&0) { Err("empty") } else { Ok(()) }
+                },
+                || {
+                    *right += 1;
+                    if batch.iter().any(|w| *w > 10) { Err("heavy") } else { Ok(()) }
+                },
+            )?;
+            Ok((start, batch.iter().sum::<usize>()))
+        });
+    }
+    let result = pool.try_join_all(jobs);
+    for calls in visits {
+        assert_eq!(calls, (1, 1));
+    }
+    result
+}

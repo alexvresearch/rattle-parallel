@@ -85,13 +85,7 @@ impl Pool {
               → result ≡ min (self.now.threads * 8) (len / self.now.min_len)
         }
     {
-        if len == 0 {
-            return 0;
-        }
-        if self.serial(len) {
-            return 1;
-        }
-        self.threads().saturating_mul(8).min(len / self.min_len)
+        layout::partition_count(len, self.threads(), self.min_len)
     }
 
     /// Process a contiguous slice in each job. Results are in partition order.

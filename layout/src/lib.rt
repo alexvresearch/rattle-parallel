@@ -1,5 +1,27 @@
 #![total]
 
+/// Plan balanced jobs without starting workers. Zero budget or grain means one.
+/// Pass the resulting count to `bounds` to enumerate the input in order.
+#[inline]
+pub fn partition_count(len: usize, threads: usize, min_len: usize) -> usize
+    ensures empty { len ≡ 0 → result ≡ 0 }
+    ensures one { 0 < len → threads ≤ 1 → result ≡ 1 }
+    ensures small { 0 < len → len / max min_len 1 < 2 → result ≡ 1 }
+    ensures split {
+        1 < threads → 2 ≤ len / max min_len 1
+          → result ≡ min (threads * 8) (len / max min_len 1)
+    }
+{
+    if len == 0 {
+        return 0;
+    }
+    let grains = len / min_len.max(1);
+    if threads <= 1 || grains < 2 {
+        return 1;
+    }
+    threads.saturating_mul(8).min(grains)
+}
+
 /// Split [0, len) into parts, giving the first len % parts one extra item.
 /// Return the half-open range for part i or (len, len) for an invalid index.
 ///
