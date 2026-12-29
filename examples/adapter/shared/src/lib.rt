@@ -1,0 +1,80 @@
+//! Parallel's balanced slices on a borrowed Threads pool.
+#![targets("x86_64-linux")]
+ghost { from Prim.Native.Nat use ℕ, ◌<◌ };
+ghost { from Rattle.threads_loops.specs use Counted };
+ghost { from RattleGenerated.Prelude use Err, Ok };
+ghost { from native.List use length };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Path use ◌≡◌ };
+
+pub use threads::Pool;
+
+/// The pool includes its caller. A zero grain selects one item.
+pub fn partitions(pool: &Pool, len: usize, grain: usize) -> usize
+    ensures { specs.Plan len pool.now.threads grain result }
+{
+    layout::partition_count(len, pool.threads(), grain)
+}
+
+/// Return one answer per balanced partition, ordered by absolute start.
+/// The supplied pool owns all dispatch, including any joins inside f.
+#[partial]
+pub fn map_partitions<'a, T, U, F>(pool: &Pool, rows: &'a [T], grain: usize, f: F) -> Vec<U>
+where
+    T: Sync,
+    U: Drop + Send,
+    F: Drop + Fn<0>(usize, &'a [T]) -> U + Sync,
+    requires accepts { (args : _) → F-Fn.pre f args }
+    requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+    requires callback_drops { (call : _) (it : _) → F-Drop.drop-allows call it panic → ⊥ }
+    requires answer_drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures ordered {
+        (parts : ℕ) × specs.Plan (length rows.now) pool.now.threads grain parts
+          × Counted (specs.Block (F-Fn.post f) rows.now parts) 0 parts result
+    }
+{
+    let parts = partitions(pool, rows.len(), grain);
+    pool.map_range(0..parts, |i: usize|
+        requires inside { i < parts.now }
+        requires ready { (args : _) → F-Fn.pre f.now args }
+        ensures { specs.Block (F-Fn.post f.now) rows.now parts.now i result }
+        panics_only_if { (it : _) × (args : _) × F-Fn.call-allows this-call it args panic }
+    {
+        let (start, stop) = layout::bounds(rows.len(), parts, i);
+        let rest = rows.split_at(start).1;
+        f(start, rest.split_at(stop - start).0)
+    })
+}
+
+/// Run both independent jobs to completion. If both fail, return the left error.
+#[partial]
+pub fn try_join<A, B, E, Left, Right>(pool: &Pool, left: Left, right: Right) -> Result<(A, B), E>
+where
+    A: Drop + Send,
+    B: Drop + Send,
+    E: Drop + Send,
+    Left: Drop + FnOnce<0>() -> Result<A, E> + Send,
+    Right: Drop + FnOnce<0>() -> Result<B, E> + Send,
+    requires left_accepts { (work : _) → Left-FnOnce.pre work tt }
+    requires right_accepts { (work : _) → Right-FnOnce.pre work tt }
+    requires first_never_panics { (call : _) (it : _) → Left-FnOnce.call_once-allows call it tt panic → ⊥ }
+    requires second_never_panics { (call : _) (it : _) → Right-FnOnce.call_once-allows call it tt panic → ⊥ }
+    requires answer_drops { ((call : _) (it : _) → A-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → B-Drop.drop-allows call it panic → ⊥) }
+    requires error_drops { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
+    requires work_drops { ((call : _) (it : _) → Left-Drop.drop-allows call it panic → ⊥) × ((call : _) (it : _) → Right-Drop.drop-allows call it panic → ⊥) }
+    ensures success {
+        (a : _) (b : _) → result ≡ Ok (a, b) →
+          Left-FnOnce.post left tt (Ok a) × Right-FnOnce.post right tt (Ok b)
+    }
+    ensures failure {
+        (e : _) → result ≡ Err e →
+          (Left-FnOnce.post left tt (Err e) × ((other : _) × Right-FnOnce.post right tt other))
+          ⊎ (((a : _) × Left-FnOnce.post left tt (Ok a)) × Right-FnOnce.post right tt (Err e))
+    }
+{
+    match pool.join(left, right) {
+        (Ok(a), Ok(b)) => Ok((a, b)),
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error),
+    }
+}

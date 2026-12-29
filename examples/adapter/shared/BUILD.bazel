@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "shared",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@rattle_parallel//layout:layout",
+        "@rattle_threads//:threads",
+        "@rattle_threads//loops:threads_loops",
+        "@rattle//library/std",
+    ],
+)

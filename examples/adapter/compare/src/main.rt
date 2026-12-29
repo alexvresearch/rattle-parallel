@@ -1,0 +1,103 @@
+//! Audit the same shipment batches with a serial scan and two independent backends.
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+type Verdict = Result<(usize, usize), &'static str>;
+type Report = (usize, usize, Verdict);
+
+fn count(len: usize, budget: usize, grain: usize) -> usize {
+    let full = len / grain.max(1);
+    if len == 0 { 0 }
+    else if budget <= 1 || full < 2 { 1 }
+    else { full.min(budget.saturating_mul(8)) }
+}
+
+fn serial(rows: &[usize], budget: usize, grain: usize) -> Vec<Report> {
+    let mut output = Vec::new();
+    let mut left = count(rows.len(), budget, grain);
+    let mut base = 0;
+    while left > 0 {
+        let width = (rows.len() - base).div_ceil(left);
+        let block = &rows[base..base + width];
+        let result = if block.contains(&0) {
+            Err("empty")
+        } else if block.iter().any(|weight| *weight > 10) {
+            Err("heavy")
+        } else {
+            Ok((block.len(), block.iter().sum::<usize>()))
+        };
+        output.push((base, width, result));
+        base += width;
+        left -= 1;
+    }
+    assert_eq!(base, rows.len());
+    output
+}
+
+fn pieces(block: &[usize], calls: &AtomicUsize) -> Result<usize, &'static str> {
+    calls.fetch_add(1, Ordering::Relaxed);
+    if block.contains(&0) { Err("empty") } else { Ok(block.len()) }
+}
+
+fn weight(block: &[usize], calls: &AtomicUsize) -> Result<usize, &'static str> {
+    calls.fetch_add(1, Ordering::Relaxed);
+    if block.iter().any(|value| *value > 10) { Err("heavy") } else { Ok(block.iter().sum::<usize>()) }
+}
+
+// Finish the compiler-pool runs and drop the pool before using Threads.
+fn baseline(inputs: &[Vec<usize>], requested: usize, grain: usize) -> (usize, Vec<Vec<Report>>) {
+    let pool = parallel::Pool::with_min_len(requested, grain);
+    let mut results = Vec::new();
+    for rows in inputs {
+        let calls = AtomicUsize::new(0);
+        let actual = pool.map_partitions(rows, |base, block| {
+            let result = pool.try_join(|| pieces(block, &calls), || weight(block, &calls));
+            (base, block.len(), result)
+        });
+        assert_eq!(calls.load(Ordering::Relaxed), 2 * actual.len());
+        assert_eq!(actual, serial(rows, pool.threads(), grain));
+        results.push(actual);
+    }
+    (pool.threads(), results)
+}
+
+fn compare(inputs: &[Vec<usize>], requested: usize, grain: usize) {
+    let (budget, expected) = baseline(inputs, requested, grain);
+    let pool = shared::Pool::new(budget);
+    assert_eq!(pool.threads(), budget);
+    for len in [0usize, 1, 2, 7, 8, 9, 15, 16, 17, 31, 32, 33, usize::MAX - 1, usize::MAX] {
+        assert_eq!(shared::partitions(&pool, len, grain), count(len, budget, grain));
+    }
+    for (i, rows) in inputs.iter().enumerate() {
+        let calls = AtomicUsize::new(0);
+        let actual = shared::map_partitions(&pool, rows, grain, |base, block| {
+            let result = shared::try_join(&pool, || pieces(block, &calls), || weight(block, &calls));
+            (base, block.len(), result)
+        });
+        assert_eq!(calls.load(Ordering::Relaxed), 2 * actual.len());
+        assert_eq!(actual, expected[i]);
+        let borrowed = shared::map_partitions(&pool, rows, grain, |base, block| (base, block));
+        assert_eq!(borrowed.len(), actual.len());
+        for (j, (base, block)) in borrowed.into_iter().enumerate() {
+            assert_eq!(base, actual[j].0);
+            assert_eq!(block, &rows[base..base + actual[j].1]);
+        }
+    }
+}
+
+fn main() {
+    let valid: Vec<usize> = (0usize..513).map(|i| 1 + i % 10).collect();
+    let mut faulty = valid.clone();
+    faulty[1] = 12;
+    faulty[2] = 0;
+    faulty[512] = 11;
+    let inputs = vec![
+        vec![], vec![0], vec![11], vec![12, 0], vec![0, 12], vec![8, 3, 4],
+        vec![1, 2, 3, 0, 12, 6, 8, 14, 9], valid, faulty,
+    ];
+    for requested in [0usize, 1, 2, 4] {
+        for grain in [0usize, 1, 2, 4, 16, 1024, usize::MAX] {
+            compare(&inputs, requested, grain);
+        }
+    }
+    println!("shared worker joins and balanced partitions match serial and Parallel");
+}

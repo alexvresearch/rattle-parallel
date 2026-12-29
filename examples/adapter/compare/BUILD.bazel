@@ -1,0 +1,11 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "compare",
+    proved = False,
+    deps = [
+        "//shared:shared",
+        "@rattle_parallel//:parallel",
+        "@rattle//library/std",
+    ],
+)

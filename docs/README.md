@@ -200,6 +200,11 @@ On main, [`try_join`](../examples/try_join.rt) waits for both callbacks.
 If both columns contain bad data, the left column's error wins even when
 the right column fails on an earlier row. Use `join` to keep both results.
 
+To reuse an existing Threads pool for balanced slices and nested binary
+joins, see the optional [shared worker adapter](../examples/adapter/README.md)
+on main. It keeps the compiler-pool baseline in a separate comparison
+path. Each partition gets its own result, including any error.
+
 For a fixed list of borrowed jobs, the optional
 [shipment example](../examples/scoped/README.md) on main uses Parallel's
 partition planner with a single Threads pool. The first failing batch

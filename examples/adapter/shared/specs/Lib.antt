@@ -1,0 +1,25 @@
+from Prim.Native.Nat use ℕ, max, min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌
+from RattleOwnership.References use RefValue
+from native.List use length, take, drop
+from std.List use List
+from std.Path use ◌≡◌
+
+-- Logical partitions depend on the budget, even if fewer helpers start.
+abbrev pub Plan : ℕ → ℕ → ℕ → ℕ → Type 0
+Plan len budget grain count =
+    (len ≡ 0 → count ≡ 0)
+    × (0 < len → budget ≤ 1 → count ≡ 1)
+    × (0 < len → len / max grain 1 < 2 → count ≡ 1)
+    × (1 < budget → 2 ≤ len / max grain 1 → count ≡ min (budget * 8) (len / max grain 1))
+
+-- The first remainder partitions get one extra element. Adjacent blocks
+-- share one boundary, including when a callback returns a borrowed slice.
+abbrev boundary : ℕ → ℕ → ℕ → ℕ
+boundary len count i = i * (len / count) + min i (len % count)
+
+abbrev pub Block : {T U : Type 0} → (ℕ × RefValue (List T) → U → Type 0)
+    → List T → ℕ → ℕ → U → Type 0
+Block post rows count i out =
+    let start = boundary (length rows) count i in
+    let stop = boundary (length rows) count (i + 1) in
+    post (start, record { now = take (stop - start) (drop start rows) }) out

@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
+pub from Rattle.core.specs.Lemmas.Auto use with_lists as default_tactic
+use Rattle.shared.crate.needs {𝓁} as goal
+from Rattle.shared.specs use Block, Plan
+from native.List use length
+from Rattle.threads_loops.specs use Counted
+from Prim.Native.Nat use ℕ, max, ◌+◌
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use subst, ◌≡◌
+
+pub map_partitions-closure-1-Fn-call-f-allowed : goal.map_partitions-closure-1-Fn-call-f-allowed-goal
+map_partitions-closure-1-Fn-call-f-allowed g it = λ does. (_, _, does)
+
+-- Project the callback witness without changing the order or count.
+ordered : {U : Type 0} (P Q : ℕ → U → Type 0) (i end : ℕ) (outputs : List U)
+    → Counted P i end outputs → ((j : ℕ) (x : U) → P j x → Q j x) → Counted Q i end outputs
+ordered P Q i end [] same each = same
+ordered P Q i end (x ∷ xs) (inside, first, later) each =
+    (inside, each i x first, ordered P Q (i + 1) end xs later each)
+
+pub map_partitions-returns-clause-ordered : goal.map_partitions-returns-clause-ordered-goal
+map_partitions-returns-clause-ordered g it =
+    let n = it.partitions-parts.result in
+    let post = Block (g.F-Fn.post it.args.f) it.args.rows.now n in
+    let end : max 0 n ≡ n = omega in
+    let size : it.len.result ≡ length it.args.rows.now = grind default_tactic in
+    (n, subst (λ len. Plan len it.args.pool.now.threads it.args.grain n) size
+          it.partitions-parts.ensures.value,
+      subst (λ stop. Counted post 0 stop it.map_range.result) end
+        (ordered _ post 0 (max 0 n) it.map_range.result
+          it.map_range.ensures.value (λ i out witness. witness.lower)))
+
+-- The right failure is admissible only with a left success witness.
+pub try_join-returns-clause-failure : goal.try_join-returns-clause-failure-goal
+try_join-returns-clause-failure g it = λ error failed.
+    elim it.match-join.branch [
+      inl success ↦ inr ((success.in-Ok.field-0, rw success.in-Ok.is at it.join.ensures.first),
+        grind default_tactic)
+    | inr failure ↦ inl (grind default_tactic, (it.join.result.1, it.join.ensures.second))
+    ]
