@@ -1,13 +1,13 @@
 -- A block records its local fold or the first failing input. Joining these
 -- results in block order gives the serial answer, even for a noncommutative op.
 mod TryReduce where
-from Rattle.mapping.specs use Accumulated, Combined, Starts, TriedReduction, Tries, folded
+from Rattle.mapping.specs use Accumulated, BlockPrefix, JoinedReports, ReductionFits, ReductionReport, Starts, TriedReduction, Tries, folded
 from Rattle.mapping.crate.proofs.Reductions use folded-append, folded-shift
 from RattleGenerated.Prelude use Err, Ok, Result
 from RattleLemmas.Lists use flat_map
 from RattleLemmas.Quantifiers use AllZip
 from RattleOwnership.References use RefValue
-from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
 from native.List use length
 from std.List use List, [], ◌∷◌, ◌++◌, append-nil, append_assoc
 from std.Path use ◌≡◌, ◌∙◌, ap, refl, subst, sym
@@ -35,7 +35,7 @@ mod _ {U : Type 0} (init : Unit {0} → U → Type 0) (op : U × U → U → Typ
 
 mod _ {T U E : Type 0} (post : RefValue T → Result U E → Type 0)
     (init : Unit {0} → U → Type 0) (op : U × U → U → Type 0) where
-  prepend : (base : ℕ) (input : T) (rest : List T) (kept : List U) (value : U) (answer : Result U (ℕ × E))
+  pub prepend : (base : ℕ) (input : T) (rest : List T) (kept : List U) (value : U) (answer : Result U (ℕ × E))
       → post (record { now = input }) (Ok value)
       → TriedReduction post init op (base + 1) rest (kept ++ [ value ]) answer
       → TriedReduction post init op base (input ∷ rest) kept answer
@@ -68,24 +68,35 @@ mod _ {T U E : Type 0} (post : RefValue T → Result U E → Type 0)
           (extend (base + 1) rest second front (local ++ [ value ]) part answer more
             (subst (λ it. Later it second front part answer) omega later)))
 
+  pub reductions-fit : (end : ℕ) (blocks : List (ℕ × RefValue (List T))) (parts : List (ReductionReport T U E))
+      → AllZip (λ _ part. part.1 + length part.2.now ≤ end) blocks parts
+      → ReductionFits end parts
+  reductions-fit end [] [] _ = tt
+  reductions-fit end [] (_ ∷ _) none = absurd none
+  reductions-fit end (_ ∷ _) [] none = absurd none
+  reductions-fit end (_ ∷ blocks) (_ ∷ parts) (here, later) = (here, reductions-fit end blocks parts later)
+
   pub reduce-blocks : (base : ℕ) (blocks : List (ℕ × RefValue (List T)))
-      (parts : List (Result U (ℕ × E))) (front : List U) (total : U) (answer : Result U (ℕ × E))
+      (parts : List (ReductionReport T U E)) (front : List U) (total : U) (answer : Result U (ℕ × E))
       → Starts base blocks
-      → AllZip (λ block part. TriedReduction post init op block.0 block.1.now [] part) blocks parts
-      → Accumulated init op front total → Combined op total parts answer
+      → AllZip (λ block part. BlockPrefix post init op block.0 block.1.now [] part) blocks parts
+      → Accumulated init op front total → JoinedReports post init op total parts answer
       → TriedReduction post init op base (flat_map (λ it. it.1.now) blocks) front answer
   reduce-blocks base [] [] front total answer _ _ before same =
       subst (λ it. TriedReduction post init op base [] front it) (sym same) (front, refl, before)
   reduce-blocks base [] (_ ∷ _) front total answer _ none _ _ = absurd none
   reduce-blocks base (_ ∷ _) [] front total answer _ none _ _ = absurd none
-  reduce-blocks base (block ∷ blocks) (Err error ∷ parts) front total answer (at, starts) (here, later) before failed =
+  reduce-blocks base (block ∷ blocks) (_ ∷ parts) front total answer (at, starts)
+      (prefix, later) before (Err error, tail, failed) =
       let rest = flat_map (λ it. it.1.now) blocks in
+      let here = prefix (Err error) tail in
       subst (λ it. TriedReduction post init op base (block.1.now ++ rest) it answer) (append-nil front)
         (extend base block.1.now rest front [] (Err error) answer
           (subst (λ it. Tries post it block.1.now [] (Err error)) at here) failed)
-  reduce-blocks base (block ∷ blocks) (Ok part ∷ parts) front total answer (at, starts)
-      ((values, here, accumulated), later) before (next, gives, joined) =
+  reduce-blocks base (block ∷ blocks) (_ ∷ parts) front total answer (at, starts)
+      (prefix, later) before (Ok part, tail, (next, gives, joined)) =
       let rest = flat_map (λ it. it.1.now) blocks in
+      let (values, here, accumulated) = prefix (Ok part) tail in
       subst (λ it. TriedReduction post init op base (block.1.now ++ rest) it answer) (append-nil front)
         (extend base block.1.now rest front [] (Ok values) answer
           (subst (λ it. Tries post it block.1.now [] (Ok values)) at here)

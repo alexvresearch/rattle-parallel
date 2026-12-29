@@ -154,6 +154,34 @@ mod _ {T U E : Type 0} (post : RefValue T → Result U E → Type 0)
       (values : List U) × Tries post base inputs kept (Ok values) × Accumulated init op values total
   TriedReduction base inputs kept (Err error) = Tries post base inputs kept (Err error)
 
+-- A paused reduction keeps its actual accumulator and the exact tail.
+abbrev pub ReductionReport : Type 0 → Type 0 → Type 0 → Type 0
+ReductionReport T U E = Result U (ℕ × E) × ℕ × RefValue (List T)
+
+abbrev pub ReductionFits : {T U E : Type 0} → ℕ → List (ReductionReport T U E) → Type 0
+ReductionFits _ [] = Unit
+ReductionFits end (part ∷ rest) = (part.1 + length part.2.now ≤ end) × ReductionFits end rest
+
+mod _ {T U E : Type 0} (post : RefValue T → Result U E → Type 0)
+    (init : Unit {0} → U → Type 0) (op : U × U → U → Type 0) where
+  abbrev pub ResumeReduction : ReductionReport T U E → Result U (ℕ × E) → Type 0
+  ResumeReduction (Err error, _, _) answer = answer ≡ Err error
+  ResumeReduction (Ok total, index, tail) answer =
+      (values : List U) → Accumulated init op values total → TriedReduction post init op index tail.now values answer
+
+  abbrev pub BlockPrefix : ℕ → List T → List U → ReductionReport T U E → Type 0
+  BlockPrefix base inputs values part =
+      (answer : Result U (ℕ × E)) → ResumeReduction part answer → TriedReduction post init op base inputs values answer
+
+  abbrev pub JoinedReports : U → List (ReductionReport T U E) → Result U (ℕ × E) → Type 0
+  JoinedReports total [] answer = answer ≡ Ok total
+  JoinedReports total (part ∷ rest) answer =
+      (local : Result U (ℕ × E)) × ResumeReduction part local ×
+        elim local [
+          Err error ↦ answer ≡ Err error
+        | Ok value ↦ (next : U) × op (total, value) next × JoinedReports next rest answer
+        ]
+
 -- Consume one partial accumulator at a time, stopping at the first failed block.
 mod _ {U E : Type 0} (op : U × U → U → Type 0) where
   abbrev pub Combined : U → List (Result U E) → Result U E → Type 0

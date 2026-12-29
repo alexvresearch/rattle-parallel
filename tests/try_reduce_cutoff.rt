@@ -1,0 +1,148 @@
+use parallel::{IndexedError, Pool};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+struct Item<'a> {
+    row: usize,
+    drops: &'a AtomicUsize,
+}
+
+impl<'a> Drop for Item<'a> {
+    fn drop(&mut self) {
+        self.drops.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn wait_for(signal: &AtomicUsize) -> bool {
+    let started = std::time::Instant::now();
+    while signal.load(Ordering::SeqCst) == 0 {
+        if started.elapsed().as_nanos() >= 50_000_000 {
+            return false;
+        }
+    }
+    true
+}
+
+// Force both orders without assuming the scheduler starts a particular
+// later block. Dropping an accumulator signals publication of an error.
+fn overlap(pool: &Pool, later_first: bool) {
+    let rows: Vec<_> = (0usize..1024).collect();
+    let width = pool.block_size(rows.len());
+    if width == rows.len() {
+        println!("serial, no overlapping callbacks");
+        return;
+    }
+    let calls: Vec<_> = rows.iter().map(|_| AtomicUsize::new(0)).collect();
+    let drops: Vec<_> = rows.iter().map(|_| AtomicUsize::new(0)).collect();
+    let earlier = AtomicUsize::new(0);
+    let later = AtomicUsize::new(0);
+    let participants = AtomicUsize::new(0);
+    let observed = AtomicUsize::new(0);
+    let result = pool.try_filter_map_reduce(
+        &rows,
+        |row| {
+            calls[*row].fetch_add(1, Ordering::Relaxed);
+            if *row == 1 {
+                earlier.fetch_add(1, Ordering::SeqCst);
+                if wait_for(&later) && later_first {
+                    let block = later.load(Ordering::SeqCst);
+                    if wait_for(&drops[block]) {
+                        observed.fetch_add(block, Ordering::Relaxed);
+                    }
+                }
+            } else if *row > 0 && *row % width == 0 && participants.fetch_add(1, Ordering::SeqCst) == 0 {
+                if wait_for(&earlier) {
+                    later.fetch_add(*row, Ordering::SeqCst);
+                    if !later_first && wait_for(&drops[0]) {
+                        observed.fetch_add(*row, Ordering::Relaxed);
+                    }
+                }
+            }
+            let item = Item { row: *row, drops: &drops[*row] };
+            if *row % width == 1 { Err(item) } else { Ok(Some(item)) }
+        },
+        |left, _| left,
+    );
+    match &result {
+        Err(failure) => {
+            assert_eq!(failure.index, 1);
+            assert_eq!(failure.error.row, 1);
+        }
+        Ok(_) => panic!("expected error"),
+    }
+    let block = observed.load(Ordering::Relaxed);
+    if block > 0 {
+        assert_eq!(calls[block + 1].load(Ordering::Relaxed), usize::from(later_first));
+    }
+    let mut surplus = 0usize;
+    for i in 0..rows.len() {
+        let count = calls[i].load(Ordering::Relaxed);
+        assert!(count <= 1);
+        if i <= 1 { assert_eq!(count, 1); } else { surplus += count; }
+        assert_eq!(drops[i].load(Ordering::Relaxed) + usize::from(i == 1), count);
+    }
+    drop(result);
+    for i in 0..rows.len() {
+        assert_eq!(drops[i].load(Ordering::Relaxed), calls[i].load(Ordering::Relaxed));
+    }
+    println!("later first {later_first}, observed overlap {}, surplus {surplus}", block > 0);
+}
+
+// Fresh starts are per block plus the final ordered join on the parallel
+// path. Resuming an already folded prefix must not request another identity.
+fn boundaries(pool: &Pool) {
+    let rows: Vec<_> = (0usize..257).collect();
+    let width = pool.block_size(rows.len());
+    let blocks = rows.len().div_ceil(width);
+    let joins = if blocks == 1 { 0 } else { blocks };
+    for first in 0usize..=rows.len() {
+        if first < rows.len() && first % width > 1 && first % width + 1 != width {
+            continue;
+        }
+        let calls: Vec<_> = rows.iter().map(|_| AtomicUsize::new(0)).collect();
+        let starts = AtomicUsize::new(0);
+        let combines = AtomicUsize::new(0);
+        let result = pool.try_map_reduce(
+            &rows,
+            || {
+                starts.fetch_add(1, Ordering::Relaxed);
+                String::new()
+            },
+            |i| {
+                calls[*i].fetch_add(1, Ordering::Relaxed);
+                if *i >= first {
+                    Err(*i + 100)
+                } else {
+                    Ok(String::from(if *i % 3 == 0 { "ab" } else { "c" }))
+                }
+            },
+            |left, right| {
+                combines.fetch_add(1, Ordering::Relaxed);
+                left + &right
+            },
+        );
+        assert_eq!(starts.load(Ordering::Relaxed), 1 + joins);
+        if first == rows.len() {
+            let expected = rows.iter().fold(String::new(), |a, i| a + if *i % 3 == 0 { "ab" } else { "c" });
+            assert_eq!(result.unwrap(), expected);
+            assert_eq!(combines.load(Ordering::Relaxed), rows.len() + joins);
+        } else {
+            assert_eq!(result.unwrap_err(), IndexedError { index: first, error: first + 100 });
+            // Every row after the first failure is itself an error.
+            assert_eq!(combines.load(Ordering::Relaxed), first + first / width);
+        }
+        for i in 0..rows.len() {
+            let count = calls[i].load(Ordering::Relaxed);
+            assert!(count <= 1);
+            if i <= first { assert_eq!(count, 1); }
+        }
+    }
+}
+
+fn main() {
+    for threads in [1usize, 2, 5] {
+        boundaries(&Pool::with_min_len(threads, 1));
+    }
+    let pool = Pool::with_min_len(2, 1);
+    overlap(&pool, false);
+    overlap(&pool, true);
+}

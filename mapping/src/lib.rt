@@ -520,45 +520,76 @@ pub fn map_reduce<
 #[partial]
 fn try_reduce_each<'a, T, U: Drop, E: Drop, I: Drop + Fn<0>() -> U,
     M: Drop + Fn<0>(&'a T) -> Result<U, E>, C: Drop + Fn<0>(U, U) -> U>(
-    base: usize, end: usize, inputs: &'a [T], identity: &I, map: &M, combine: &C,
-) -> Result<U, (usize, E)>
+    base: usize, end: usize, inputs: &'a [T], initial: U, cutoff: Option<&AtomicUsize>,
+    identity: &I, map: &M, combine: &C,
+) -> (Result<U, (usize, E)>, usize, &'a [T])
     requires fits { base + length inputs.now ≤ end }
-    requires starts { (arguments : _) → I-Fn.pre identity.now arguments }
     requires maps { (arguments : _) → M-Fn.pre map.now arguments }
     requires combines { (arguments : _) → C-Fn.pre combine.now arguments }
-    ensures tried { specs.TriedReduction (M-Fn.post map.now) (I-Fn.post identity.now) (C-Fn.post combine.now) base inputs.now [] result }
+    ensures within { result.1 + length result.2.now ≤ end }
+    ensures report {
+        (values : _) → specs.Accumulated (I-Fn.post identity.now) (C-Fn.post combine.now) values initial →
+          specs.BlockPrefix (M-Fn.post map.now) (I-Fn.post identity.now) (C-Fn.post combine.now) base inputs.now values result
+    }
+    ensures tried {
+        cutoff ≡ None → (values : _) → specs.Accumulated (I-Fn.post identity.now) (C-Fn.post combine.now) values initial →
+          specs.TriedReduction (M-Fn.post map.now) (I-Fn.post identity.now) (C-Fn.post combine.now) base inputs.now values result.0
+    }
     panics_only_if {
-        ((it : _) × (arguments : _) × I-Fn.call-allows this-call it arguments panic)
-          ⊎ ((it : _) × (arguments : _) × M-Fn.call-allows this-call it arguments panic)
+        ((it : _) × (arguments : _) × M-Fn.call-allows this-call it arguments panic)
           ⊎ ((it : _) × (arguments : _) × C-Fn.call-allows this-call it arguments panic)
           ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
     }
 {
-    let mut total = identity();
+    let mut total = initial;
     let mut index = base;
-    for input in inputs {
+    let mut rest = inputs;
+    while let Some((input, tail)) = rest.split_first() {
+        if let Some(limit) = cutoff {
+            if index >= limit.load(Ordering::Relaxed) {
+                return (Ok(total), index, rest);
+            }
+        }
         match map(input) {
             Ok(value) => total = combine(total, value),
-            Err(error) => return Err((index, error)),
+            Err(error) => {
+                if let Some(limit) = cutoff {
+                    limit.fetch_min(index, Ordering::Relaxed);
+                }
+                return (Err((index, error)), index, rest);
+            }
         }
         index += 1;
+        rest = tail;
     }
-    Ok(total)
+    (Ok(total), index, rest)
 }
 
+/// Finish any unvisited tail using the worker's accumulator before joining
+/// this block. No hint alone can justify omitting an input.
 #[partial]
 #[never_panics]
-fn try_combine_parts<U: Drop, E: Drop, C: Drop + Fn<0>(U, U) -> U>(
-    start: U, parts: Vec<Result<U, E>>, combine: &C,
-) -> Result<U, E>
+fn try_combine_parts<'a, T, U: Drop, E: Drop, I: Drop + Fn<0>() -> U,
+    M: Drop + Fn<0>(&'a T) -> Result<U, E>, C: Drop + Fn<0>(U, U) -> U>(
+    start: U, parts: Vec<(Result<U, (usize, E)>, usize, &'a [T])>, end: usize,
+    identity: &I, map: &M, combine: &C,
+) -> Result<U, (usize, E)>
+    requires fits { specs.ReductionFits end parts }
+    requires maps { (arguments : _) → M-Fn.pre map.now arguments }
     requires combines { (arguments : _) → C-Fn.pre combine.now arguments }
-    ensures joined { specs.Combined (C-Fn.post combine.now) start parts result }
+    requires map_never_panics { (call : _) (it : _) (arguments : _) → M-Fn.call-allows call it arguments panic → ⊥ }
+    requires combine_never_panics { (call : _) (it : _) (arguments : _) → C-Fn.call-allows call it arguments panic → ⊥ }
+    requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures joined { specs.JoinedReports (M-Fn.post map.now) (I-Fn.post identity.now) (C-Fn.post combine.now) start parts result }
 {
     let mut total = start;
     for part in parts {
-        match part {
-            Ok(value) => total = combine(total, value),
+        match part.0 {
             Err(error) => return Err(error),
+            Ok(prefix) => match try_reduce_each(part.1, end, part.2, prefix, None, identity, map, combine).0 {
+                Ok(value) => total = combine(total, value),
+                Err(error) => return Err(error),
+            },
         }
     }
     Ok(total)
@@ -587,8 +618,10 @@ pub fn try_map_reduce<
 {
     let total = inputs.len();
     if total <= size {
-        return try_reduce_each(0, total, inputs, &identity, &map, &combine);
+        let initial = identity();
+        return try_reduce_each(0, total, inputs, initial, None, &identity, &map, &combine).0;
     }
+    let cutoff = AtomicUsize::new(total);
     let jobs = numbered(inputs, size);
     let parts = workers.map(
         &jobs,
@@ -597,16 +630,20 @@ pub fn try_map_reduce<
             requires starts { (arguments : _) → I-Fn.pre identity.now arguments }
             requires maps { (arguments : _) → M-Fn.pre map.now arguments }
             requires combines { (arguments : _) → C-Fn.pre combine.now arguments }
-            ensures { specs.TriedReduction (M-Fn.post map.now) (I-Fn.post identity.now) (C-Fn.post combine.now) job.now.0 job.now.1.now [] result }
+            ensures within { result.1 + length result.2.now ≤ total.now }
+            ensures report { specs.BlockPrefix (M-Fn.post map.now) (I-Fn.post identity.now) (C-Fn.post combine.now) job.now.0 job.now.1.now [] result }
             panics_only_if {
                 ((it : _) × (arguments : _) × I-Fn.call-allows this-call it arguments panic)
                   ⊎ ((it : _) × (arguments : _) × M-Fn.call-allows this-call it arguments panic)
                   ⊎ ((it : _) × (arguments : _) × C-Fn.call-allows this-call it arguments panic)
                   ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
             }
-        { try_reduce_each(job.0, total, job.1, &identity, &map, &combine) },
+        {
+            let initial = identity();
+            try_reduce_each(job.0, total, job.1, initial, Some(&cutoff), &identity, &map, &combine)
+        },
     );
-    try_combine_parts(identity(), parts, &combine)
+    try_combine_parts(identity(), parts, total, &identity, &map, &combine)
 }
 
 /// Call `f` with each index from `start` up to `stop` on this thread.

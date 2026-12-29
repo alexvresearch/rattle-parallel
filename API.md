@@ -454,7 +454,9 @@ For validation alone, return `Ok(())` from the map on valid rows and pass
 In [`try_map_reduce`](examples/byte_total.rt), only `map` is fallible.
 It takes `&T` and returns `Result<U, E>`. The pool returns
 `Result<U, IndexedError<E>>`. Each block folds its inputs from left to
-right and stops at its first error. Other blocks can still run. The pool
+right. On main, both fallible reductions check the lowest reported error
+index before mapping each row. A later block may finish an active callback
+but can stop before the next one. Earlier rows still run. The pool
 keeps one result per block and combines partials in input order. If any
 block fails, the lowest input index wins and the pool drops the remaining
 values and errors. Supply a fresh two-sided identity for each fold and an
