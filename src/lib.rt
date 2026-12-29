@@ -38,7 +38,7 @@ pub use fallible::IndexedError;
 pub use indexed::LengthMismatch;
 pub use iter::{Expanded, FlatMap, ParIter, TryParIter};
 pub use layout::{block_bounds, bounds};
-pub use owned::ParOwned;
+pub use owned::{try_collect_owned, ParOwned};
 pub use ranges::{ParRange, ZeroWidth};
 
 impl Pool {

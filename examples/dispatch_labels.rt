@@ -1,9 +1,23 @@
-use parallel::Pool;
+use parallel::{try_collect_owned, IndexedError, Pool};
 
 #[derive(Drop)]
 struct Shipment {
     released: bool,
     label: String,
+}
+
+// A held order is a skip. A released order with no label is an error.
+fn checked_labels(pool: &Pool, shipments: Vec<Shipment>) -> Result<Vec<String>, IndexedError<Shipment>> {
+    let rows = pool.par_owned(shipments).map(|shipment| {
+        if !shipment.released {
+            Ok(None)
+        } else if shipment.label.is_empty() {
+            Err(shipment)
+        } else {
+            Ok(Some(shipment.label))
+        }
+    }).collect();
+    try_collect_owned(rows)
 }
 
 fn main() {
@@ -23,4 +37,15 @@ fn main() {
     let labels = pending.collect();
     assert_eq!(labels, vec!["dock C".to_string(), "dock A".to_string()]);
     println!("dispatch labels {labels:?}");
+
+    // Keep the rejected record and its source index for a correction.
+    let batch = vec![
+        Shipment { released: false, label: "hold".to_string() },
+        Shipment { released: true, label: "dock B".to_string() },
+        Shipment { released: true, label: String::new() },
+        Shipment { released: true, label: String::new() },
+    ];
+    let failure = checked_labels(&pool, batch).unwrap_err();
+    assert_eq!(failure.index, 2);
+    assert!(failure.error.released && failure.error.label.is_empty());
 }

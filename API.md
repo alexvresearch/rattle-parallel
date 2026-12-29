@@ -208,6 +208,23 @@ optional result per input before moving retained values into the destination.
 Adapters do not allocate intermediate vectors. For a single one-to-one
 transform, use `map_owned` directly.
 
+### Check an owned batch (main)
+
+Use [`parallel::try_collect_owned(rows)`](examples/dispatch_labels.rt)
+after `pool.map_owned` or `pool.par_owned(values).map(check).collect()`.
+Give it a `Vec<Result<Option<T>, E>>`. Each `Ok(Some(value))` contributes
+one output. An `Ok(None)` skips the value and still counts as a row.
+The first `Err(error)` returns `IndexedError { index, error }` with its
+zero-based position in **rows**. To preserve source indices, represent
+skips with `Ok(None)` and avoid filtering before this step.
+
+All parallel callbacks finish before this serial check starts. It consumes
+the staged vector and moves retained values into a new vector in order.
+An error drops the retained prefix and the unconsumed tail, including
+later errors. The caller owns the first error. Neither values nor errors
+need `Clone`. Destructors must not panic. Allow room for the staged rows
+and the growing output at the same time.
+
 ## Indexed slice pipelines
 
 On main, `pool.par_iter_indexed(&rows)` pairs each record with its

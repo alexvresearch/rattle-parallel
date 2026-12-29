@@ -2,7 +2,8 @@ ghost { from std.List use map };
 ghost { use Rattle.mapping.specs as mapping_specs };
 ghost { from Rattle.alloc.specs.Vec use All };
 ghost { from RattleLemmas.Quantifiers use AllZip };
-ghost { from RattleGenerated.Prelude use None, Some };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
+ghost { from std.List use [] };
 ghost { from std.Path use ◌≡◌ };
 
 use crate::Pool;
@@ -173,4 +174,53 @@ impl<'p, T: Drop + Send, F> ParOwned<'p, T, F> {
         let pairs = self.collect();
         crate::unzip::replace(pairs, left, right);
     }
+}
+
+/// Consume one staged result per input in order, moving present values
+/// into the output. Skips count toward the first failing row's index.
+/// All parallel mapping has already finished when this function starts.
+pub fn try_collect_owned<T: Drop, E: Drop>(
+    rows: Vec<Result<Option<T>, E>>,
+) -> Result<Vec<T>, crate::IndexedError<E>>
+    requires value_drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    requires error_drops { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
+    ensures kept {
+        (values : _) → result ≡ Ok values →
+          mapping_specs.TriesKept (λ row answer. answer ≡ row.now) 0 rows [] (Ok values)
+    }
+    ensures failed {
+        (failure : _) → result ≡ Err failure →
+          mapping_specs.TriesKept (λ row answer. answer ≡ row.now) 0 rows [] (Err (failure.index, failure.error))
+    }
+{
+    match consume_rows(rows) {
+        Ok(values) => Ok(values),
+        Err((index, error)) => Err(crate::IndexedError { index, error }),
+    }
+}
+
+fn consume_rows<T: Drop, E: Drop>(rows: Vec<Result<Option<T>, E>>) -> Result<Vec<T>, (usize, E)>
+    requires value_drops { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+    requires error_drops { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
+    ensures { mapping_specs.TriesKept (λ row answer. answer ≡ row.now) 0 rows [] result }
+{
+    let mut output = Vec::new();
+    let mut index = 0usize;
+    for row in rows {
+        match row {
+            Err(error) => return Err((index, error)),
+            Ok(value) => output = keep_present(output, value),
+        }
+        index += 1;
+    }
+    Ok(output)
+}
+
+fn keep_present<T: Drop>(mut output: Vec<T>, value: Option<T>) -> Vec<T>
+    ensures { result ≡ mapping_specs.retain output value }
+{
+    if let Some(item) = value {
+        output.push(item);
+    }
+    output
 }

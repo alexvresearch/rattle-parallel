@@ -367,3 +367,24 @@ iter-impl-TryParIter-p-a-T-F-2-collect_batched-returns-clause-inside generics kn
     let post = generics.F-Fn.post known.args.self.step in
     let tried = checked-kept post 0 known.args.self.input.now [] (Err (failure.index, failure.error)) rows in
     omega only (error-index post 0 known.args.self.input.now [] failure.index failure.error tried)
+
+-- All earlier entries succeeded. The next error fixes the answer even
+-- when dropping the iterator also discards later errors.
+pub owned-consume_rows-returns-in-Err : goal.owned-consume_rows-returns-in-Err-goal
+owned-consume_rows-returns-in-Err generics known =
+    let steps : known.loop-row.row-iterator ≡ known.in-Some.field-0 ∷ known.borrow-next.new = grind_qf in
+    known.loop-row.invariant.done _ (rw steps (Err known.in-Err.field-0, sym known.in-Err.is, refl))
+
+pub owned-consume_rows-loop-row-preserved : goal.owned-consume_rows-loop-row-preserved-goal
+owned-consume_rows-loop-row-preserved generics known =
+    let steps : known.loop-row.row-iterator ≡ known.in-Some.field-0 ∷ known.borrow-next.new = grind_qf in
+    let moved = known.keep_present-output.ensures.value in
+    record {
+      here = grind default_tactic;
+      done = λ answer later. known.loop-row.invariant.done answer
+        (rw steps (Ok known.in-Ok.field-0, sym known.in-Ok.is,
+          subst (λ it. TriesKept (λ row value. value ≡ row.now) (known.loop-row.index + 1)
+            known.borrow-next.new it answer) moved
+            (subst (λ it. TriesKept (λ row value. value ≡ row.now) it known.borrow-next.new
+              known.keep_present-output.result answer) known.index.is later)));
+    }

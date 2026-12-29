@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- Check [owned batches](examples/dispatch_labels.rt) with
+  `try_collect_owned`. Keep present values in order or recover the first
+  rejected record and its staged index without cloning.
+
 - Recover the source range of any fixed-width chunk with
   [`block_bounds`](examples/block_peaks.rt), including a short final chunk.
 

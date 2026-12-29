@@ -1,4 +1,4 @@
-use parallel::Pool;
+use parallel::{try_collect_owned, Pool};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Drop)]
@@ -61,11 +61,59 @@ fn lifetime(pool: &Pool, n: usize) {
     assert!(counts.iter().all(|v| v.load(Ordering::Relaxed) == 3));
 }
 
+// Both successful and failed slots own their payload. The winning error
+// belongs to the caller until dropped, even if another block failed too.
+fn consume(pool: &Pool, n: usize, first: usize, other: usize) {
+    let counts: Vec<_> = (0..n).map(|_| AtomicUsize::new(0)).collect();
+    let visits = AtomicUsize::new(0);
+    let rows = pool.par_owned(tracked(&counts)).map(|item| {
+        visits.fetch_add(1, Ordering::Relaxed);
+        if item.id == first || item.id == other {
+            Err(item)
+        } else if item.id % 3 == 0 {
+            Ok(None)
+        } else {
+            Ok(Some(item))
+        }
+    }).collect();
+    assert_eq!(visits.load(Ordering::Relaxed), n);
+    for (i, count) in counts.iter().enumerate() {
+        let skipped = i % 3 == 0 && i != first && i != other;
+        assert_eq!(count.load(Ordering::Relaxed), if skipped { 1 } else { 0 });
+    }
+    match try_collect_owned(rows) {
+        Err(failure) => {
+            assert_eq!(failure.index, first);
+            assert_eq!(failure.error.id, first);
+            for (i, count) in counts.iter().enumerate() {
+                assert_eq!(count.load(Ordering::Relaxed), if i == first { 0 } else { 1 });
+            }
+            drop(failure);
+        }
+        Ok(items) => {
+            assert_eq!(first, n);
+            let expected: Vec<_> = (0..n).filter(|i| *i % 3 != 0).collect();
+            assert_eq!(items.iter().map(|item| item.id).collect::<Vec<_>>(), expected);
+            for (i, count) in counts.iter().enumerate() {
+                assert_eq!(count.load(Ordering::Relaxed), if i % 3 == 0 { 1 } else { 0 });
+            }
+            drop(items);
+        }
+    }
+    assert!(counts.iter().all(|count| count.load(Ordering::Relaxed) == 1));
+}
+
 fn main() {
     for workers in [1usize, 2, 5] {
         let pool = Pool::with_min_len(workers, 3);
         for n in [0usize, 1, 5, 17, 513] {
             lifetime(&pool, n);
+            consume(&pool, n, n, n);
+            if n > 0 {
+                consume(&pool, n, 0, n - 1);
+                consume(&pool, n, n / 2, n - 1);
+                consume(&pool, n, n - 1, n);
+            }
         }
     }
     let pool = Pool::with_min_len(3, 1);

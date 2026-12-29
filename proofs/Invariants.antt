@@ -2,10 +2,10 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.parallel.crate.given {𝓁} as goal
 from Rattle.searching.specs use FirstMatch
-from Rattle.mapping.specs use CheckedRows, CheckedFold, survivors
+from Rattle.mapping.specs use CheckedRows, CheckedFold, survivors, TriesKept
 from Prim.Native.Nat use ◌+◌, ◌≤◌
 from native.List use length
-from std.List use map, ◌++◌
+from std.List use map, [], ◌++◌
 from std.Path use ◌≡◌
 
 abbrev pub ranges-compact : (generics : _) → goal.ranges-compact-given {0} generics
@@ -43,4 +43,13 @@ abbrev pub iter-first_matching : (generics : _) → goal.iter-first_matching-giv
 iter-first_matching generics = record {
   loop-item = λ now. (answer : _) → FirstMatch (generics.G-Fn.post now.args.matches) now.item-iterator answer
       → FirstMatch (generics.G-Fn.post now.args.matches) now.args.items answer;
+}
+
+abbrev pub owned-consume_rows : (generics : _) → goal.owned-consume_rows-given {0} generics
+owned-consume_rows generics = record {
+  loop-row = λ now. record {
+    here : now.index + length now.row-iterator ≡ length now.args.rows;
+    done : (answer : _) → TriesKept (λ row value. value ≡ row.now) now.index now.row-iterator now.output answer
+      → TriesKept (λ row value. value ≡ row.now) 0 now.args.rows [] answer;
+  };
 }
