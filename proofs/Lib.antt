@@ -418,6 +418,25 @@ slices-impl-Pool-split_slices-loop-group-preserved generics known =
     let before = rw steps at known.loop-group.invariant in
     grind (default_tactic, common_steps, append_assoc)
 
+-- Each staged callback can only report a panic from the matching input stage.
+pub iter-impl-ParIter-p-a-T-F-map-closure-1-Fn-call-step-allowed : goal.iter-impl-ParIter-p-a-T-F-map-closure-1-Fn-call-step-allowed-goal
+iter-impl-ParIter-p-a-T-F-map-closure-1-Fn-call-step-allowed generics known = λ does. inl (_, _, does)
+
+pub iter-impl-ParIter-p-a-T-F-map-closure-1-Fn-call-f-allowed : goal.iter-impl-ParIter-p-a-T-F-map-closure-1-Fn-call-f-allowed-goal
+iter-impl-ParIter-p-a-T-F-map-closure-1-Fn-call-f-allowed generics known = λ does. inr (_, _, does)
+
+pub iter-impl-ParIter-p-a-T-F-filter-closure-1-Fn-call-step-allowed : goal.iter-impl-ParIter-p-a-T-F-filter-closure-1-Fn-call-step-allowed-goal
+iter-impl-ParIter-p-a-T-F-filter-closure-1-Fn-call-step-allowed generics known = λ does. inl (_, _, does)
+
+pub iter-impl-ParIter-p-a-T-F-filter-closure-1-Fn-call-keep-allowed : goal.iter-impl-ParIter-p-a-T-F-filter-closure-1-Fn-call-keep-allowed-goal
+iter-impl-ParIter-p-a-T-F-filter-closure-1-Fn-call-keep-allowed generics known = λ does. inr (inl (_, _, does))
+
+pub iter-impl-ParIter-p-a-T-F-filter_map-closure-1-Fn-call-step-allowed : goal.iter-impl-ParIter-p-a-T-F-filter_map-closure-1-Fn-call-step-allowed-goal
+iter-impl-ParIter-p-a-T-F-filter_map-closure-1-Fn-call-step-allowed generics known = λ does. inl (_, _, does)
+
+pub iter-impl-ParIter-p-a-T-F-filter_map-closure-1-Fn-call-f-allowed : goal.iter-impl-ParIter-p-a-T-F-filter_map-closure-1-Fn-call-f-allowed-goal
+iter-impl-ParIter-p-a-T-F-filter_map-closure-1-Fn-call-f-allowed generics known = λ does. inr (_, _, does)
+
 pub slices-impl-Pool-split_slices-returns-clause-ordered : goal.slices-impl-Pool-split_slices-returns-clause-ordered-goal
 slices-impl-Pool-split_slices-returns-clause-ordered generics known =
     grind (default_tactic, common_steps, append-nil)

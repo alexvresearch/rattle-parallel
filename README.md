@@ -82,6 +82,7 @@ The budget of three includes the calling thread.
 | Find the first and last valid sensor alerts | [Sensor readings](examples/search.rt) | [Ordered search](docs/README.md#keep-results-in-order) |
 | Reuse a vector across batches of HTTP requests | [Failed requests](examples/filtered_batches.rt) | [Buffer reuse](docs/README.md#reuse-a-vector-when-the-result-length-changes) |
 | Sort records with equal keys in input order | [Word index](examples/index.rt) | [Stable sorting](API.md#mutable-slices-windows-and-sorting) |
+| Find the largest file and list every byte range in an archive (main) | [File extents](examples/file_extents.rt) | [Reusing workers](API.md#reuse-workers-main) |
 | Expand released orders into items in packing order (main) | [Pick list](examples/pick_list.rt) | [Lazy expansion](API.md#expand-retained-items-main) |
 | Total package weights without collecting items (main) | [Shipment](examples/shipment.rt) | [Ordered reduction](API.md#expand-retained-items-main) |
 | Skip blanks and report the first malformed reading (main) | [Optional readings](examples/optional_readings.rt) | [Fallible transforms](API.md#transforming-slices) |

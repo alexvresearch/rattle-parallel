@@ -38,4 +38,27 @@ impl Pool {
     {
         streams::expand(&self.inner, self.partitions(input.len()), input, f)
     }
+
+    /// Reuse the pool for a panic-free callback, inner iterator and drops.
+    /// Drain groups on their worker and keep input order and inner order.
+    #[partial]
+    pub fn flat_map_pooled<'a, T, I, F>(&self, input: &'a [T], f: F) -> Vec<I::Item>
+    where
+        T: Sync,
+        I: Drop + IntoIterator,
+        I::Item: Drop + Send,
+        I::IntoIter: Drop,
+        F: Drop + Fn<0>(&'a T) -> I + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires callback { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires into { (call : _) (it : _) → I-IntoIterator.into_iter-allows call it panic → ⊥ }
+        requires advance { (call : _) (it : _) → I-IntoIter-Iterator.next-allows call it panic → ⊥ }
+        requires hint { (call : _) (it : _) → I-IntoIter-Iterator.size_hint-allows call it panic → ⊥ }
+        requires group_drops { (call : _) (it : _) → I-Drop.drop-allows call it panic → ⊥ }
+        requires iter_drops { (call : _) (it : _) → I-IntoIter-Drop.drop-allows call it panic → ⊥ }
+        requires item_drops { (call : _) (it : _) → I-Item-Drop.drop-allows call it panic → ⊥ }
+        ensures { streams_specs.Expands (streams_specs.Unrolls (F-Fn.post f) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) input.now result }
+    {
+        streams::expand_pooled(&self.inner, self.partitions(input.len()), input, f)
+    }
 }

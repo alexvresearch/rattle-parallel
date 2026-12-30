@@ -145,6 +145,26 @@ private vectors and the caller gathers them in order. In a
 with about half the rows kept, the four-worker timing ranges overlapped
 for new and reused vectors.
 
+## Index files in an archive
+
+On main, run the [archive example](../examples/file_extents.rt).
+
+```sh
+./run examples/file_extents.rt
+```
+
+For file sizes of 3, 0, 5 and 2 bytes the half-open ranges are
+`[0, 3)`, `[3, 3)`, `[3, 8)` and `[8, 10)`. The largest file has five
+bytes. The [two proved functions](../examples/total/src/lib.rt) use
+`sum_with` to fold sizes with `max` and `flat_map_pooled` to produce
+`[0, 3, 3, 3, 3, 8, 8, 10]`. Keeping the repeated offsets makes it
+possible to read the range at positions `2*i` and `2*i+1` for every file,
+including an empty one.
+
+The example also checks the empty input and 8,193 files against a serial
+loop with budgets of one, two and four. See [when to reuse workers](../API.md#reuse-workers-main)
+for callback requirements and [timings](../benches/pooled.md).
+
 ## Keep results in order
 
 The pool can finish partitions in any order. Collection puts them back in

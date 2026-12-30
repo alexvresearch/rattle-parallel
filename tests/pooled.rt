@@ -1,0 +1,76 @@
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn shared_workers(workers: usize, grain: usize) {
+    let pool = Pool::with_min_len(workers, grain);
+    assert!(pool.threads() >= 1 && pool.threads() <= workers);
+    let rows: Vec<_> = (0usize..67).collect();
+    for n in [0usize, 1, 13, 67] {
+        let input = &rows[..n];
+        let parts = pool.partitions(n);
+        let starts = AtomicUsize::new(0);
+        let visits = AtomicUsize::new(0);
+        let total = pool.par_iter(input)
+            .filter(|x| {
+                visits.fetch_add(1, Ordering::Relaxed);
+                **x % 7 == 1
+            })
+            .map(|x| *x as i64)
+            .sum_with(|| {
+                starts.fetch_add(1, Ordering::Relaxed);
+                10i64
+            }, |left, right| left.wrapping_mul(31).wrapping_add(right));
+        let mut expected = 10i64;
+        let mut rest = input;
+        let mut left = parts;
+        while left > 0 {
+            let (front, back) = rest.split_at(rest.len().div_ceil(left));
+            let mut part = 10i64;
+            for &x in front {
+                if x % 7 == 1 { part = part.wrapping_mul(31).wrapping_add(x as i64); }
+            }
+            // Reversing the order of distinct subtotals changes this fold.
+            expected = expected.wrapping_mul(31).wrapping_add(part);
+            rest = back;
+            left -= 1;
+        }
+        assert!(rest.is_empty());
+        assert_eq!(total, expected);
+        assert_eq!(starts.load(Ordering::Relaxed), parts + 1);
+        assert_eq!(visits.load(Ordering::Relaxed), n);
+
+        let negative = pool.par_iter(input).filter(|_| false).map(|_| 1.0f64)
+            .sum_with(|| -0.0f64, |a, b| a + b);
+        assert_eq!(negative.to_bits(), (-0.0f64).to_bits());
+
+        let calls = AtomicUsize::new(0);
+        let values = pool.flat_map_pooled(input, |x| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            *x..x.wrapping_add(*x % 4)
+        });
+        let mut ordered = Vec::new();
+        for &x in input {
+            for j in 0..x % 4 { ordered.push(x + j); }
+        }
+        assert_eq!(values, ordered);
+        assert_eq!(calls.load(Ordering::Relaxed), n);
+    }
+
+    let mut input = vec![0.0f64; 67];
+    let width = input.len().div_ceil(pool.partitions(input.len()));
+    let split = if width == input.len() { 1 } else { width };
+    input[0] = 100000000000000000000.0;
+    input[split] = -100000000000000000000.0;
+    input[split + 1] = 1.0;
+    let sum = pool.par_iter(&input).map(|x| *x).sum_with(|| -0.0f64, |a, b| a + b);
+    assert!(sum == if width == input.len() { 1.0 } else { 0.0 });
+}
+
+fn main() {
+    for workers in [1usize, 2, 4] {
+        for grain in [1usize, 7, 100] {
+            shared_workers(workers, grain);
+        }
+    }
+    println!("pooled operations ok");
+}

@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- Reuse workers for grouped folds with `ParIter::sum_with` and ordered
+  expansion with `Pool::flat_map_pooled`. Both require panic-free work.
+  The [archive example](examples/file_extents.rt) runs two proved callers.
+  See the [comparison](benches/pooled.md) before switching.
+
 - Plan [large groups of items](examples/split_orders.rt) with
   [`Pool::split_slices`](API.md#when-one-group-contains-most-of-the-work).
   Check the combined length before splitting, then dispatch borrowed

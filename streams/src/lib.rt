@@ -5,6 +5,7 @@ ghost { from RattleGenerated.Prelude use None, Some };
 ghost { from Rattle.core.specs.Traits.Iterator use Lifted };
 ghost { from RattleLemmas.Lists use flat_map };
 ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.List use ◌++◌ };
 ghost { from std.Path use ◌≡◌ };
 
 /// Run `act` on what `step` keeps, on this thread.
@@ -399,4 +400,215 @@ pub fn sum<'a, T: Sync, U: Drop + Send + std::iter::Sum<U>, F: Drop + Fn<0>(&'a 
         { sum_each(items, &step) },
     );
     sum_parts(totals)
+}
+
+// Drain explicitly so that the worker accounts for conversion, advancement
+// and disposal of the iterator.
+#[partial]
+fn append_group<I: Drop + IntoIterator>(mut items: Vec<I::Item>, group: I) -> Vec<I::Item>
+where
+    I::Item: Drop,
+    I::IntoIter: Drop,
+    ensures {
+        (added : _) × specs.Emitted I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives (Some group) added
+          × (result ≡ items ++ added)
+    }
+    panics_only_if {
+        ((it : _) × I-IntoIterator.into_iter-allows this-call it panic)
+          ⊎ ((it : _) × I-IntoIter-Iterator.next-allows this-call it panic)
+          ⊎ ((it : _) × I-IntoIter-Drop.drop-allows this-call it panic)
+    }
+{
+    for item in group {
+        items.push(item);
+    }
+    items
+}
+
+#[partial]
+fn pooled_each<'s, 'a, T, I, F>(inputs: &'a [T], f: &'s F) -> Part<'s, 'a, T, I, F>
+where
+    I: Drop + IntoIterator,
+    I::Item: Drop,
+    I::IntoIter: Drop,
+    F: Drop + Fn<0>(&'a T) -> Option<I>,
+    requires { (arguments : _) → F-Fn.pre f.now arguments }
+    ensures { (result.inputs ≡ inputs) × (result.f ≡ f) }
+    panics_only_if {
+        ((it : _) × (args : _) × F-Fn.call-allows this-call it args panic)
+          ⊎ ((it : _) × I-IntoIterator.into_iter-allows this-call it panic)
+          ⊎ ((it : _) × I-IntoIter-Iterator.next-allows this-call it panic)
+          ⊎ ((it : _) × I-IntoIter-Drop.drop-allows this-call it panic)
+    }
+{
+    let mut items = Vec::new();
+    for input in inputs {
+        if let Some(group) = f(input) {
+            items = append_group(items, group);
+        }
+    }
+    Part { items, inputs, f }
+}
+
+// Use the same block expansion and join as expand_some on shared workers.
+#[partial]
+fn pooled_some<'a, T, I, F>(workers: &pool::Pool, parts: usize, inputs: &'a [T], f: F) -> Vec<I::Item>
+where
+    T: Sync,
+    I: Drop + IntoIterator,
+    I::Item: Drop + Send,
+    I::IntoIter: Drop,
+    F: Drop + Fn<0>(&'a T) -> Option<I> + Sync,
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires callback { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+    requires into { (call : _) (it : _) → I-IntoIterator.into_iter-allows call it panic → ⊥ }
+    requires advance { (call : _) (it : _) → I-IntoIter-Iterator.next-allows call it panic → ⊥ }
+    requires hint { (call : _) (it : _) → I-IntoIter-Iterator.size_hint-allows call it panic → ⊥ }
+    requires group_drops { (call : _) (it : _) → I-Drop.drop-allows call it panic → ⊥ }
+    requires iter_drops { (call : _) (it : _) → I-IntoIter-Drop.drop-allows call it panic → ⊥ }
+    requires item_drops { (call : _) (it : _) → I-Item-Drop.drop-allows call it panic → ⊥ }
+    ensures { specs.Expands (specs.UnrollsSome (F-Fn.post f) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) inputs.now result }
+{
+    let parts = mapping::map_partitions(
+        workers,
+        parts,
+        inputs,
+        |_, items|
+            requires { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures { (result.inputs ≡ items) × (result.f ≡ f) }
+            panics_only_if {
+                ((it : _) × (args : _) × F-Fn.call-allows this-call it args panic)
+                  ⊎ ((it : _) × I-IntoIterator.into_iter-allows this-call it panic)
+                  ⊎ ((it : _) × I-IntoIter-Iterator.next-allows this-call it panic)
+                  ⊎ ((it : _) × I-IntoIter-Drop.drop-allows this-call it panic)
+            }
+        { pooled_each(items, &f) },
+    );
+    join_parts(parts, &f)
+}
+
+/// Expand without starting private workers. Inner iterators must not panic.
+#[partial]
+pub fn expand_pooled<'a, T, I, F>(workers: &pool::Pool, parts: usize, inputs: &'a [T], f: F) -> Vec<I::Item>
+where
+    T: Sync,
+    I: Drop + IntoIterator,
+    I::Item: Drop + Send,
+    I::IntoIter: Drop,
+    F: Drop + Fn<0>(&'a T) -> I + Sync,
+    requires accepts { (arguments : _) → F-Fn.pre f arguments }
+    requires callback { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+    requires into { (call : _) (it : _) → I-IntoIterator.into_iter-allows call it panic → ⊥ }
+    requires advance { (call : _) (it : _) → I-IntoIter-Iterator.next-allows call it panic → ⊥ }
+    requires hint { (call : _) (it : _) → I-IntoIter-Iterator.size_hint-allows call it panic → ⊥ }
+    requires group_drops { (call : _) (it : _) → I-Drop.drop-allows call it panic → ⊥ }
+    requires iter_drops { (call : _) (it : _) → I-IntoIter-Drop.drop-allows call it panic → ⊥ }
+    requires item_drops { (call : _) (it : _) → I-Item-Drop.drop-allows call it panic → ⊥ }
+    ensures { specs.Expands (specs.Unrolls (F-Fn.post f) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) inputs.now result }
+{
+    pooled_some(
+        workers,
+        parts,
+        inputs,
+        |input|
+            requires { (arguments : _) → F-Fn.pre f.now arguments }
+            ensures { mapping_specs.Mapped (F-Fn.post f.now) input result }
+            panics_only_if { (it : _) × (args : _) × F-Fn.call-allows this-call it args panic }
+        { Some(f(input)) },
+    )
+}
+
+// Start each block before filtering, including those with no retained items.
+fn add_each<'a, T, U: Drop, F: Drop + Fn<0>(&'a T) -> Option<U>, C: Drop + Fn<0>(U, U) -> U>(
+    inputs: &'a [T], start: U, step: &F, add: &C,
+) -> U
+    requires steps { (x : _) → F-Fn.pre step.now x }
+    requires adds { (x : _) → C-Fn.pre add.now x }
+    ensures {
+        (kept : _) (function : _) → mapping_specs.Computes (F-Fn.post step.now) kept
+          → mapping_specs.Operates (C-Fn.post add.now) function
+          → result ≡ mapping_specs.folded function start (mapping_specs.survivors kept inputs.now)
+    }
+    panics_only_if {
+        ((it : _) × (x : _) × F-Fn.call-allows this-call it x panic)
+          ⊎ ((it : _) × (x : _) × C-Fn.call-allows this-call it x panic)
+          ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+    }
+{
+    let mut total = start;
+    for input in inputs {
+        if let Some(item) = step(input) {
+            total = add(total, item);
+        }
+    }
+    total
+}
+
+#[never_panics]
+fn add_parts<U: Drop, C: Drop + Fn<0>(U, U) -> U>(start: U, parts: Vec<U>, add: &C) -> U
+    requires adds { (x : _) → C-Fn.pre add.now x }
+    requires add_safe { (call : _) (it : _) (x : _) → C-Fn.call-allows call it x panic → ⊥ }
+    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures {
+        (function : _) → mapping_specs.Operates (C-Fn.post add.now) function
+          → result ≡ mapping_specs.folded function start parts
+    }
+{
+    let mut total = start;
+    for part in parts {
+        total = add(total, part);
+    }
+    total
+}
+
+/// Use the same balanced cuts as sum, with explicit panic-free operations.
+#[partial]
+#[never_panics]
+pub fn sum_with<'a, T: Sync, U: Drop + Send, F, I, C>(
+    workers: &pool::Pool, parts: usize, inputs: &'a [T], step: F, init: I, add: C,
+) -> U
+where
+    F: Drop + Fn<0>(&'a T) -> Option<U> + Sync,
+    I: Drop + Fn<0>() -> U + Sync,
+    C: Drop + Fn<0>(U, U) -> U + Sync,
+    requires steps { (x : _) → F-Fn.pre step x }
+    requires starts { (x : _) → I-Fn.pre init x }
+    requires adds { (x : _) → C-Fn.pre add x }
+    requires step_safe { (call : _) (it : _) (x : _) → F-Fn.call-allows call it x panic → ⊥ }
+    requires init_safe { (call : _) (it : _) (x : _) → I-Fn.call-allows call it x panic → ⊥ }
+    requires add_safe { (call : _) (it : _) (x : _) → C-Fn.call-allows call it x panic → ⊥ }
+    requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+    ensures grouped {
+        (kept : _) (function : _) (zero : _)
+          → mapping_specs.Computes (F-Fn.post step) kept
+          → mapping_specs.Always (I-Fn.post init) zero
+          → mapping_specs.Operates (C-Fn.post add) function
+          → (blocks : _) × mapping_specs.Cuts inputs.now blocks
+            × (result ≡ mapping_specs.folded function zero (specs.subtotals kept function zero blocks))
+    }
+{
+    let totals = mapping::map_partitions(
+        workers,
+        parts,
+        inputs,
+        |_, items|
+            requires steps { (x : _) → F-Fn.pre step.now x }
+            requires starts { (x : _) → I-Fn.pre init.now x }
+            requires adds { (x : _) → C-Fn.pre add.now x }
+            ensures {
+                (kept : _) (function : _) (zero : _)
+                  → mapping_specs.Computes (F-Fn.post step.now) kept
+                  → mapping_specs.Always (I-Fn.post init.now) zero
+                  → mapping_specs.Operates (C-Fn.post add.now) function
+                  → result ≡ mapping_specs.folded function zero (mapping_specs.survivors kept items.now)
+            }
+            panics_only_if {
+                ((it : _) × (x : _) × I-Fn.call-allows this-call it x panic)
+                  ⊎ ((it : _) × (x : _) × F-Fn.call-allows this-call it x panic)
+                  ⊎ ((it : _) × (x : _) × C-Fn.call-allows this-call it x panic)
+                  ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+            }
+        { add_each(items, init(), &step, &add) },
+    );
+    add_parts(init(), totals, &add)
 }

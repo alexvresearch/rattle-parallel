@@ -7,7 +7,10 @@ from Prim.Native.Nat use ℕ, max, ◌+◌
 from RattleOwnership.References use RefValue
 from RattleLemmas.Lists use flat_map
 from native.List use length-append
-from std.List use List, [], ◌∷◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from Rattle.streams.specs use Expands, Unrolls, subtotals
+from std.Logic use Lift
+from Rattle.core.specs.Traits.Iterator use Drains, Lifted, YieldsFirst
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 everything : (values : List ℕ) → specs.survivors (λ it. Some it) values ≡ values
@@ -52,3 +55,71 @@ price_plan-loop-part-preserved known =
     let before = rw steps at known.loop-part.invariant in
     let size = length-append known.in-Some-next.field-0.now.now (flat_map (λ part. part.now) known.borrow-next.new) in
     grind default_tactic
+
+-- Move a running maximum through one contiguous block.
+carry : (prior start : ℕ) (sizes : List ℕ) →
+    max prior (specs.folded max start sizes) ≡ specs.folded max (max prior start) sizes
+carry prior start [] = refl
+carry prior start (n ∷ rest) =
+    carry prior (max start n) rest
+      ∙ ap (λ it. specs.folded max it rest) (let same : max prior (max start n) ≡ max (max prior start) n = omega in same)
+
+joined : (start : ℕ) (front back : List ℕ) →
+    specs.folded max (specs.folded max start front) back ≡ specs.folded max start (front ++ back)
+joined start [] back = refl
+joined start (n ∷ rest) back = joined (max start n) rest back
+
+peaks : (start : ℕ) (blocks : List (ℕ × RefValue (List ℕ))) →
+    specs.folded max start (subtotals (λ x. Some x) max 0 blocks)
+      ≡ specs.folded max start (flat_map (λ block. block.1.now) blocks)
+peaks start [] = refl
+peaks start (block ∷ rest) =
+    let here = block.1.now in
+    let later = flat_map (λ part. part.1.now) rest in
+    let step = ap (λ it. max start (specs.folded max 0 it)) (everything here)
+          ∙ carry start 0 here
+          ∙ ap (λ it. specs.folded max it here) (let same : max start 0 ≡ start = omega in same) in
+    ap (λ it. specs.folded max it (subtotals (λ x. Some x) max 0 rest)) step
+      ∙ peaks (specs.folded max start here) rest
+      ∙ joined start here later
+
+pub peak_size-sum_with-requires-clause-step_safe : goal.peak_size-sum_with-requires-clause-step_safe-goal
+peak_size-sum_with-requires-clause-step_safe known =
+    known.map.ensures.safe known.par_iter.ensures.safe (λ call it args does. grind only does)
+
+pub peak_size-returns : goal.peak_size-returns-goal
+peak_size-returns known =
+    let input = known.map.ensures.same_input ∙ known.par_iter.ensures.same_input in
+    let (blocks, cuts, grouped) = known.sum_with.ensures.grouped (λ it. Some it) max 0
+          (λ item output gives.
+            let (middle, given, later) = known.map.ensures.staged item output gives in
+            let whole = known.par_iter.ensures.everything item middle given in
+            let (value, same, made) = rw whole at later in
+            made ∙ ap (λ it. Some it) same.lower)
+          (λ args value gives. gives.lower) (λ args value gives. gives.lower) in
+    grouped ∙ peaks 0 blocks ∙ ap (specs.folded max 0) (cuts.0 ∙ ap (λ it. it.now) input)
+
+-- A vector's iterator exposes the first remaining item on each successful step.
+drained : (source items : List ℕ) → Drains (Lifted {𝓁} YieldsFirst) source items → items ≡ source
+drained source [] (_, stepped) = sym stepped.lower.0
+drained source (x ∷ xs) (next, stepped, rest) =
+    ap (λ it. x ∷ it) (drained next xs rest) ∙ sym stepped.lower
+
+ordered : {gives : RefValue (ℕ × ℕ) → List ℕ → Type 𝓁}
+    → (extents : List (ℕ × ℕ)) (items : List ℕ) → Expands gives extents items
+    → ((pair : RefValue (ℕ × ℕ)) (chunk : List ℕ) → gives pair chunk → chunk ≡ pair.now.0 ∷ pair.now.1 ∷ [])
+    → items ≡ flat_map (λ pair. pair.0 ∷ pair.1 ∷ []) extents
+ordered [] items empty each = empty.lower
+ordered (pair ∷ rest) items (chunk, more, group, others, whole) each =
+    whole ∙ (λ i. each (record { now = pair }) chunk group i ++ ordered rest more others each i)
+
+pub extent_offsets-returns : goal.extent_offsets-returns-goal
+extent_offsets-returns known =
+    ordered {gives = Unrolls {𝓁} {T = ℕ × ℕ} {U = ℕ} {I = List ℕ} {S = List ℕ}
+      (λ pair given. Lift (given ≡ pair.now.0 ∷ pair.now.1 ∷ []))
+      (λ given made. made ≡ given) (Lifted {𝓁} YieldsFirst)}
+      known.args.extents.now known.flat_map_pooled.result known.flat_map_pooled.ensures.value
+      (λ pair chunk unrolled.
+        let (given, made, iter, into, steps) = unrolled in
+        let same : iter ≡ given = grind only into in
+        drained iter chunk steps ∙ same ∙ made.lower)

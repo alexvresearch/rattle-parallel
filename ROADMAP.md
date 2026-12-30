@@ -25,7 +25,9 @@ and exposes its own API. There is no drop-in compatibility guarantee.
 
 - Repeat the [map, map into and compute-and-sum measurements](benches/balance.md)
   on native x86-64. The current uniform and clustered results use translation.
-- Reduce the fixed cost of `sum` and `flat_map` on mid-sized inputs.
+- Check the [optional shared-worker paths](benches/pooled.md) on native
+  Linux. Investigate single-worker sums and larger batches before changing
+  any defaults.
 
 ## Later
 

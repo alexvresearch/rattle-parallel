@@ -17,7 +17,7 @@ compile() {
     mode=$2
     caller=
     case "$file" in
-        examples/price_sheet.rt) caller=total ;;
+        examples/price_sheet.rt|examples/file_extents.rt) caller=total ;;
         examples/dispatch/load/src/main.rt) caller=intake ;;
         examples/dispatch/queue/src/main.rt) caller=triage ;;
     esac

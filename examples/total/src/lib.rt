@@ -1,7 +1,7 @@
 ghost { use Rattle.mapping.specs as mapping_specs };
 ghost { from Prim.Native.Nat use max, ◌+◌ };
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
-ghost { from std.List use [] };
+ghost { from std.List use [], ◌∷◌ };
 ghost { from native.List use length };
 ghost { from RattleLemmas.Lists use flat_map };
 ghost { from std.Logic use Lift };
@@ -82,4 +82,32 @@ pub fn price_plan<'a>(
         return None;
     }
     Some(parts)
+}
+
+/// The largest file size, independent of how the pool splits the input.
+/// An empty directory has a maximum of zero.
+#[partial]
+pub fn peak_size(pool: &parallel::Pool, sizes: &[usize]) -> usize
+    ensures { result ≡ mapping_specs.folded max 0 sizes.now }
+{
+    pool.par_iter(sizes)
+        .map(|size| requires { ⊤ } ensures { result ≡ size.now } panics_only_if { ⊥ } { *size })
+        .sum_with(
+            || requires { ⊤ } ensures { result ≡ 0 } panics_only_if { ⊥ } { 0usize },
+            |a, b| requires { ⊤ } ensures { result ≡ max a b } panics_only_if { ⊥ } { a.max(b) },
+        )
+}
+
+/// Emit the start and end of each file extent, retaining duplicate boundaries.
+#[partial]
+pub fn extent_offsets(pool: &parallel::Pool, extents: &[(usize, usize)]) -> Vec<usize>
+    ensures { result ≡ flat_map (λ pair. pair.0 ∷ pair.1 ∷ []) extents.now }
+{
+    pool.flat_map_pooled(extents, |pair|
+        requires { ⊤ }
+        ensures { result ≡ pair.now.0 ∷ pair.now.1 ∷ [] }
+        panics_only_if { ⊥ }
+    {
+        vec![pair.0, pair.1]
+    })
 }

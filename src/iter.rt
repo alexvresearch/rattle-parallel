@@ -293,8 +293,9 @@ impl Pool {
         ensures same_input { result.input ≡ input }
         ensures accepts { (arguments : _) → result-Fn.pre result.step arguments }
         ensures everything { (item : _) (output : _) → result-Fn.post result.step item output → output ≡ Some item }
+        ensures safe { (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥ }
     {
-        ParIter { pool: self, input, step: |x| ensures { result ≡ Some x } { Some(x) } }
+        ParIter { pool: self, input, step: |x| ensures { result ≡ Some x } panics_only_if { ⊥ } { Some(x) } }
     }
 }
 
@@ -309,6 +310,11 @@ where
         ensures same_input { result.input ≡ self.input }
         ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre f arguments) → (arguments : _) → result-Fn.pre result.step arguments }
         ensures staged { (input : _) (output : _) → result-Fn.post result.step input output → mapping_specs.Staged (F-Fn.post self.step) (mapping_specs.Mapped (G-Fn.post f)) input output }
+        ensures safe {
+            ((call : _) (it : _) (x : _) → F-Fn.call-allows call it x panic → ⊥) →
+            ((call : _) (it : _) (x : _) → G-Fn.call-allows call it x panic → ⊥) →
+            (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
     {
         let step = self.step;
         ParIter {
@@ -318,6 +324,10 @@ where
                 requires accepts { (arguments : _) → F-Fn.pre step arguments }
                 requires tests { (arguments : _) → G-Fn.pre f arguments }
                 ensures { mapping_specs.Staged (F-Fn.post step) (mapping_specs.Mapped (G-Fn.post f)) x result }
+                panics_only_if {
+                    ((it : _) × (x : _) × F-Fn.call-allows this-call it x panic)
+                      ⊎ ((it : _) × (x : _) × G-Fn.call-allows this-call it x panic)
+                }
             {
                 match step(x) {
                     Some(item) => Some(f(item)),
@@ -334,6 +344,12 @@ where
         ensures same_input { result.input ≡ self.input }
         ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre keep arguments) → (arguments : _) → result-Fn.pre result.step arguments }
         ensures staged { (input : _) (output : _) → result-Fn.post result.step input output → mapping_specs.Staged (F-Fn.post self.step) (mapping_specs.Filtered (G-Fn.post keep)) input output }
+        ensures safe {
+            ((call : _) (it : _) (x : _) → F-Fn.call-allows call it x panic → ⊥) →
+            ((call : _) (it : _) (x : _) → G-Fn.call-allows call it x panic → ⊥) →
+            ((call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥) →
+            (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
     {
         let step = self.step;
         ParIter {
@@ -343,6 +359,11 @@ where
                 requires accepts { (arguments : _) → F-Fn.pre step arguments }
                 requires tests { (arguments : _) → G-Fn.pre keep arguments }
                 ensures { mapping_specs.Staged (F-Fn.post step) (mapping_specs.Filtered (G-Fn.post keep)) x result }
+                panics_only_if {
+                    ((it : _) × (x : _) × F-Fn.call-allows this-call it x panic)
+                      ⊎ ((it : _) × (x : _) × G-Fn.call-allows this-call it x panic)
+                      ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+                }
             {
                 match step(x) {
                     Some(item) => if keep(&item) { Some(item) } else { None },
@@ -359,6 +380,11 @@ where
         ensures same_input { result.input ≡ self.input }
         ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre f arguments) → (arguments : _) → result-Fn.pre result.step arguments }
         ensures staged { (input : _) (output : _) → result-Fn.post result.step input output → mapping_specs.Staged (F-Fn.post self.step) (G-Fn.post f) input output }
+        ensures safe {
+            ((call : _) (it : _) (x : _) → F-Fn.call-allows call it x panic → ⊥) →
+            ((call : _) (it : _) (x : _) → G-Fn.call-allows call it x panic → ⊥) →
+            (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
     {
         let step = self.step;
         ParIter {
@@ -368,6 +394,10 @@ where
                 requires accepts { (arguments : _) → F-Fn.pre step arguments }
                 requires tests { (arguments : _) → G-Fn.pre f arguments }
                 ensures { mapping_specs.Staged (F-Fn.post step) (G-Fn.post f) x result }
+                panics_only_if {
+                    ((it : _) × (x : _) × F-Fn.call-allows this-call it x panic)
+                      ⊎ ((it : _) × (x : _) × G-Fn.call-allows this-call it x panic)
+                }
             {
                 match step(x) {
                     Some(item) => f(item),
@@ -432,6 +462,35 @@ where
         ensures { mapping_specs.Kept (F-Fn.post self.step) self.input.now [] result }
     {
         self.pool.filter_map(self.input, self.step)
+    }
+
+    /// Reuse the pool for panic-free transforms, initialization, addition and drops.
+    /// Initialize each block, even if filtered out, and again for the ordered
+    /// fold of block totals. Use -0.0 for the floating-point sum convention.
+    #[partial]
+    pub fn sum_with<I, C>(self, init: I, add: C) -> U
+    where
+        U: Send,
+        I: Drop + Fn<0>() -> U + Sync,
+        C: Drop + Fn<0>(U, U) -> U + Sync,
+        requires steps { (x : _) → F-Fn.pre self.step x }
+        requires starts { (x : _) → I-Fn.pre init x }
+        requires adds { (x : _) → C-Fn.pre add x }
+        requires step_safe { (call : _) (it : _) (x : _) → F-Fn.call-allows call it x panic → ⊥ }
+        requires init_safe { (call : _) (it : _) (x : _) → I-Fn.call-allows call it x panic → ⊥ }
+        requires add_safe { (call : _) (it : _) (x : _) → C-Fn.call-allows call it x panic → ⊥ }
+        requires drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures grouped {
+            (kept : _) (function : _) (zero : _)
+              → mapping_specs.Computes (F-Fn.post self.step) kept
+              → mapping_specs.Always (I-Fn.post init) zero
+              → mapping_specs.Operates (C-Fn.post add) function
+              → (blocks : _) × mapping_specs.Cuts self.input.now blocks
+                × (result ≡ mapping_specs.folded function zero (streams_specs.subtotals kept function zero blocks))
+        }
+    {
+        let (pool, input) = (self.pool, self.input);
+        streams::sum_with(&pool.inner, pool.partitions(input.len()), input, self.step, init, add)
     }
 
     /// Add partition totals in input order. Rounding depends on grouping.

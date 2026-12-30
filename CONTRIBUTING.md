@@ -55,7 +55,7 @@ the results.
 | [Mapping](mapping/src/lib.rt) | Maps, filters, partitions, counts, folds, reductions, scans, range visits and the first failure of `try_map`, `try_map_reduce`, `try_filter_map` and `try_filter_map_into` |
 | [In place](inplace/src/lib.rt) | Chunks, windows, mutable access and writes into existing slices |
 | [Owning](owning/src/lib.rt) | `map_owned` and `join` |
-| [Pipelines](streams/src/lib.rt) | `for_each`, `flat_map` and `sum` |
+| [Pipelines](streams/src/lib.rt) | `for_each`, `flat_map`, `sum`, `flat_map_pooled` and `sum_with` |
 | [Searching](searching/src/lib.rt) | First and last matches, `any` and `all` |
 | [Sorting](sorting/src/lib.rt) | The result is a permutation in sorted order, and equal items keep their order |
 
@@ -81,6 +81,16 @@ the contract gives the sum of each partition and the order they are added in.
 The [proved callers](examples/total/src/lib.rt) use these contracts to
 compute an exact sum and to find the largest decoded size or report the
 first decoding error.
+
+The shared-worker paths prove their results on return. They inherit the
+scheduler and iterator termination limits. `sum_with` specifies the
+ordered fold over contiguous input partitions for callbacks with the
+stated values. The implementation chooses balanced cuts. The theorem
+does not fix those cut points. The [consumer proof](examples/total/proofs/Lib.antt)
+shows that `peak_size` returns the serial maximum for any valid cuts and
+`extent_offsets` emits both ends of each pair in order. The [runtime tests](tests/pooled.rt)
+check specific cuts, callback counts, cancellation and signed zero.
+Worker progress and side-effect order remain outside these guarantees.
 
 For `try_map_reduce`, the proof records the mapped values in input order.
 With an associative operator and two-sided identity, the result equals a

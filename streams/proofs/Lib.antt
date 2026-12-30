@@ -250,3 +250,115 @@ sum-returns-clause-total generics known = λ kept function zero computes by asso
     let (blocks, cuts, same) = sum-returns-clause-grouped generics known kept function zero computes by in
     same ∙ total-blocks function zero associative identity kept zero blocks
       ∙ ap (λ it. mapping_specs.folded function zero (mapping_specs.survivors kept it)) cuts.0
+
+pub append_group-into_iter-allowed : goal.append_group-into_iter-allowed-goal
+append_group-into_iter-allowed generics known = λ does. inl (_, does)
+
+pub append_group-next-allowed : goal.append_group-next-allowed-goal
+append_group-next-allowed generics known = λ does. inr (inl (_, does))
+
+pub append_group-drop-item-iterator-allowed : goal.append_group-drop-item-iterator-allowed-goal
+append_group-drop-item-iterator-allowed generics known = λ does. inr (inr (_, does))
+
+pub append_group-loop-item-preserved : goal.append_group-loop-item-preserved-goal
+append_group-loop-item-preserved generics known = λ tail later.
+    let item = known.in-Some.field-0 in
+    let (added, emitted, same) = known.loop-item.invariant (item ∷ tail)
+      (known.borrow-next.new, rw known.in-Some.is at known.next.ensures.value, later) in
+    (added, emitted, sym (grown known.loop-item.items known.borrow-push.new [ item ] tail known.push.ensures.value) ∙ same)
+
+pub append_group-returns : goal.append_group-returns-goal
+append_group-returns generics known =
+    let (added, emitted, same) = known.loop-item.invariant []
+      (known.borrow-next.new, rw known.in-None.is at known.next.ensures.value) in
+    (added, emitted, sym (append-nil known.loop-item.items) ∙ same)
+
+pub pooled_each-f-allowed : goal.pooled_each-f-allowed-goal
+pooled_each-f-allowed generics known = λ does. inl (_, _, does)
+
+pub pooled_each-append_group-items-allowed : goal.pooled_each-append_group-items-allowed-goal
+pooled_each-append_group-items-allowed generics known = λ does. inr does
+
+pub pooled_each-loop-input-preserved : goal.pooled_each-loop-input-preserved-goal
+pooled_each-loop-input-preserved generics known = λ tail later.
+    let steps : known.loop-input.input-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let gives = specs.UnrollsSome (generics.F-Fn.post known.args.f.now) generics.I-IntoIterator.into_iter_gives
+      generics.I-IntoIter-Iterator.next_gives in
+    elim known.after-match-f.branch [
+      inl kept ↦
+        let (added, emitted, grew) = kept.append_group-items.ensures.value in
+        let plain : known.after-match-f.items ≡ known.loop-input.items ++ added = kept.items-is ∙ grew in
+        subst (λ it. specs.Expands gives known.args.inputs.now it)
+          (grown known.loop-input.items known.after-match-f.items added tail plain)
+          (known.loop-input.invariant (added ++ tail)
+            (rw steps (added, tail, (Some kept.in-Some-f.field-0, rw kept.in-Some-f.is at known.f.ensures.value,
+              emitted), later, refl)))
+    | inr skipped ↦
+        subst (λ it. specs.Expands gives known.args.inputs.now (it ++ tail)) (sym skipped.items-is)
+          (known.loop-input.invariant tail
+            (rw steps ([], tail, (None, rw skipped.in-None.is at known.f.ensures.value,
+              record { lower = refl }), later, refl)))
+    ]
+
+pub pooled_each-invariant_of-result : goal.pooled_each-invariant_of-result-goal
+pooled_each-invariant_of-result generics known =
+    let ended : known.loop-input.input-iterator ≡ [] = (rw known.in-None-next.is at known.next.ensures.value.lower).0 in
+    let gives = specs.UnrollsSome (generics.F-Fn.post known.args.f.now) generics.I-IntoIterator.into_iter_gives
+      generics.I-IntoIter-Iterator.next_gives in
+    record {
+      gives = subst (λ it. specs.Expands gives known.args.inputs.now it) (append-nil known.loop-input.items)
+        (known.loop-input.invariant [] (rw ended (record { lower = refl })));
+    }
+
+pub expand_pooled-closure-1-Fn-call-f-allowed : goal.expand_pooled-closure-1-Fn-call-f-allowed-goal
+expand_pooled-closure-1-Fn-call-f-allowed generics known = λ does. (_, _, does)
+
+pub pooled_some-join_parts-requires : goal.pooled_some-join_parts-requires-goal
+pooled_some-join_parts-requires generics known =
+    let (blocks, _, each) = known.map_partitions-parts.ensures.cut in
+    each-part (λ part. part.f ≡ record { now = known.args.f }) blocks known.map_partitions-parts.result
+      (maps_each (λ _ part. part.f ≡ record { now = known.args.f }) (λ block part gives. gives.lower.1)
+        blocks known.map_partitions-parts.result each)
+
+pub pooled_some-returns : goal.pooled_some-returns-goal
+pooled_some-returns generics known =
+    let (blocks, cuts, each) = known.map_partitions-parts.ensures.cut in
+    let parts = known.map_partitions-parts.result in
+    let gives = specs.UnrollsSome (generics.F-Fn.post known.args.f) generics.I-IntoIterator.into_iter_gives
+      generics.I-IntoIter-Iterator.next_gives in
+    subst (λ it. specs.Expands gives it known.join_parts.result)
+      (same-blocks (λ block. block.1.now) (λ part. part.inputs.now) blocks parts
+        (maps_each (λ block part. part.inputs.now ≡ block.1.now) (λ block part gives. ap (λ it. it.now) gives.lower.0)
+          blocks parts each) ∙ cuts.0)
+      known.join_parts.ensures.value
+
+pub expand_pooled-returns : goal.expand_pooled-returns-goal
+expand_pooled-returns generics known =
+    all-present (generics.F-Fn.post known.args.f) generics.I-IntoIterator.into_iter_gives
+      generics.I-IntoIter-Iterator.next_gives known.args.inputs.now known.pooled_some.result known.pooled_some.ensures.value
+
+pub sum_with-returns-clause-grouped : goal.sum_with-returns-clause-grouped-goal
+sum_with-returns-clause-grouped generics known = λ kept function zero computes starts adds.
+    let (blocks, cuts, each) = known.map_partitions-totals.ensures.cut in
+    let parts = known.map_partitions-totals.result in
+    ( blocks
+    , cuts
+    , known.add_parts.ensures.value function adds
+        ∙ ap (λ it. mapping_specs.folded function it parts) (starts tt known.init.result known.init.ensures.value)
+        ∙ ap (λ it. mapping_specs.folded function zero it)
+          (same-totals kept function zero blocks parts
+            (maps_each (λ block part. part ≡ mapping_specs.folded function zero (mapping_specs.survivors kept block.1.now))
+              (λ block part gives. gives.lower kept function zero computes starts adds) blocks parts each)) )
+
+pub add_each-step-allowed : goal.add_each-step-allowed-goal
+add_each-step-allowed generics known = λ does. inl (_, _, does)
+
+pub add_each-add-total-allowed : goal.add_each-add-total-allowed-goal
+add_each-add-total-allowed generics known = λ does. inr (inl (_, _, does))
+
+pub sum_with-closure-1-Fn-call-init-allowed : goal.sum_with-closure-1-Fn-call-init-allowed-goal
+sum_with-closure-1-Fn-call-init-allowed generics known = λ does. inl (_, _, does)
+
+pub sum_with-closure-1-Fn-call-add_each-allowed : goal.sum_with-closure-1-Fn-call-add_each-allowed-goal
+sum_with-closure-1-Fn-call-add_each-allowed generics known = λ does. inr does

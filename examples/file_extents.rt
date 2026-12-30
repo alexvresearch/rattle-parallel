@@ -1,0 +1,31 @@
+use parallel::Pool;
+
+// Each pair is a half-open file range [start, end) in one archive.
+// An empty file still has two boundaries.
+fn check(pool: &Pool, sizes: &[usize]) {
+    let mut largest = 0usize;
+    let mut offset = 0usize;
+    let mut extents = Vec::new();
+    let mut expected = Vec::new();
+    for &bytes in sizes {
+        largest = largest.max(bytes);
+        let end = offset.checked_add(bytes).unwrap();
+        extents.push((offset, end));
+        expected.push(offset);
+        expected.push(end);
+        offset = end;
+    }
+    assert_eq!(total::peak_size(pool, sizes), largest);
+    assert_eq!(total::extent_offsets(pool, &extents), expected);
+}
+
+fn main() {
+    let sizes: Vec<_> = (0usize..8193).map(|n| (n * 17) % 4096).collect();
+    for workers in [1usize, 2, 4] {
+        let pool = Pool::new(workers);
+        check(&pool, &[]);
+        check(&pool, &[3, 0, 5, 2]);
+        check(&pool, &sizes);
+    }
+    println!("8193 files checked, largest 4095 bytes");
+}

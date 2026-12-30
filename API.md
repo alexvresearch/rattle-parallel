@@ -154,6 +154,7 @@ and their destructors must not panic.
 | `zip_map_into(left, right, output, f)` | Write one result per pair into an existing slice. Check left against right first, then left against output. |
 | `par_owned(values)` (main) | Move a vector into a [lazy owned pipeline](#owned-pipelines). |
 | `map_owned(values, f)` | Consume a vector and move each item into its callback. Requires `Send` for inputs. No cloning or shared access to input items. |
+| `flat_map_pooled(xs, f)` (main) | Expand into a vector on the existing pool. See [callback requirements](#reuse-workers-main). |
 | `flat_map(xs, f)` | Expand each item with an `IntoIterator`. Process inputs in parallel and iterate each expansion locally. Collect in outer and then inner order. When work splits, it starts threads for the call. |
 | `par_iter_indexed(xs)` (main) | Start a [lazy indexed pipeline](#indexed-slice-pipelines) of `(usize, &T)` pairs. |
 | `map_indexed_into(xs, output, f)` (main) | Write `f(index, &item)` into each initialized slot at the same zero-based index. |
@@ -324,6 +325,7 @@ chain once. [Example](examples/pipeline.rt)
 | `collect_into_vec(output)` | Replace a mutable vector with surviving items in input order. The vector follows the same reuse rules as `filter_map_into`. |
 | `unzip_into_vecs(&mut left, &mut right)` (main) | [Split retained pairs](#collect-pairs-main) into two reusable vectors in source order. |
 | `count()` | Number of retained items. |
+| `sum_with(init, add)` (main) | Fold partitions on the [existing pool](#reuse-workers-main), then combine subtotals on the caller. |
 | `sum()` | Sum of partition sums using the item type's `Sum` implementation. When work splits, it starts threads for the call. |
 | `min()`, `max()` | First minimum or last maximum under `Ord`. Empty pipelines yield `None`. |
 | `reduce_with(combine)` | Combine items in partition order. Empty pipelines yield `None`. |
@@ -331,6 +333,34 @@ chain once. [Example](examples/pipeline.rt)
 | `find_first(matches)`, `find_last(matches)` | Borrow each candidate and return the first or last surviving match in input order, or `None`. |
 | `any(matches)`, `all(matches)` | Pass each candidate by value. On an empty pipeline, return false and true respectively. |
 | `for_each(f)` | Run an action for each surviving item. Effects are unordered. |
+
+### Reuse workers (main)
+
+Try these operations when several thousand rows are ready at once and
+your callbacks can run on the existing pool without panicking. The
+[measurements](benches/pooled.md) include cases where `sum()` was faster.
+
+- `pool.flat_map_pooled(xs, f)` drains each expansion locally, stores the
+  values per partition, and joins them into a new vector in input order.
+  Inner order also survives. The callback, conversion to an iterator,
+  iteration, size hints and destructors must be panic-free. Keep inner
+  iterators finite. Side effects can interleave. Plan for both the
+  partition vectors and the result during collection.
+- `pool.par_iter(xs).map(f).sum_with(init, add)` folds each input partition
+  from `init()` in encounter order. The caller folds the subtotals in that
+  order from a fresh `init()`. An empty input returns `init()`. A block
+  that loses every row to a filter still contributes its initial value.
+  It keeps one subtotal per partition. The pipeline, `init`, `add` and
+  destruction of the accumulator must be panic-free.
+- For floating sums use `sum_with(|| -0.0f64, |a, b| a + b)`. The sign of
+  the initial zero matters. The grouping can change with pool size and
+  grain. To get a grouping-independent result, supply an associative
+  operator with a two-sided identity, such as `max` with zero for
+  nonnegative sizes. Integer overflow can panic. Choose wrapping addition
+  only when modular arithmetic is appropriate.
+
+See the [archive example](examples/file_extents.rt) and [proof boundaries](CONTRIBUTING.md#proof-coverage).
+The existing `sum()`, `flat_map` and lazy pipelines retain their behavior.
 
 ### Validate a borrowed pipeline (main)
 
