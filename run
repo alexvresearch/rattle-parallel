@@ -85,18 +85,32 @@ case "${1-example}" in
         for file in examples/*.rt; do compile "$file" debug; done
         exec ./run prove
         ;;
-    prove)
+    prove|prove-callers)
         if [ -n "${RATTLE_SOURCE-}" ]; then
+            if test "$1" = prove-callers; then
+                echo 'prove-callers needs the pinned Docker image' >&2
+                exit 2
+            fi
             prove_from_source //layout:layout //gather:gather //mapping:mapping \
                 //inplace:inplace //owning:owning //searching:searching //sorting:sorting //streams:streams \
                 //:parallel //examples/total:total
             exit
         fi
-        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src proofs layout gather mapping inplace owning searching sorting streams examples/total |
+        extra=
+        if test "$1" = prove-callers; then extra=examples/dispatch; fi
+        COPYFILE_DISABLE=1 tar -cf - MODULE.bazel BUILD.bazel src proofs layout gather mapping inplace owning searching sorting streams examples/total $extra |
             with_rattle sh -ec '
                 work=$(mktemp -d)
                 cd "$work"
+                if test "$1" = prove-callers; then
+                    mkdir rattle-parallel
+                    cd rattle-parallel
+                fi
                 tar --no-same-owner --warning=no-unknown-keyword -xf -
+                if test "$1" = prove-callers; then
+                    mv examples/dispatch "$work/dispatch"
+                    cd "$work/dispatch"
+                fi
                 cp "$RATTLE_HOME/cache/MODULE.bazel.lock" .
                 # The worker pool loads a test rule from a package that the
                 # image omits. Give a copy of the toolchain an empty one.
@@ -110,11 +124,16 @@ case "${1-example}" in
                 : > "$work/toolchain/rattle/tests/BUILD.bazel"
                 printf "def theorem_test(**kwargs):\n    pass\n" > "$work/toolchain/rattle/tests/defs.bzl"
                 echo toolchain > .bazelignore
+                if test "$1" = prove-callers; then
+                    exec bazel --batch build --override_module=rattle="$work/toolchain/rattle" \
+                        --jobs=1 --noremote_upload_local_results --show_result=10 --color=no --curses=no \
+                        @rattle_parallel//examples/total:total //triage:triage //intake:intake
+                fi
                 exec bazel --batch build --override_module=rattle="$work/toolchain/rattle" \
                     //layout:layout //gather:gather //mapping:mapping \
                     //inplace:inplace //owning:owning //searching:searching //sorting:sorting //streams:streams \
                     //:parallel //examples/total:total
-            '
+            ' sh "$1"
         ;;
     examples/scoped/main.rt)
         : "${THREADS_SOURCE:?set THREADS_SOURCE to a rattle-threads checkout}"
@@ -137,5 +156,5 @@ case "${1-example}" in
             '
         ;;
     *.rt) compile "$1" debug ;;
-    *) echo "usage: ./run [example|test|check|prove|benchmark|build-benchmark|build-search|build-workload|build-filter|build-balance|examples/file.rt|tests/file.rt]" >&2; exit 2 ;;
+    *) echo "usage: ./run [example|test|check|prove|prove-callers|benchmark|build-benchmark|build-search|build-workload|build-filter|build-balance|examples/file.rt|tests/file.rt]" >&2; exit 2 ;;
 esac
