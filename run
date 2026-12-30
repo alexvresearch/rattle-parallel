@@ -35,7 +35,7 @@ compile() {
             caller=$3
             set -- build --unproved --crate-name app --output "$PWD/app" \
                 --library-crates core,os,access,heap,global,alloc,std
-            if test "$mode" = release; then set -- "$@" -O3; fi
+            if test "$mode" = release || test "$mode" = test-optimized; then set -- "$@" -O3; fi
             for dep in core os access heap global alloc std; do
                 set -- "$@" "$dep=$RATTLE_HOME/lib/std/$dep/$dep.rti"
             done
@@ -79,7 +79,11 @@ case "${1-example}" in
         mv "$binary" ".work/bench/$target"
         ;;
     example) compile examples/quickstart.rt debug ;;
-    test) for file in layout/tests/main.rt gather/tests/main.rt tests/*.rt; do compile "$file" debug; done ;;
+    test|test-optimized)
+        for file in layout/tests/main.rt gather/tests/main.rt tests/*.rt; do
+            compile "$file" "$1"
+        done
+        ;;
     check)
         ./run test
         for file in examples/*.rt; do compile "$file" debug; done
@@ -156,5 +160,5 @@ case "${1-example}" in
             '
         ;;
     *.rt) compile "$1" debug ;;
-    *) echo "usage: ./run [example|test|check|prove|prove-callers|benchmark|build-benchmark|build-search|build-workload|build-filter|build-balance|examples/file.rt|tests/file.rt]" >&2; exit 2 ;;
+    *) echo "usage: ./run [example|test|test-optimized|check|prove|prove-callers|benchmark|build-benchmark|build-search|build-workload|build-filter|build-balance|examples/file.rt|tests/file.rt]" >&2; exit 2 ;;
 esac

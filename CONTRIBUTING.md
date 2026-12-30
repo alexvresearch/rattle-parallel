@@ -13,6 +13,7 @@ set [`RATTLE_SOURCE`](docs/install.md#use-a-compiler-that-you-built).
 | --- | --- |
 | `./run tests/sort.rt` | One program, including assertions about stable ties and uneven splits |
 | `./run test` | All runtime suites, including layout and gather |
+| `./run test-optimized` | Run the same tests with `-O3` and check their assertions. |
 | `./run prove` | AnTT contracts for the whole library |
 | `./run check` | Runtime suites, all examples, then the proofs |
 | `./run benchmark --smoke` | Cross-language result checks on 8,193 elements |
