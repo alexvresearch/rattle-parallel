@@ -1,6 +1,6 @@
 # Mapping batches with uneven work
 
-[Raw samples](balance.csv) · [Rattle caller](balance.rt) · [Driver](balance.py)
+[Raw samples](balance.csv) · [Rattle caller](balance.rt) · [Driver](balance.py) · [Separate cost controls](#separate-cost-controls)
 
 When you control batch order, spread expensive records across blocks.
 On this translated Linux host, four workers took a median **7.856 ms**
@@ -102,3 +102,69 @@ in input order using a multiplier calculated independently with modular
 exponentiation. The driver checks the total from the arithmetic series
 plus an adjustment for each multiple of 32. It must equal 103,081,443,328
 for light inputs and 8,895,972,835,664 for either heavy layout.
+
+## Separate cost controls
+
+For a new measurement, keep the CSV and the environment log together.
+The original command still emits the 45-row format used in the tables
+above. The extended command writes 72 data rows.
+
+```sh
+sh benches/balance.sh --costs > costs.csv 2> costs.log
+```
+
+Keep the two layouts separate, including the controls with no modular
+updates. In each round, pair rows by layout and worker count. Comparing
+`steps=1024` with `steps=0` gives the effect of adding the heavy loop
+without changing ID order. Compare worker budgets on the same workload.
+Use the median and range over the six rounds. Each of the six possible
+orders of map, map into and reduction occurs once per case. The CSV
+records the first operation and the stride modulo three.
+
+All timing columns use nanoseconds. Each full call and each small probe
+runs once for warmup and once for measurement. Both runs check every
+mapped value and the exact sum. The controls measure different paths,
+so their times cannot be added together to predict a full call.
+
+| CSV columns | Timed work |
+| --- | --- |
+| `map_ns`, `into_ns`, `reduce_ns` | Full calls on 262,144 IDs. Map allocates its result. Map into starts with a filled destination. Reduction returns a scalar. |
+| `reserve_ns`, `fill_ns` | Request capacity for the 2 MiB destination, then push one sentinel per slot without growing it. Reservation alone need not touch all pages. These measurements describe preparing a destination for map into, not the allocator inside map. |
+| `direct_ns` | Project every ID and sum the results in one serial loop on the calling thread. Includes traversal and integer addition. |
+| `dispatch_ns` | Split the full input and return each block's start, length and first ID with `map_partitions`. Includes collecting the small results. |
+| `tiny_map_ns`, `tiny_into_ns`, `tiny_reduce_ns` | Call the same three APIs with one cheap ID per logical block. Includes dispatch, joins, minimal row work and any result allocation. |
+
+The driver drops the full pool before creating a second pool with grain
+one and the same worker budget. Its input contains 1, 16 or 32 IDs for
+one, two or four workers. This keeps the full batch's block count for
+map into and reduction. Allocating map delegates scheduling to the
+compiler pool, so its tiny call only controls input length. The one-worker
+path runs locally. A zero for reservation or a tiny call can indicate
+insufficient clock resolution.
+
+The log includes the host architecture and CPU, guest architecture,
+available CPUs, CPU quota when exposed by Linux, load and binary hash.
+Confirm whether Docker runs locally on native x86-64 hardware before
+labeling the result native. A translated guest can also report x86-64.
+The archived tables above use the original command and translated host.
+
+### Reading the controls
+
+On an Apple M4 Pro running Linux x86-64 through Rosetta in Colima,
+the dispatch control time was small compared with the work of the heavy
+loop. With four workers, changing only the order of the same IDs moved
+the median for `map_into` from 6.75 ms to 19.99 ms. Check the distribution
+of expensive rows before spending time on scheduling overhead.
+
+These are six-round medians (minimum–maximum) with `steps=1024`, Docker
+CPUs 0–3 and the compiler image from [toolchain.sh](../toolchain.sh).
+The dispatch control uses microseconds. Whole calls use milliseconds.
+
+| Layout | Workers | Dispatch (µs) | Map into (ms) | Compute and sum (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| uniform | 1 | 1.605 (1.375–2.000) | 20.295 (20.109–20.492) | 20.307 (20.126–21.075) |
+| uniform | 2 | 7.750 (6.084–9.625) | 10.907 (10.413–11.357) | 10.459 (10.339–10.627) |
+| uniform | 4 | 16.708 (10.166–22.042) | 6.750 (5.862–8.121) | 6.797 (5.583–8.445) |
+| clustered | 1 | 1.625 (1.333–2.000) | 20.310 (20.001–20.933) | 20.229 (20.082–20.407) |
+| clustered | 2 | 8.104 (6.667–12.792) | 20.127 (19.983–21.098) | 20.238 (20.069–20.960) |
+| clustered | 4 | 14.521 (10.625–19.625) | 19.993 (19.936–21.076) | 20.180 (19.920–21.085) |

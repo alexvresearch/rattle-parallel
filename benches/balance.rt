@@ -18,7 +18,7 @@ fn check(values: &[u64], expected: &[u64]) {
     }
 }
 
-fn sample(pool: &Pool, input: &[u64], expected: &[u64], total: u64, steps: usize, first: usize) {
+fn sample(pool: &Pool, input: &[u64], expected: &[u64], total: u64, steps: usize, first: usize, costs: bool) {
     let start = Instant::now();
     let edges = pool.map_partitions(input, |base, part| (base, part.len(), part[0]));
     let dispatch = start.elapsed().as_nanos();
@@ -30,14 +30,43 @@ fn sample(pool: &Pool, input: &[u64], expected: &[u64], total: u64, steps: usize
         assert_eq!(edge.2, input[i * width]);
     }
 
-    let start = Instant::now();
-    let mut output = vec![u64::MAX; input.len()];
-    let init = start.elapsed().as_nanos();
-    assert!(output.iter().all(|x| *x == u64::MAX));
-    println!("{} {}", dispatch, init);
+    let mut output = if costs {
+        let start = Instant::now();
+        let mut buffer = Vec::with_capacity(input.len());
+        let reserve = start.elapsed().as_nanos();
+        assert!(buffer.capacity() >= input.len());
 
+        let start = Instant::now();
+        for _ in 0..input.len() {
+            buffer.push(u64::MAX);
+        }
+        let fill = start.elapsed().as_nanos();
+
+        let start = Instant::now();
+        let mut sum = 0u64;
+        for id in input {
+            sum += project(*id, steps);
+        }
+        let direct = start.elapsed().as_nanos();
+        assert_eq!(sum, total);
+        println!("{} {} {} {}", reserve, fill, direct, dispatch);
+        buffer
+    } else {
+        let start = Instant::now();
+        let buffer = vec![u64::MAX; input.len()];
+        let init = start.elapsed().as_nanos();
+        println!("{} {}", dispatch, init);
+        buffer
+    };
+    assert!(output.iter().all(|x| *x == u64::MAX));
+    operations(pool, input, expected, total, steps, first, &mut output);
+}
+
+fn operations(pool: &Pool, input: &[u64], expected: &[u64], total: u64,
+              steps: usize, first: usize, output: &mut Vec<u64>) {
+    let stride = if first < 3 { 1 } else { 2 };
     for i in 0..3 {
-        let operation = (i + first) % 3;
+        let operation = (i * stride + first) % 3;
         if operation == 0 {
             let start = Instant::now();
             let values = pool.map(input, |id| project(*id, steps));
@@ -46,9 +75,9 @@ fn sample(pool: &Pool, input: &[u64], expected: &[u64], total: u64, steps: usize
             println!("{}", elapsed);
         } else if operation == 1 {
             let start = Instant::now();
-            pool.map_into(input, &mut output, |id| project(*id, steps)).unwrap();
+            pool.map_into(input, output, |id| project(*id, steps)).unwrap();
             let elapsed = start.elapsed().as_nanos();
-            check(&output, expected);
+            check(output, expected);
             println!("{}", elapsed);
         } else {
             let start = Instant::now();
@@ -60,9 +89,30 @@ fn sample(pool: &Pool, input: &[u64], expected: &[u64], total: u64, steps: usize
     }
 }
 
+// Keep the block count, but give each block just one cheap item.
+fn tiny(workers: usize, blocks: usize, first: usize) {
+    let pool = Pool::with_min_len(workers, 1);
+    assert_eq!(pool.threads(), workers);
+    assert_eq!(pool.block_size(blocks), 1);
+    let mut input = Vec::with_capacity(blocks);
+    let mut expected = Vec::with_capacity(blocks);
+    let mut total = 0u64;
+    for i in 0..blocks {
+        let id = i as u64 + 1;
+        input.push(id);
+        expected.push(3 * id + 7);
+        total += 3 * id + 7;
+    }
+    for _ in 0..2 {
+        let mut output = vec![u64::MAX; blocks];
+        operations(&pool, &input, &expected, total, 0, first, &mut output);
+    }
+}
+
 fn main() {
     let args: Vec<_> = std::env::args().collect();
-    assert_eq!(args.len(), 7);
+    let costs = args.len() == 8 && args[7] == "--costs";
+    assert!(args.len() == 7 || costs);
     let workers = args[1].parse::<usize>().unwrap();
     let rows = args[2].parse::<usize>().unwrap();
     let steps = args[3].parse::<usize>().unwrap();
@@ -105,6 +155,11 @@ fn main() {
         total += value;
     }
     println!("{} {} {}", width, busiest, total);
-    sample(&pool, &input, &expected, total, steps, first);
-    sample(&pool, &input, &expected, total, steps, first);
+    for _ in 0..2 {
+        sample(&pool, &input, &expected, total, steps, first, costs);
+    }
+    if costs {
+        drop(pool);
+        tiny(workers, rows / width, first);
+    }
 }
