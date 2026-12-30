@@ -2,6 +2,8 @@ ghost { use Rattle.mapping.specs as mapping_specs };
 ghost { from Prim.Native.Nat use max, ◌+◌ };
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
 ghost { from std.List use [] };
+ghost { from native.List use length };
+ghost { from RattleLemmas.Lists use flat_map };
 ghost { from std.Logic use Lift };
 ghost { from std.Path use ◌≡◌ };
 
@@ -56,4 +58,28 @@ pub fn largest_present(
         |size| requires { ⊤ } ensures { result ≡ size.now } panics_only_if { ⊥ } { *size },
         |a, b| requires { ⊤ } ensures { result ≡ max a b } panics_only_if { ⊥ } { a.max(b) },
     )
+}
+
+/// Plan a price sheet only when the parcel count matches the destination.
+pub fn price_plan<'a>(
+    pool: &parallel::Pool, orders: &[&'a [u32]], slots: usize,
+) -> Option<Vec<&'a [u32]>>
+    ensures exact {
+        (parts : _) → result ≡ Some parts →
+          (flat_map (λ part. part.now) parts ≡ flat_map (λ order. order.now) orders.now)
+          × (length (flat_map (λ part. part.now) parts) ≡ slots)
+    }
+    ensures refused {
+        result ≡ None → length (flat_map (λ order. order.now) orders.now) ≡ slots → ⊥
+    }
+{
+    let Some(parts) = pool.split_slices(orders, slots) else { return None; };
+    let mut used = 0usize;
+    for part in &parts {
+        used += part.len();
+    }
+    if used != slots {
+        return None;
+    }
+    Some(parts)
 }

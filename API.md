@@ -67,6 +67,10 @@ applying the grain again to the much shorter list of pieces. Callbacks can
 run serially. The example eagerly collects one vector per piece, then
 appends those vectors in order.
 
+For one result per item, the [price sheet](docs/README.md#write-several-orders-into-one-price-sheet)
+pairs each piece with a disjoint slice of an existing destination. It checks
+for an exact fit before writing.
+
 The plan stores one borrowed slice per piece. A million singleton groups
 still require a million entries. For many small groups or general
 iterators, consider the existing `flat_map` path.

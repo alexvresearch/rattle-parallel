@@ -17,11 +17,16 @@ compile() {
     mode=$2
     caller=
     case "$file" in
+        examples/price_sheet.rt) caller=total ;;
         examples/dispatch/load/src/main.rt) caller=intake ;;
         examples/dispatch/queue/src/main.rt) caller=triage ;;
     esac
     set -- "$file"
-    if test -n "$caller"; then set -- "$@" "examples/dispatch/$caller/src"; fi
+    if test "$caller" = total; then
+        set -- "$@" examples/total/src
+    elif test -n "$caller"; then
+        set -- "$@" "examples/dispatch/$caller/src"
+    fi
     COPYFILE_DISABLE=1 tar -cf - src layout/src gather/src mapping/src inplace/src owning/src searching/src sorting/src streams/src "$@" |
         with_rattle sh -ec '
             tar --no-same-owner --warning=no-unknown-keyword -xf -
@@ -47,7 +52,9 @@ compile() {
                 "sorting=$PWD/sorting/src/lib.rt,core,os,std,pool,inplace" \
                 "streams=$PWD/streams/src/lib.rt,core,os,std,pool,mapping" \
                 "parallel=$PWD/src/lib.rt,core,os,std,pool,layout,mapping,inplace,owning,searching,sorting,streams"
-            if test -n "$caller"; then
+            if test "$caller" = total; then
+                set -- "$@" "total=$PWD/examples/total/src/lib.rt,core,os,std,parallel,mapping,streams"
+            elif test -n "$caller"; then
                 set -- "$@" "$caller=$PWD/examples/dispatch/$caller/src/lib.rt,core,os,std,parallel"
             fi
             rattle "$@" "app=$PWD/$main,core,os,std,parallel,layout,gather${caller:+,$caller}" >&2

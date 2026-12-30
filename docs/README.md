@@ -70,6 +70,45 @@ Pass any linked program to the runner, for example `./run examples/index.rt`.
 - Use `for_each_mut` or `for_each_chunk_mut` for exclusive access. Neighboring
   windows can share elements, so `map_windows` supplies immutable slices.
 
+## Write several orders into one price sheet
+
+On main, the [price sheet](../examples/price_sheet.rt) updates a flat
+array of prices from a list of orders. One order contains 8,192 parcels.
+A worker can take part of that order, and each price still lands at its
+original position. The example charges 300 cents plus two cents per gram.
+It widens the weight from `u32` to `u64` before multiplying.
+
+```sh
+./run examples/price_sheet.rt
+```
+
+The program prints `8195 parcel prices checked` twice, for requested
+budgets of one and four workers. It checks every price against a serial
+loop, then uses the same buffer for another order.
+
+1. Pass the number of initialized prices as the limit to
+   [`split_slices`](../API.md#when-one-group-contains-most-of-the-work).
+   The [planner](../examples/total/src/lib.rt) also counts the items in
+   the returned pieces. Too many parcels or too many slots means
+   `refresh` returns `false` before writing. An empty sheet fits zero parcels.
+2. For each piece, use `split_at_mut` to take that many slots from the front
+   of the remaining destination. Keep these mutable slices in plan order.
+3. Call `for_each_chunk_mut` with width one on the list of mutable slices.
+   Job `i` pairs its destination with input piece `i`. Jobs may finish in
+   any order and must also work serially.
+
+Use this approach when every input produces one result. It avoids the
+per-piece result vectors and final append in the
+[collecting version](../examples/split_orders.rt). The destination must
+already hold initialized values. Both the input plan and the list of output
+slices cost one descriptor per piece, so many tiny orders can make planning
+expensive. For a single flat input, use `map_into`.
+
+`./run prove` includes the planner's exact length, rejection and order
+contracts in `//examples/total:total`. The driver checks the complete
+write and buffer reuse at runtime. Size checks happen before workers
+start writing. There is no rollback for a callback that panics.
+
 ## Reuse a vector when the result length changes
 
 In the [response batches](../examples/filtered_batches.rt), the first

@@ -5,6 +5,8 @@ use Rattle.total.crate.needs {𝓁} as goal
 use Rattle.mapping.specs as specs
 from Prim.Native.Nat use ℕ, max, ◌+◌
 from RattleOwnership.References use RefValue
+from RattleLemmas.Lists use flat_map
+from native.List use length-append
 from std.List use List, [], ◌∷◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
@@ -41,3 +43,12 @@ pub largest_present-returns-clause-maximum : goal.largest_present-returns-clause
 largest_present-returns-clause-maximum known = λ peak success.
     let (values, tried, accumulated) = known.try_filter_map_reduce.ensures.folded peak success in
     (values, tried, accumulated max (λ args value gives. gives.lower) (λ a b c. omega))
+
+-- Each borrowed piece consumes exactly its own length of the planned output.
+pub price_plan-loop-part-preserved : goal.price_plan-loop-part-preserved-goal
+price_plan-loop-part-preserved known =
+    let steps : known.loop-part.part-iterator ≡ known.in-Some-next.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some-next.is at known.next.ensures.value.lower in
+    let before = rw steps at known.loop-part.invariant in
+    let size = length-append known.in-Some-next.field-0.now.now (flat_map (λ part. part.now) known.borrow-next.new) in
+    grind default_tactic

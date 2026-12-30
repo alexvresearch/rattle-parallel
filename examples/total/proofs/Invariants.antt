@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
+use Rattle.total.crate.given {𝓁} as goal
+from Prim.Native.Nat use ◌+◌
+from RattleLemmas.Lists use flat_map
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub price_plan : goal.price_plan-given {0}
+price_plan = record {
+  loop-part = λ now. now.used + length (flat_map (λ part. part.now) now.part-iterator)
+    ≡ length (flat_map (λ order. order.now) now.args.orders.now);
+}
