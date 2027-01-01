@@ -11,8 +11,9 @@ from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
 from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
 from Rattle.inplace.specs use Visits
-from native.List use drop, get_elem?, length, length-append
-from std.List use List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
+from native.List use take-append-drop, drop, get_elem?, length, length-append
+from std.List use Perm, List, [], ◌∷◌, ◌++◌, append_assoc, append-nil
+use std.List.Perm
 from std.Logic use ◌↔◌
 use Rattle.core.specs.Lemmas.Traits.Cmp as laws
 
@@ -471,3 +472,86 @@ adjacent-impl-Pool-par_chunk_by_mut-returns-clause-writes generics known =
 
 pub adjacent-impl-Pool-adjacent_edges-closure-1-Fn-call-same-allowed : goal.adjacent-impl-Pool-adjacent_edges-closure-1-Fn-call-same-allowed-goal
 adjacent-impl-Pool-adjacent_edges-closure-1-Fn-call-same-allowed generics known = λ does. (_, _, does)
+
+pub sort-cache_keys-closure-1-Fn-call-key-allowed : goal.sort-cache_keys-closure-1-Fn-call-key-allowed-goal
+sort-cache_keys-closure-1-Fn-call-key-allowed generics known = λ does. (_, _, does)
+
+mod _ {T U : Type 0} (post : ℕ × RefValue T → U → Type 0) where
+  lower-maps : (i : ℕ) (rows : List T) (entries : List U)
+      → MapsFrom (λ args entry. Lift (post args entry)) i rows entries
+      → MapsFrom post i rows entries
+  lower-maps i [] [] _ = tt
+  lower-maps i [] (_ ∷ _) none = absurd none
+  lower-maps i (_ ∷ _) [] none = absurd none
+  lower-maps i (_ ∷ rows) (_ ∷ entries) (here, rest) =
+      (here.lower, lower-maps (i + 1) rows entries rest)
+
+pub sort-cache_keys-returns-clause-ordered : goal.sort-cache_keys-returns-clause-ordered-goal
+sort-cache_keys-returns-clause-ordered generics known =
+    lower-maps {U = generics.K.Value × ℕ} (λ args entry. generics.F-Fn.post known.args.key.now args.1 entry.0 × (entry.1 ≡ args.0))
+      0 known.args.values.now known.map_indexed.result known.map_indexed.ensures.ordered
+
+pub sort-reorder-loop-target-init : goal.sort-reorder-loop-target-init-goal
+sort-reorder-loop-target-init generics known = Perm.refl known.args.values.old
+
+pub sort-reorder-loop-target-preserved : goal.sort-reorder-loop-target-preserved-goal
+sort-reorder-loop-target-preserved generics known =
+    Perm.trans known.loop-target.invariant known.place.ensures.permutes
+
+pub sort-reorder-returns-clause-permutes : goal.sort-reorder-returns-clause-permutes-goal
+sort-reorder-returns-clause-permutes generics known =
+    subst (Perm known.args.values.old) (sym known.end-values) known.loop-target.invariant
+
+mod _ {T : Type 0} where
+  cached-join : {a b c d : List T} → a ≡ c → b ≡ d → a ++ b ≡ c ++ d
+  cached-join {b = b} {c = c} left right = ap (λ it. it ++ b) left ∙ ap (λ it. c ++ it) right
+
+  bring-item : (prefix : List T) (x : T) (tail : List T) → Perm (prefix ++ x ∷ tail) (x ∷ (prefix ++ tail))
+  bring-item [] x tail = Perm.refl (x ∷ tail)
+  bring-item (y ∷ ys) x tail = Perm.trans (Perm.cons y (bring-item ys x tail)) (Perm.swap x y (ys ++ tail))
+
+  bring-run : (a b tail : List T) → Perm (a ++ (b ++ tail)) (b ++ (a ++ tail))
+  bring-run a [] tail = Perm.refl (a ++ tail)
+  bring-run a (x ∷ xs) tail = Perm.trans (bring-item a x (xs ++ tail)) (Perm.cons x (bring-run a xs tail))
+
+  exchange-ends : (a m b z : List T) → Perm (a ++ (m ++ (b ++ z))) (b ++ (m ++ (a ++ z)))
+  exchange-ends a m b z = Perm.trans (Perm.append_left a (bring-run m b z))
+    (Perm.trans (bring-run a b (m ++ z)) (Perm.append_left b (bring-run a m z)))
+
+pub sort-place-returns-then-source-len-clause-permutes : goal.sort-place-returns-then-source-len-clause-permutes-goal
+sort-place-returns-then-source-len-clause-permutes generics known =
+    subst (Perm known.args.values.old) (sym known.end-values) (Perm.refl known.args.values.old)
+
+pub sort-place-returns-clause-permutes : goal.sort-place-returns-clause-permutes-goal
+sort-place-returns-clause-permutes generics known =
+    let one = known.split_at_mut-before.ensures in
+    let two = known.split_at_mut-first.ensures in
+    let three = known.split_at_mut-middle.ensures in
+    let four = known.split_at_mut-last.ensures in
+    let before = known.split_at_mut-before.result.0.old in
+    let tail = known.split_at_mut-before.result.1.old in
+    let first = known.split_at_mut-first.result.0.old in
+    let rest = known.split_at_mut-first.result.1.old in
+    let middle = known.split_at_mut-middle.result.0.old in
+    let suffix = known.split_at_mut-middle.result.1.old in
+    let last = known.split_at_mut-last.result.0.old in
+    let after = known.split_at_mut-last.result.1.old in
+    let swap = known.swap_with_slice.ensures.value in
+    let old = known.args.values.old in
+    let d : last ++ after ≡ suffix = cached-join four.front four.rest ∙ take-append-drop 1 suffix in
+    let c : middle ++ (last ++ after) ≡ rest = cached-join three.front (d ∙ three.rest) ∙ take-append-drop _ rest in
+    let b : first ++ (middle ++ (last ++ after)) ≡ tail = cached-join two.front (c ∙ two.rest) ∙ take-append-drop 1 tail in
+    let was : before ++ (first ++ (middle ++ (last ++ after))) ≡ old =
+      cached-join one.front (b ∙ one.rest) ∙ take-append-drop known.args.target old in
+    let now : known.args.values.new ≡ before ++ (last ++ (middle ++ (first ++ after))) =
+      known.end-values ∙ one.writes_back ∙ cached-join known.end-before
+        (known.end-tail ∙ two.writes_back ∙ cached-join (known.end-first ∙ swap.0)
+          (known.end-rest ∙ three.writes_back ∙ cached-join known.end-middle
+            (known.end-suffix ∙ four.writes_back ∙ cached-join (known.end-last ∙ swap.1) known.end-after))) in
+    subst (λ it. Perm it known.args.values.new) was
+      (subst (Perm (before ++ (first ++ (middle ++ (last ++ after))))) (sym now)
+        (Perm.append_left before (exchange-ends first middle last after)))
+
+pub sort-impl-Pool-sort_by_cached_key-returns-then-n-lt2-clause-permutes : goal.sort-impl-Pool-sort_by_cached_key-returns-then-n-lt2-clause-permutes-goal
+sort-impl-Pool-sort_by_cached_key-returns-then-n-lt2-clause-permutes generics known =
+    subst (Perm known.args.values.old) (sym known.end-values) (Perm.refl known.args.values.old)

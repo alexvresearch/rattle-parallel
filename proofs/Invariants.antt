@@ -3,9 +3,9 @@ mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.parallel.crate.given {𝓁} as goal
 from Rattle.searching.specs use FirstMatch
 from Rattle.mapping.specs use CheckedRows, CheckedFold, survivors, TriesKept
-from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
 from native.List use length
-from std.List use map, [], ◌++◌
+from std.List use Perm, map, [], ◌++◌
 from RattleLemmas.Lists use flat_map
 from std.Path use ◌≡◌
 
@@ -90,4 +90,12 @@ adjacent-impl-Pool-par_chunk_by_mut generics = record {
     whole : flat_map (λ part. part.old) now.parts ++ now.rest.old ≡ now.args.input.old;
     writes : flat_map (λ part. part.new) now.parts ++ now.rest.new ≡ now.args.input.new;
   };
+}
+
+abbrev pub sort-reorder : (generics : _) → goal.sort-reorder-given {0} generics
+sort-reorder generics = record {
+  loop-target-measure = λ now. length now.entries - now.target;
+  loop-source-measure = λ now. now.target - now.source;
+  loop-target = λ now. Perm now.args.values.old now.values.old;
+  loop-source = λ now. now.target ≤ length now.entries.old;
 }

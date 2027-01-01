@@ -1,0 +1,44 @@
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Drop)]
+struct Record {
+    position: usize,
+    calls: AtomicUsize,
+}
+
+fn check(pool: &Pool, n: usize, distinct: usize) {
+    let mut rows: Vec<_> = (0..n).map(|position| Record {
+        position,
+        calls: AtomicUsize::new(0),
+    }).collect();
+    let mut expected: Vec<_> = (0..n).collect();
+    expected.sort_by_key(|i| i * 167 % distinct);
+    pool.sort_by_cached_key(&mut rows, |row| {
+        row.calls.fetch_add(1, Ordering::Relaxed);
+        row.position * 167 % distinct
+    });
+    assert_eq!(rows.len(), n);
+    for i in 0..n {
+        assert_eq!(rows[i].position, expected[i]);
+        assert_eq!(rows[i].calls.load(Ordering::Relaxed), if n < 2 { 0 } else { 1 });
+    }
+}
+
+fn main() {
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 1);
+        let mut items = [(2usize, 0usize), (1, 1), (2, 2)];
+        let calls = AtomicUsize::new(0);
+        pool.sort_by_cached_key(&mut items, |item| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            item.0
+        });
+        assert_eq!(items, [(1, 1), (2, 0), (2, 2)]);
+        assert_eq!(calls.load(Ordering::Relaxed), 3);
+        for n in [0usize, 1, 2, 31, 513, 65_537] {
+            check(&pool, n, 37);
+        }
+        check(&pool, 1025, 1);
+    }
+}

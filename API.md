@@ -533,6 +533,7 @@ combine local prefixes with offsets from preceding blocks.
 | `par_chunk_by_mut(xs, same)` (main) | Return a vector of disjoint mutable runs after checking all adjacent pairs. |
 | `sort(xs)` | Stable in-place sort by `Ord`. |
 | `sort_by_key(xs, key)` | Stable in-place sort by a derived key. Keys can be evaluated multiple times. |
+| `sort_by_cached_key(xs, key)` (main) | Stable in-place sort with at most one key evaluation per input item. |
 | `sort_by(xs, compare)` | Stable in-place sort with a comparator returning `Ordering`. |
 
 With `pool.par_chunk_by(&[2, 2, 3, 2], |a, b| a == b)`, the run lengths
@@ -561,3 +562,17 @@ Sorting moves the original items and can
 allocate temporary storage. Use a consistent total order. Equal keys keep
 their original relative order. [Batch example](examples/batches.rt) ·
 [Sort tests](tests/sort.rt)
+
+Use `pool.sort_by_cached_key(&mut rows, key)` for an expensive projection.
+Empty and singleton slices skip the callback. Longer slices evaluate it
+once per row. Workers read shared references to the rows, so rows must be `Sync` and
+the callback must be `Sync` and panic-free. Evaluation order can vary.
+The pool stores a sendable key and the original index for each row,
+sorts those pairs by key, then rearranges the rows on the caller.
+Rows need no `Clone` implementation. The cache costs linear space.
+
+The contracts cover the ordered key and index pairs before sorting and
+preservation of the input items. The rearrangement loops count down the
+remaining rows and the distance to the current destination. The pool
+operations still use partial correctness. [Cached sort tests](tests/cached_sort.rt)
+check final order, stability and per-item call counts.
