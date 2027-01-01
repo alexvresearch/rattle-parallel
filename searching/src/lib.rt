@@ -9,7 +9,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Try the positions from `start` up to `stop`. Return where it ended and any hit.
 #[inline(always)]
-#[partial]
 fn try_block<U: Drop, F: Drop + Fn<0>(usize) -> Option<U>>(total: usize, start: usize, stop: usize, probe: &F) -> (usize, Option<U>)
     requires inside { (start ≤ stop) × (stop ≤ total) }
     requires accepts { (at : _) → at < total → F-Fn.pre probe.now at }
@@ -17,6 +16,7 @@ fn try_block<U: Drop, F: Drop + Fn<0>(usize) -> Option<U>>(total: usize, start: 
     ensures finished { result.1 ≡ None → result.0 ≡ stop }
     ensures tried { specs.Tried (F-Fn.post probe.now) total start result.0 result.1 }
     panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+    total_if { start ≡ stop }
 {
     for at in start..stop {
         if let Some(hit) = probe(at) {
@@ -28,7 +28,6 @@ fn try_block<U: Drop, F: Drop + Fn<0>(usize) -> Option<U>>(total: usize, start: 
 
 /// Try the positions from `start` up to `stop`, a block at a time, until a hit
 /// or until another worker's hit makes the rest pointless.
-#[partial]
 fn try_until<U: Drop, F: Drop + Fn<0>(usize) -> Option<U>>(
     total: usize,
     start: usize,
@@ -41,6 +40,7 @@ fn try_until<U: Drop, F: Drop + Fn<0>(usize) -> Option<U>>(
     requires accepts { (at : _) → at < total → F-Fn.pre probe.now at }
     ensures { specs.Report (F-Fn.post probe.now) total result }
     panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+    total_if { start ≡ stop }
 {
     let mut at = start;
     while at < stop {
@@ -61,13 +61,13 @@ fn try_until<U: Drop, F: Drop + Fn<0>(usize) -> Option<U>>(
 
 /// Find the first hit from the workers' reports. Follow them while each starts
 /// where the last one ended, then try whatever they leave open.
-#[partial]
 #[never_panics]
 fn settle<U: Drop, F: Drop + Fn<0>(usize) -> Option<U>>(total: usize, reports: Vec<(usize, usize, Option<U>)>, probe: &F) -> Option<U>
     requires accepts { (at : _) → at < total → F-Fn.pre probe.now at }
     requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
     requires reported { specs.Each (specs.Report (F-Fn.post probe.now) total) reports }
     ensures { specs.Finds (F-Fn.post probe.now) 0 total result }
+    total_if { (length reports ≡ 0) × (total ≡ 0) }
 {
     let mut at = 0usize;
     for report in reports {
@@ -128,7 +128,7 @@ pub fn first<U: Send + Drop, F: Drop + Fn<0>(usize) -> Option<U> + Sync>(workers
 }
 
 /// Whether some report has a hit.
-#[partial]
+#[total]
 #[never_panics]
 fn any_hit<U: Drop>(reports: &[(usize, usize, Option<U>)]) -> bool
     ensures { result ≡ specs.any_passes specs.has_hit reports.now }
@@ -160,12 +160,12 @@ pub fn hits<U: Send + Drop, F: Drop + Fn<0>(usize) -> Option<U> + Sync>(workers:
 }
 
 /// Find the first passing item on this thread.
-#[partial]
 #[never_panics]
 fn position_each<'a, T, F: Drop + Fn<0>(&'a T) -> bool>(inputs: &'a [T], matches: &F) -> Option<usize>
     requires accepts { (arguments : _) → F-Fn.pre matches.now arguments }
     requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
     ensures { (function : _) → specs.Computes (F-Fn.post matches.now) function → result ≡ specs.first_index function 0 inputs.now }
+    total_if { length inputs.now ≡ 0 }
 {
     let mut at = 0usize;
     for input in inputs {
@@ -178,12 +178,12 @@ fn position_each<'a, T, F: Drop + Fn<0>(&'a T) -> bool>(inputs: &'a [T], matches
 }
 
 /// Whether any item passes, on this thread.
-#[partial]
 #[never_panics]
 fn any_each<'a, T, F: Drop + Fn<0>(&'a T) -> bool>(inputs: &'a [T], matches: &F) -> bool
     requires accepts { (arguments : _) → F-Fn.pre matches.now arguments }
     requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
     ensures { (function : _) → specs.Computes (F-Fn.post matches.now) function → result ≡ specs.any_passes function inputs.now }
+    total_if { length inputs.now ≡ 0 }
 {
     for input in inputs {
         if matches(input) {

@@ -2,29 +2,39 @@ from RattleGenerated.Prelude use None, ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.searching.crate.given {𝓁} as goal
 use Rattle.searching.specs as specs
-from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌, ◌^◌
 from native.List use length
 from std.Path use ◌≡◌
 
+-- `past` and `within` rule out a loop body when there is nothing to visit.
 abbrev pub try_block : (generics : _) → goal.try_block-given {0} generics
 try_block generics = record {
+  loop-at-measure = λ now. now.stop - now.at;
   loop-at = λ now. record {
     inside : now.at ≤ now.stop;
+    past : now.args.start ≤ now.at;
     tried : specs.Tried (generics.F-Fn.post now.probe.now) now.total now.args.start now.at None;
   };
 }
 
 abbrev pub try_until : (generics : _) → goal.try_until-given {0} generics
 try_until generics = record {
+  loop-at-measure = λ now. now.stop - now.at;
   loop-at = λ now. record {
     inside : now.at ≤ now.stop;
+    past : now.args.start ≤ now.at;
     tried : specs.Tried (generics.F-Fn.post now.probe.now) now.total now.args.start now.at None;
   };
 }
 
+abbrev pub settle-loop-report-bound : (generics : _) → goal.settle-loop-report-bound-given generics
+settle-loop-report-bound _ = 2 ^ 64
+
 abbrev pub settle : (generics : _) → goal.settle-given {0} generics
 settle generics = record {
+  loop-report-measure = λ now. length now.report-iterator;
   loop-report = λ now. record {
+    within : length now.report-iterator ≤ length now.args.reports;
     inside : now.at ≤ now.total;
     tried : specs.Tried (generics.F-Fn.post now.probe.now) now.total 0 now.at None;
     left : specs.Each (specs.Report (generics.F-Fn.post now.probe.now) now.total) now.report-iterator;
@@ -33,11 +43,13 @@ settle generics = record {
 
 abbrev pub any_hit : (generics : _) → goal.any_hit-given {0} generics
 any_hit generics = record {
+  loop-report-measure = λ now. length now.report-iterator;
   loop-report = λ now. specs.any_passes specs.has_hit now.report-iterator ≡ specs.any_passes specs.has_hit now.reports.now;
 }
 
 abbrev pub position_each : (generics : _) → goal.position_each-given {0} generics
 position_each generics = record {
+  loop-input-measure = λ now. length now.input-iterator;
   loop-input = λ now. record {
     here : now.at + length now.input-iterator ≡ length now.inputs.now;
     same : (function : _) → specs.Computes (generics.F-Fn.post now.matches.now) function
@@ -47,6 +59,10 @@ position_each generics = record {
 
 abbrev pub any_each : (generics : _) → goal.any_each-given {0} generics
 any_each generics = record {
-  loop-input = λ now. (function : _) → specs.Computes (generics.F-Fn.post now.matches.now) function
-    → specs.any_passes function now.input-iterator ≡ specs.any_passes function now.inputs.now;
+  loop-input-measure = λ now. length now.input-iterator;
+  loop-input = λ now. record {
+    within : length now.input-iterator ≤ length now.inputs.now;
+    same : (function : _) → specs.Computes (generics.F-Fn.post now.matches.now) function
+      → specs.any_passes function now.input-iterator ≡ specs.any_passes function now.inputs.now;
+  };
 }

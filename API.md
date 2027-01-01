@@ -628,6 +628,12 @@ order.
 a slice into jobs and constructing each job. The serial runners terminate
 when the slice is empty or the job has already given up its part.
 
+The [search helpers](searching/src/lib.rt) prove that `any_hit` finishes
+scanning borrowed reports, including those with no hits. For `try_block`
+and `try_until` the proof covers an empty range. For `position_each` and
+`any_each` it covers an empty slice. For `settle` it requires both zero
+reports and zero positions.
+
 Public functions that take ownership of a callback must also drop it.
 The current contracts cannot guarantee that step finishes, even on an
 empty slice or mismatched lengths. For nonempty work, callback execution,
