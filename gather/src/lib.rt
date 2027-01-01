@@ -1,7 +1,9 @@
+ghost { from std.List use [] };
 ghost { from Rattle.alloc.specs.Vec use All };
 
 /// Move every element into one vector in shard order, without cloning.
 /// A single shard keeps its buffer. Otherwise reserve the combined length once.
+#[total]
 pub fn flatten<T: Drop>(mut parts: Vec<Vec<T>>) -> Vec<T>
     ensures { result ≡ specs.joined parts }
 {
@@ -10,23 +12,36 @@ pub fn flatten<T: Drop>(mut parts: Vec<Vec<T>>) -> Vec<T>
     }
 
     let mut output = Vec::new();
-    flatten_into(parts, &mut output);
+    fill(parts, &mut output);
     output
 }
 
 /// Replace all items in output, keeping its allocation when the shards fit.
+/// Clearing the previous contents can run a nonterminating user destructor.
+#[partial]
 pub fn flatten_into<T: Drop>(parts: Vec<Vec<T>>, output: &mut Vec<T>)
     ensures values { output.new ≡ specs.joined parts }
     ensures replaced { All output.old T-Drop.dropped }
+{
+    output.clear();
+    fill(parts, output);
+}
+
+#[total]
+fn fill<T: Drop>(parts: Vec<Vec<T>>, output: &mut Vec<T>)
+    requires empty { output.old ≡ [] }
+    ensures values { output.new ≡ specs.joined parts }
 {
     let mut capacity = 0usize;
     for part in &parts {
         capacity = capacity.saturating_add(part.len());
     }
 
-    output.clear();
     output.reserve_exact(capacity);
+    // Track progress independently of the consuming iterator's hidden state.
+    let mut remaining = parts.len();
     for mut shard in parts {
+        remaining -= 1;
         output.append(&mut shard);
     }
 }

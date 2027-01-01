@@ -1,13 +1,19 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.gather.crate.given use flatten_into-given
+from Rattle.gather.crate.given use fill-given
 from Rattle.gather.specs use joined
+from native.List use length
 from std.List use ◌++◌
 from std.Path use ◌≡◌
 
-abbrev pub flatten_into {𝓁} : (g : _) → flatten_into-given {𝓁, _} g
-flatten_into g = record {
+abbrev pub fill {𝓁} : (g : _) → fill-given {𝓁, _} g
+fill g = record {
+  loop-part-measure = λ it. length it.part-iterator;
   loop-part = λ it. it.parts ≡ it.args.parts;
-  loop-shard = λ it. it.output.old ++ joined it.shard-iterator ≡ joined it.args.parts;
+  loop-shard-measure = λ it. it.remaining;
+  loop-shard = λ it. record {
+    left : it.remaining ≡ length it.shard-iterator;
+    whole : it.output.old ++ joined it.shard-iterator ≡ joined it.args.parts;
+  };
 }
