@@ -622,8 +622,17 @@ The [helper functions](inplace/src/lib.rt) for `map_chunks` and
 `map_windows` have termination proofs for specific steps. For `map_chunks`,
 the proof covers splitting the input. When `map_windows` divides the work,
 the proofs cover planning ranges, counting results and joining them in
-order. The full operations, the window visitation loop and
-`for_each_chunk_mut` still lack termination proofs.
+order.
+
+[Mutable slice preparation](inplace/src/lib.rt) terminates when splitting
+a slice into jobs and constructing each job. The serial runners terminate
+when the slice is empty or the job has already given up its part.
+
+Public functions that take ownership of a callback must also drop it.
+The current contracts cannot guarantee that step finishes, even on an
+empty slice or mismatched lengths. For nonempty work, callback execution,
+worker progress and lock acquisition have separate termination requirements.
+The window visitation loop remains outside the checked guarantees.
 
 Sorting moves the original items and can
 allocate temporary storage. Use a consistent total order. Equal keys keep

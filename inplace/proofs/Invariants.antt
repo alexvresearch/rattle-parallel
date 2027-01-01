@@ -13,6 +13,7 @@ from std.Path use ◌≡◌
 
 abbrev pub run_here : (generics : _) → goal.run_here-given {0} generics
 run_here generics = record {
+  loop-rest-measure = λ now. length now.rest;
   loop-rest = λ now. record {
     here : now.start + length now.rest.old ≡ length now.args.input.old;
     few : now.index ≤ now.start;
@@ -26,6 +27,7 @@ abbrev pub split :
     ⦃kept : sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden {𝓁}⦄ (generics : _)
     → goal.split-given {0} generics
 split generics = record {
+  loop-rest-measure = λ now. length now.rest;
   loop-rest = λ now. record {
     here : now.start + length now.rest.old ≡ length now.args.input.old;
     few : now.index ≤ now.start;
@@ -38,8 +40,11 @@ split generics = record {
 
 abbrev pub visit_each : (generics : _) → goal.visit_each-given {0} generics
 visit_each generics = record {
+  loop-item-measure = λ now. length now.item-iterator.rest.old;
   loop-item = λ now. record {
     here : now.index + length now.item-iterator.rest.old ≤ now.end;
+    -- An empty part leaves nothing for the loop to visit.
+    within : length now.item-iterator.rest.old ≤ length now.args.part.old;
     done : specs.Visits (λ at old new. generics.F-Fn.post now.f.now (at, record { old = old; new = new }) tt)
         now.index now.item-iterator.rest.old now.item-iterator.rest.new
       → specs.Visits (λ at old new. generics.F-Fn.post now.f.now (at, record { old = old; new = new }) tt)

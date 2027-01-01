@@ -51,6 +51,7 @@ impl<'a, T, W: Work<T>> HasKey for Job<'a, T, W> {
 }
 
 impl<'a, T, W: Work<T>> Job<'a, T, W> {
+    #[total]
     #[never_panics]
     fn new(work: &'a W, index: usize, start: usize, part: &'a mut [T]) -> Self
         requires { W-Work.ready work.now index start part.old }
@@ -67,6 +68,7 @@ impl<'a, T, W: Work<T>> Job<'a, T, W> {
         ensures same { (self.new.work.now ≡ self.old.work.now) × (self.new.index ≡ self.old.index) × (self.new.start ≡ self.old.start) × (self.new.whole.1 ≡ self.old.whole.1) }
         ensures done { W-Work.gives self.old.work.now self.old.index self.old.start self.old.whole.1.old self.old.whole.1.new }
         panics_only_if { (it : _) × (index : _) × (start : _) × (part : _) × W-Work.run-allows this-call it index start part panic }
+        total_if { self.old.part ≡ None }
     {
         if let Some(part) = self.part.take() {
             self.work.run(self.index, self.start, part);
@@ -75,6 +77,7 @@ impl<'a, T, W: Work<T>> Job<'a, T, W> {
 }
 
 /// Cut a slice into jobs of `width` items. The last may be shorter.
+#[total]
 #[never_panics]
 fn split<'a, T, W: Work<T>>(input: &'a mut [T], width: usize, work: &'a W) -> Vec<KeyedMutex<Job<'a, T, W>>>
     requires positive { 0 < width }
@@ -99,12 +102,12 @@ fn split<'a, T, W: Work<T>>(input: &'a mut [T], width: usize, work: &'a W) -> Ve
 }
 
 /// Work on each part in order on this thread.
-#[partial]
 fn run_here<T, W: Work<T>>(input: &mut [T], width: usize, work: &W)
     requires positive { 0 < width }
     requires ready { (index start : ℕ) (part : List T) → start + length part ≤ length input.old → W-Work.ready work.now index start part }
     ensures { specs.Ran (W-Work.gives work.now) width 0 0 input.old input.new }
     panics_only_if { (it : _) × (index : _) × (start : _) × (part : _) × W-Work.run-allows this-call it index start part panic }
+    total_if { length input.old ≡ 0 }
 {
     let mut index = 0usize;
     let mut start = 0usize;
@@ -230,12 +233,12 @@ pub fn for_each_chunk_aside<T: Send, F: Drop + Fn<0>(usize, &mut [T]) + Sync>(
 }
 
 /// Give `f` each item and its index, counting from `start`, on this thread.
-#[partial]
 fn visit_each<T, F: Fn<0>(usize, &mut T)>(start: usize, end: usize, part: &mut [T], f: &F)
     requires fits { start + length part.old ≤ end }
     requires accepts { (index : _) (item : _) → index < end → F-Fn.pre f.now (index, item) }
     ensures { specs.Visits (λ index before after. F-Fn.post f.now (index, record { old = before; new = after }) tt) start part.old part.new }
     panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+    total_if { length part.old ≡ 0 }
 {
     let mut index = start;
     for item in part {
