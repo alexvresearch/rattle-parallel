@@ -430,15 +430,15 @@ let picks = pool.par_iter(&orders)
 
 After expansion, `map(f)` takes each yielded item by value and `filter(keep)`
 borrows it. Both return an `Expanded` pipeline that supports more maps
-and filters, followed by `collect()` or `find_first(matches)`. The
+and filters, followed by any of the four terminals below. The
 [order line example](examples/expedite.rt) keeps the order ID and line
 number so it can distinguish duplicate products.
 
-| `FlatMap` terminal | Result |
+| `FlatMap` or `Expanded` terminal | Result |
 | --- | --- |
 | `collect()` | A vector in outer input order and then inner iterator order, including duplicates. |
-| `reduce_with(combine)` | Combine expanded items in the same order. Return `None` when no iterator yields an item. |
-| `reduce(identity, combine)` | Call `identity()` once if no item was yielded. Otherwise return the combined value. |
+| `reduce_with(combine)` | Combine expanded items in the same order. Return `None` when no item survives. |
+| `reduce(identity, combine)` | Call `identity()` once if no item survives. Otherwise return the combined value. |
 | `find_first(matches)` | Borrow candidates in order. Move the first passing item into `Some` or return `None` if nothing passes. |
 
 All four terminals run the preceding stages and call the expansion once
@@ -446,9 +446,9 @@ per surviving item. Empty groups add nothing. Each worker drains an inner
 iterator before advancing to its next input. Items can borrow from the
 input and must be `Send`. The iterator itself stays on the worker.
 
-The pool sets partition sizes from the original input length. When work
+Expansion partitions the original input by length. When work
 splits, the call starts threads. No intermediate vector holds retained
-inputs. Collection joins the output vectors in order. Both reductions
+inputs. Collection joins the output vectors in order. Both `FlatMap` reductions
 combine items as they arrive and keep one optional total per partition.
 They join these totals in input order. Use an associative operator, as
 in the [shipment example](examples/shipment.rt). For immediate expansion
@@ -456,7 +456,26 @@ of every input, use `pool.flat_map(&xs, f)`.
 
 Post-expansion transforms stage the expanded items in a vector at the
 terminal, run the composed maps and filters in parallel, then compact
-one optional result per expanded item in order. For both `FlatMap` and
+one optional result per expanded item in order. The two `Expanded` reductions
+pass the compacted vector to `Pool::reduce`. Survivors must also be `Clone + Sync`.
+The transform stage partitions by expanded length. Reduction partitions by
+survivor count, so adding even an identity map can change how floating-point
+sums round. A single survivor yields a clone. Clones must preserve values.
+The maps and filters after expansion, cloning, combining and dropping expanded
+items or survivors must never panic.
+
+Here the fallback runs only for empty output. When porting from Rayon, keep
+the neutral value pure. Rayon can call its initializer more than once.
+
+```rust
+let sum = pool.par_iter(&[3usize, 2])
+    .flat_map(|n| 0..*n)
+    .filter(|i| *i > 0)
+    .reduce(|| 0, |a, b| a + b);
+assert_eq!(sum, 4);
+```
+
+For both `FlatMap` and
 `Expanded`, `find_first` collects before testing candidates on the caller.
 Only its predicate stops early. Expansion and any transforms run in full,
 including when an early item matches.

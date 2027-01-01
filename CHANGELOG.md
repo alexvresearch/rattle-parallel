@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- [Reduce expanded values](API.md#expand-retained-items-main) after further
+  maps and filters. The two new terminals collect survivors before reduction.
+
 - Select positions in a [`ParRange`](API.md#collect-a-parrange) with `rev`,
   `skip`, `take` and `step_by`. Callbacks at skipped positions do not run.
   Proven callers can carry panic freedom from `par_range` through these

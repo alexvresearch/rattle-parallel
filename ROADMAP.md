@@ -11,7 +11,7 @@ and exposes its own API. There is no drop-in compatibility guarantee.
 | --- | --- | --- |
 | Fixed-size outputs | [One-to-one indexed pipelines](examples/calibrate.rt) write to initialized slices. | A length mismatch skips every callback and write. Use vector collection after filtering. |
 | Data sources | Borrowed slices, owned vectors, integer ranges, windows, chunks and [UTF-8 lines](tests/lines.rt) | `par_lines` returns a vector of borrowed strings. Lazy chains start from borrowed slices, [owned vectors](examples/dispatch_labels.rt), [indexed records](examples/reorder.rt), [equal-length pairs](examples/misclassified.rt), [integer ranges](examples/range_alerts.rt) and [chunks and windows](examples/rolling_load.rt). Owned, indexed and range pipelines end with `collect`, [`collect_into_vec`](examples/low_stock.rt) or [`unzip_into_vecs`](examples/training_batch.rt). |
-| Pipelines | Lazy map, filter, filter-map and [expansion](examples/pick_list.rt), ordered collection, reductions and search | Each inner iterator runs locally. [Maps, filters and first-match search after expansion](examples/expedite.rt) stage the expanded items. [Ordered reduction](examples/shipment.rt) keeps partition totals. |
+| Pipelines | Lazy map, filter, filter-map and [expansion](examples/pick_list.rt), ordered collection, reductions and search | Each inner iterator runs locally. [Maps, filters, reductions and first-match search after expansion](examples/expedite.rt) stage the expanded items. [Ordered reduction](examples/shipment.rt) keeps partition totals. |
 | Validation | [Borrowed pipelines](examples/validated_readings.rt) support repeated fallible filters and ordered collection into a new or existing vector. | A chain uses one error type. [Batched collection](examples/inventory_import.rt) skips later batches after a failure and stages retained values until the whole input succeeds. |
 | Checked left folds | [`try_map_fold`](examples/ledger_balance.rt) reports the earliest failed map or balance update. A [shipping ledger](examples/dispatch/README.md) checks capacity in order. | [`try_map_fold_batched`](examples/check_batch.rt) limits staging to one batch. The caller folds serially. Work in the failing batch finishes. |
 | Fallible reductions | [`try_map_reduce`](examples/byte_total.rt) and [`try_filter_map_reduce`](examples/optional_readings.rt) keep one result per block and report the earliest input error. | Only the map can fail. Both need associativity. Only `try_map_reduce` needs a caller-supplied identity. |
@@ -32,7 +32,8 @@ and exposes its own API. There is no drop-in compatibility guarantee.
 ## Later
 
 - Broaden [parallel iterator](https://docs.rs/rayon/1.12.0/rayon/iter/trait.ParallelIterator.html)
-  support to include reductions after expansion, more source types and collection targets.
+  support to reduce after expansion without staging or cloning survivors,
+  and add more source types and collection targets.
 - The [Threads example](examples/scoped/README.md) on main handles a fixed
   batch of borrowed jobs. Before exposing a spawning API, prove result
   order and borrow confinement for dynamically submitted children and

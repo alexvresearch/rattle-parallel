@@ -1,3 +1,4 @@
+ghost { from Rattle.core.specs.Traits.Clone use IsEquality };
 ghost { from RattleLemmas.Quantifiers use AllZip };
 ghost { from std.List use map };
 ghost { from Rattle.alloc.specs.Vec use All };
@@ -245,6 +246,66 @@ where
         let items = self.source.collect();
         let slots = pool.map_owned(items, self.step);
         crate::ranges::compact(slots, Vec::new())
+    }
+
+    /// Combine the collected survivors in partition order with an associative operation.
+    #[partial]
+    pub fn reduce_with<G>(self, combine: G) -> Option<U>
+    where
+        G: Drop + Fn<0>(U, U) -> U + Sync,
+        I::Item: Send,
+        I::IntoIter: Drop,
+        U: Clone + Send + Sync,
+        requires accepts { (x : _) → Outer-Fn.pre self.source.outer.step x }
+        requires transforms { (x : _) → F-Fn.pre self.step x }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires input_drops { (call : _) (it : _) → I-Item-Drop.drop-allows call it panic → ⊥ }
+        requires output_drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires combines { (x : _) → G-Fn.pre combine x }
+        requires combine_never_panics { (call : _) (it : _) (args : _) → G-Fn.call-allows call it args panic → ⊥ }
+        requires clone_never_panics { (call : _) (it : _) → U-Clone.clone-allows call it panic → ⊥ }
+        ensures {
+            (items : _) × (slots : _) × streams_specs.Expands (streams_specs.UnrollsSome (Outer-Fn.post self.source.outer.step) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) self.source.outer.input.now items
+              × AllZip (F-Fn.post self.step) items slots
+              × ((function : _) → IsEquality U-Clone.is_clone → mapping_specs.Operates (G-Fn.post combine) function
+                  → mapping_specs.Associative function → result ≡ mapping_specs.reduced function (mapping_specs.survivors (λ it. it) slots))
+        }
+    {
+        let pool = self.source.outer.pool;
+        let kept = self.collect();
+        pool.reduce(&kept, combine)
+    }
+
+    /// Call identity once if no item survived, otherwise return the reduction.
+    #[partial]
+    pub fn reduce<Z, G>(self, identity: Z, combine: G) -> U
+    where
+        Z: Drop + FnOnce<0>() -> U,
+        G: Drop + Fn<0>(U, U) -> U + Sync,
+        I::Item: Send,
+        I::IntoIter: Drop,
+        U: Clone + Send + Sync,
+        requires starts { (x : _) → Z-FnOnce.pre identity x }
+        requires accepts { (x : _) → Outer-Fn.pre self.source.outer.step x }
+        requires transforms { (x : _) → F-Fn.pre self.step x }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        requires input_drops { (call : _) (it : _) → I-Item-Drop.drop-allows call it panic → ⊥ }
+        requires output_drops { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        requires combines { (x : _) → G-Fn.pre combine x }
+        requires combine_never_panics { (call : _) (it : _) (args : _) → G-Fn.call-allows call it args panic → ⊥ }
+        requires clone_never_panics { (call : _) (it : _) → U-Clone.clone-allows call it panic → ⊥ }
+        ensures {
+            (items : _) × (slots : _) × (answer : _) × streams_specs.Expands (streams_specs.UnrollsSome (Outer-Fn.post self.source.outer.step) I-IntoIterator.into_iter_gives I-IntoIter-Iterator.next_gives) self.source.outer.input.now items
+              × AllZip (F-Fn.post self.step) items slots
+              × ((function : _) → IsEquality U-Clone.is_clone → mapping_specs.Operates (G-Fn.post combine) function
+                  → mapping_specs.Associative function → answer ≡ mapping_specs.reduced function (mapping_specs.survivors (λ it. it) slots))
+              × elim answer [ Some total ↦ result ≡ total | None ↦ Z-FnOnce.post identity tt result ]
+        }
+    {
+        match self.reduce_with(combine) {
+            Some(total) => total,
+            None => identity(),
+        }
     }
 
     /// Search the transformed sequence on the caller after collection.
