@@ -2,10 +2,11 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.parallel.crate.given {𝓁} as goal
 from Rattle.searching.specs use FirstMatch
-from Rattle.mapping.specs use CheckedRows, CheckedFold, survivors, TriesKept
+from Rattle.mapping.specs use count, CheckedRows, CheckedFold, survivors, TriesKept
 from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from native.Bool use eqb
 from native.List use length
-from std.List use Perm, map, [], ◌++◌
+from std.List use Perm, map, [], ◌∷◌, ◌++◌
 from RattleLemmas.Lists use flat_map
 from std.Path use ◌≡◌
 
@@ -98,4 +99,21 @@ sort-reorder generics = record {
   loop-source-measure = λ now. now.target - now.source;
   loop-target = λ now. Perm now.args.values.old now.values.old;
   loop-source = λ now. now.target ≤ length now.entries.old;
+}
+
+abbrev pub lines-following : goal.lines-following-given {0}
+lines-following = record {
+  loop-byte-measure = λ now. length now.byte-iterator;
+  loop-byte = λ now. length now.lines + count (λ b. eqb b 10) now.byte-iterator
+    ≡ count (λ b. eqb b 10) now.args.block.now;
+}
+
+abbrev pub lines-assemble : goal.lines-assemble-given {0}
+lines-assemble = record {
+  loop-part-measure = λ now. now.remaining;
+  loop-part = λ now. record {
+    left : now.remaining ≡ length now.part-iterator;
+    whole : now.lines ++ flat_map (λ part. part) now.part-iterator
+      ≡ now.args.first ∷ flat_map (λ part. part) now.args.parts;
+  };
 }

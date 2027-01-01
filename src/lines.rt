@@ -1,0 +1,85 @@
+ghost { from Rattle.mapping.specs use count };
+ghost { from RattleLemmas.Lists use flat_map };
+ghost { from native.Bool use eqb };
+ghost { from native.List use length, take };
+ghost { from Prim.Native.Nat use ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from std.List use [], ◌∷◌ };
+ghost { from std.Path use ◌≡◌ };
+
+use crate::Pool;
+
+// Rayon removes one trailing CR even from an unterminated last line.
+// Split on LF alone so that a CR immediately before CRLF survives.
+#[total]
+#[never_panics]
+fn first_line(text: &str) -> &str
+    ensures { length result.now ≤ length text.now }
+{
+    let line = match text.split_once("\n") {
+        Some((line, _)) => line,
+        None => text,
+    };
+    line.strip_suffix("\r").unwrap_or(line)
+}
+
+// The block owns the line AFTER each of its LFs. It may read beyond
+// its end, but only the owner of the preceding LF reads that line.
+#[total]
+#[never_panics]
+fn following<'a>(text: &'a str, base: usize, block: &[u8]) -> Vec<&'a str>
+    ensures { length result ≡ count (λ b. eqb b 10) block.now }
+{
+    let mut lines = Vec::new();
+    let mut offset = base;
+    for byte in block {
+        offset = offset.saturating_add(1);
+        if *byte == b'\n' {
+            // LF is ASCII and the last input byte is excluded from
+            // the blocks, so this is always a nonempty UTF-8 suffix.
+            let suffix = text.get(offset..).unwrap_or("");
+            lines.push(first_line(suffix));
+        }
+    }
+    lines
+}
+
+#[total]
+#[never_panics]
+fn assemble<'a>(first: &'a str, parts: Vec<Vec<&'a str>>) -> Vec<&'a str>
+    ensures { result ≡ first ∷ flat_map (λ part. part) parts }
+{
+    let mut lines = Vec::new();
+    lines.push(first);
+    // Keep a decreasing measure for the consuming iterator.
+    let mut remaining = parts.len();
+    for mut part in parts {
+        remaining -= 1;
+        lines.append(&mut part);
+    }
+    lines
+}
+
+impl Pool {
+    /// Split on LF in input order and strip one trailing CR per line.
+    /// A final LF does not introduce another line.
+    #[partial]
+    pub fn par_lines<'a>(&self, text: &'a str) -> Vec<&'a str>
+        ensures empty { length text.now ≡ 0 → result ≡ [] }
+        ensures counted {
+            0 < length text.now →
+              length result ≡ 1 + count (λ b. eqb b 10) (take (length text.now - 1) text.now)
+        }
+    {
+        if text.is_empty() {
+            return Vec::new();
+        }
+        let prefix = text.as_bytes().split_at(text.len() - 1).0;
+        let parts = self.map_partitions(prefix, move |base, block|
+            ensures { length result ≡ count (λ b. eqb b 10) block.now }
+            panics_only_if { ⊥ }
+        {
+            following(text, base, block)
+        });
+        assemble(first_line(text), parts)
+    }
+}

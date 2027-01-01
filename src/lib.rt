@@ -25,6 +25,7 @@ mod fallible;
 mod indexed;
 mod iter;
 mod join;
+mod lines;
 mod owned;
 mod ranges;
 mod reduce;

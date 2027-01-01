@@ -519,6 +519,26 @@ of parallel evaluations.
 Scans take an identity value, return a vector of the input length, and
 combine local prefixes with offsets from preceding blocks.
 
+## Borrowed lines (main)
+
+`pool.par_lines(text)` returns a `Vec<&str>` in input order. Each entry
+borrows from `text` and can outlive the pool. For example,
+`pool.par_lines("α\r\nβ\n")` gives `["α", "β"]`.
+
+Like Rayon 1.12, this splits on LF and removes one trailing CR from
+each line, including an unterminated final line. Thus `"a\r"` gives
+`["a"]` and `"a\r\r\n"` gives `["a\r"]`. Interior CRs stay in the text.
+A leading LF or two consecutive LFs
+produce an empty line. Empty input yields no lines and a final LF adds
+no extra entry. [The caller](tests/lines.rt) exercises short and long
+UTF-8 inputs across thread budgets.
+
+Workers scan disjoint byte ranges for LF. Each LF before the last byte
+assigns the following line to that worker, even when the line crosses
+several ranges. Workers read from the original string and the caller
+places its first line before the ordered worker results. The contract
+covers the exact line count. No line contents are copied.
+
 ## Mutable slices, windows and sorting
 
 | Pool method | Behavior |

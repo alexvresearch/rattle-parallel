@@ -1,0 +1,43 @@
+use parallel::Pool;
+
+fn main() {
+    for workers in [1usize, 2, 4] {
+        // With a one-byte grain the short cases can split both inside
+        // a UTF-8 character and between the CR and LF of one terminator.
+        let pool = Pool::with_min_len(workers, 1);
+        assert_eq!(pool.par_lines("α\r\nβ\n"), vec!["α", "β"]);
+        assert!(pool.par_lines("").is_empty());
+        assert_eq!(pool.par_lines("\n"), vec![""]);
+        assert_eq!(pool.par_lines("\r\n\n"), vec!["", ""]);
+        assert_eq!(pool.par_lines("\nx\n\ny"), vec!["", "x", "", "y"]);
+        assert_eq!(pool.par_lines("\r"), vec![""]);
+        assert_eq!(pool.par_lines("a\r"), vec!["a"]);
+        assert_eq!(pool.par_lines("a\r\r"), vec!["a\r"]);
+        assert_eq!(pool.par_lines("\r\r\n"), vec!["\r"]);
+        assert_eq!(pool.par_lines("a\n\r"), vec!["a", ""]);
+        assert_eq!(pool.par_lines("a\n"), vec!["a"]);
+        assert_eq!(pool.par_lines("x\ry\r\r\n\r"), vec!["x\ry\r", ""]);
+        assert_eq!(pool.par_lines("猫🦀"), vec!["猫🦀"]);
+        assert_eq!(pool.par_lines("a\0b\nç"), vec!["a\0b", "ç"]);
+
+        let mut long = String::new();
+        for _ in 0..2048 {
+            long.push_str("🦀");
+        }
+        let mut input = String::new();
+        input.push_str(&long);
+        input.push_str("\r\n\nδ\n");
+        input.push_str(&long);
+        let text: &str = &input;
+        let lines = pool.par_lines(text);
+        assert_eq!(lines.len(), 4);
+        assert_eq!(lines[0], &long[..]);
+        assert_eq!(lines[1], "");
+        assert_eq!(lines[2], "δ");
+        assert_eq!(lines[3], &long[..]);
+        assert!(core::ptr::eq(lines[0].as_ptr(), text.as_ptr()));
+        let tail = &text[text.len() - long.len()..];
+        assert!(core::ptr::eq(lines[3].as_ptr(), tail.as_ptr()));
+    }
+    println!("borrowed lines passed");
+}
