@@ -539,6 +539,11 @@ several ranges. Workers read from the original string and the caller
 places its first line before the ordered worker results. The contract
 covers the exact line count. No line contents are copied.
 
+The empty string returns before any work is scheduled, so its termination
+is proved. For nonempty strings the result still depends on worker progress.
+The [mapping helpers](mapping/src/lib.rt) prove termination separately for
+operations such as splitting input into blocks and summing counts.
+
 ## Mutable slices, windows and sorting
 
 | Pool method | Behavior |

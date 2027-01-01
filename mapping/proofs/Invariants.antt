@@ -7,7 +7,7 @@ from Rattle.core.specs.Traits.Clone use IsEquality
 use Rattle.mapping.specs as specs
 from Rattle.pool.specs.Map use Maps
 from RattleLemmas.Lists use flat_map
-from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌, ◌^◌
 from native.List use length, take
 from std.List use [], ◌++◌
 from std.Path use ◌≡◌
@@ -21,17 +21,25 @@ keep_into generics = record {
 
 abbrev pub blocks : (generics : _) → goal.blocks-given {0} generics
 blocks generics = record {
+  loop-rest-measure = λ now. length now.rest;
   loop-rest = λ now. flat_map (λ block. block.now) now.blocks ++ now.rest.now ≡ now.args.inputs.now;
 }
 
+abbrev pub append_all-loop-part-bound : (generics : _) → goal.append_all-loop-part-bound-given generics
+append_all-loop-part-bound _ = 2 ^ 64
+
 abbrev pub append_all : (generics : _) → goal.append_all-given {0} generics
 append_all generics = record {
+  loop-part-measure = λ now. length now.part-iterator;
   loop-part = λ now. loops.Yielded now.part-iterator-initial now.part-iterator
     λ done. now.all.old ≡ now.args.all.old ++ flat_map (λ part. part) done;
 }
 
 abbrev pub total : (generics : _) → goal.total-given {0} generics
-total generics = record { loop-part = λ now. Unit }
+total generics = record {
+  loop-part-measure = λ now. length now.part-iterator;
+  loop-part = λ now. Unit;
+}
 
 abbrev pub map_each : (generics : _) → goal.map_each-given {0} generics
 map_each generics = record {
@@ -56,7 +64,10 @@ count_each generics = record {
 }
 
 abbrev pub sum : goal.sum-given {0}
-sum = record { loop-part = λ now. now.total + specs.sum now.part-iterator ≡ specs.sum now.parts.now }
+sum = record {
+  loop-part-measure = λ now. length now.part-iterator;
+  loop-part = λ now. now.total + specs.sum now.part-iterator ≡ specs.sum now.parts.now;
+}
 
 abbrev pub reduce_each : (generics : _) → goal.reduce_each-given {0} generics
 reduce_each generics = record {
@@ -73,6 +84,7 @@ reduce_parts generics = record {
 
 abbrev pub numbered : (generics : _) → goal.numbered-given {0} generics
 numbered generics = record {
+  loop-rest-measure = λ now. length now.rest;
   loop-rest = λ now. record {
     whole : flat_map (λ block. block.1.now) now.blocks ++ now.rest.now ≡ now.args.inputs.now;
     starts : specs.Starts 0 now.blocks;
@@ -140,6 +152,7 @@ range_each generics = record {
 
 abbrev pub spans : goal.spans-given {0}
 spans = record {
+  loop-at-measure = λ now. now.stop - now.at;
   loop-at = λ now. record {
     inside : now.at ≤ now.stop;
     done : (tail : _) → specs.Spans now.at now.stop tail → specs.Spans now.args.start now.stop (now.spans ++ tail);
@@ -154,8 +167,12 @@ split_each generics = record {
       × (now.no ++ specs.rejected function now.input-iterator ≡ specs.rejected function now.inputs.now);
 }
 
+abbrev pub join_pairs-loop-part-bound : (generics : _) → goal.join_pairs-loop-part-bound-given generics
+join_pairs-loop-part-bound _ = 2 ^ 64
+
 abbrev pub join_pairs : (generics : _) → goal.join_pairs-given {0} generics
 join_pairs generics = record {
+  loop-part-measure = λ now. length now.part-iterator;
   loop-part = λ now.
     (now.yes ++ flat_map (λ part. part.0) now.part-iterator ≡ flat_map (λ part. part.0) now.args.parts)
       × (now.no ++ flat_map (λ part. part.1) now.part-iterator ≡ flat_map (λ part. part.1) now.args.parts);
@@ -181,6 +198,7 @@ gather generics = record {
 
 abbrev pub cut : (generics : _) → goal.cut-given {0} generics
 cut generics = record {
+  loop-rest-measure = λ now. length now.rest;
   loop-rest = λ now. record {
     whole : flat_map (λ block. block.1.now) now.blocks ++ now.rest.now ≡ now.args.inputs.now;
     starts : specs.Starts 0 now.blocks;
@@ -199,6 +217,7 @@ fold_each generics = record {
 
 abbrev pub cut_range : goal.cut_range-given {0}
 cut_range = record {
+  loop-at-measure = λ now. now.stop - now.at;
   loop-at = λ now. record {
     inside : now.at ≤ now.stop;
     done : (tail : _) → specs.Spans now.at now.stop tail → specs.Spans now.args.start now.stop (now.spans ++ tail);

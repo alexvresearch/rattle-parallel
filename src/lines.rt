@@ -62,13 +62,13 @@ fn assemble<'a>(first: &'a str, parts: Vec<Vec<&'a str>>) -> Vec<&'a str>
 impl Pool {
     /// Split on LF in input order and strip one trailing CR per line.
     /// A final LF does not introduce another line.
-    #[partial]
     pub fn par_lines<'a>(&self, text: &'a str) -> Vec<&'a str>
         ensures empty { length text.now ≡ 0 → result ≡ [] }
         ensures counted {
             0 < length text.now →
               length result ≡ 1 + count (λ b. eqb b 10) (take (length text.now - 1) text.now)
         }
+        total_if { length text.now ≡ 0 }
     {
         if text.is_empty() {
             return Vec::new();

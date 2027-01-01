@@ -78,6 +78,7 @@ fn keep_some<'a, T, U: Drop, F: Drop + Fn<0>(&'a T) -> Option<U>>(inputs: &'a [T
 }
 
 /// Cut a slice into blocks of `size` items. The last block may be shorter.
+#[total]
 #[never_panics]
 fn blocks<'a, T>(inputs: &'a [T], size: usize) -> Vec<&'a [T]>
     ensures whole { flat_map (λ block. block.now) result ≡ inputs.now }
@@ -93,6 +94,7 @@ fn blocks<'a, T>(inputs: &'a [T], size: usize) -> Vec<&'a [T]>
 }
 
 /// Combined length, for reserving memory.
+#[total]
 #[never_panics]
 fn total<U>(parts: &[Vec<U>]) -> usize {
     let mut total = 0usize;
@@ -103,6 +105,7 @@ fn total<U>(parts: &[Vec<U>]) -> usize {
 }
 
 /// Move the parts to the end of `all`, in order.
+#[total]
 #[never_panics]
 fn append_all<U: Drop>(parts: Vec<Vec<U>>, all: &mut Vec<U>)
     ensures ordered { all.new ≡ all.old ++ flat_map (λ part. part) parts }
@@ -113,6 +116,7 @@ fn append_all<U: Drop>(parts: Vec<Vec<U>>, all: &mut Vec<U>)
 }
 
 /// Move the parts into one vector in order. Reserve their combined length once.
+#[total]
 #[never_panics]
 fn join<U: Drop>(parts: Vec<Vec<U>>) -> Vec<U>
     ensures ordered { result ≡ flat_map (λ part. part) parts }
@@ -216,6 +220,7 @@ fn count_each<'a, T, F: Drop + Fn<0>(&'a T) -> bool>(inputs: &'a [T], test: &F) 
 }
 
 /// Add numbers whose total is known to be at most `bound`.
+#[total]
 #[never_panics]
 fn sum(parts: &[usize], bound: usize) -> usize
     requires { specs.sum parts.now ≤ bound }
@@ -333,6 +338,7 @@ pub fn reduce<T: Clone + Drop + Send + Sync, F: Drop + Fn<0>(T, T) -> T + Sync>(
 }
 
 /// Cut a slice into blocks of `size` items, each with the index it starts at.
+#[total]
 #[never_panics]
 fn numbered<'a, T>(inputs: &'a [T], size: usize) -> Vec<(usize, &'a [T])>
     ensures whole { flat_map (λ block. block.1.now) result ≡ inputs.now }
@@ -665,6 +671,7 @@ fn range_each<U: Drop, F: Drop + Fn<0>(usize) -> U>(start: usize, stop: usize, f
 }
 
 /// Cut an index range into spans of up to `size` indices.
+#[total]
 #[never_panics]
 fn spans(start: usize, stop: usize, size: usize) -> Vec<(usize, usize)>
     requires ascending { start ≤ stop }
@@ -738,7 +745,7 @@ fn split_each<T: Clone + Drop, F: Drop + Fn<0>(&T) -> bool>(inputs: &[T], keep: 
 }
 
 /// Join the first vectors of every part, and the second ones, in order.
-#[partial]
+#[total]
 #[never_panics]
 fn join_pairs<T: Drop>(parts: Vec<(Vec<T>, Vec<T>)>) -> (Vec<T>, Vec<T>)
     ensures first { result.0 ≡ flat_map (λ part. part.0) parts }
@@ -1064,6 +1071,7 @@ pub fn try_map<'a, T: Sync, U: Send + Drop, E: Send + Drop, F: Drop + Fn<0>(&'a 
 }
 
 /// Cut a slice into `parts` balanced blocks, each with the index it starts at.
+#[total]
 #[never_panics]
 fn cut<'a, T>(inputs: &'a [T], parts: usize) -> Vec<(usize, &'a [T])>
     ensures { specs.Cuts inputs.now result }
@@ -1182,6 +1190,7 @@ pub fn fold<T: Sync, A: Send + Drop, I: Drop + Fn<0>() -> A + Sync, S: Drop + Fn
 }
 
 /// Cut an index range into `parts` balanced spans.
+#[total]
 #[never_panics]
 fn cut_range(start: usize, stop: usize, parts: usize) -> Vec<(usize, usize)>
     requires ascending { start ≤ stop }
