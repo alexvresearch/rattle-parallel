@@ -31,6 +31,7 @@ mod ranges;
 mod reduce;
 mod scan;
 mod select;
+mod sets;
 mod slices;
 mod sort;
 mod transform;

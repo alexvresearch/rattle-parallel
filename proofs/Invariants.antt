@@ -1,8 +1,11 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants {𝓁} ⦃this_target : ThisTarget⦄ where
 use Rattle.parallel.crate.given {𝓁} as goal
+from Rattle.std.contracts use
+    collections-btree_set-BTreeSet-read-Hidden, collections-btree_set-BTreeSet-kept_invariants-Hidden
 from Rattle.searching.specs use FirstMatch
-from Rattle.mapping.specs use count, CheckedRows, CheckedFold, survivors, TriesKept
+from Rattle.mapping.specs use count, CheckedRows, CheckedFold, survivors, TriesKept, folded
+from Rattle.std.specs.Collections.Merging use inserted, all_inserted
 from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌
 from native.Bool use eqb
 from native.List use length
@@ -116,4 +119,23 @@ lines-assemble = record {
     whole : now.lines ++ flat_map (λ part. part) now.part-iterator
       ≡ now.args.first ∷ flat_map (λ part. part) now.args.parts;
   };
+}
+
+abbrev pub sets-build_set :
+    ⦃tree : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄
+    ⦃kept : collections-btree_set-BTreeSet-kept_invariants-Hidden {𝓁}⦄ (generics : _)
+    → goal.sets-build_set-given {0} generics
+sets-build_set generics = record {
+  loop-key = λ now.
+    folded (λ old key. inserted generics.K-Ord.cmp old (key, tt)) now.keys now.key-iterator ≡ folded (λ old key. inserted generics.K-Ord.cmp old (key, tt)) [] now.args.input.now;
+}
+
+abbrev pub sets-merge_sets :
+    ⦃tree : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄
+    ⦃kept : collections-btree_set-BTreeSet-kept_invariants-Hidden {𝓁}⦄ (generics : _)
+    → goal.sets-merge_sets-given {0} generics
+sets-merge_sets generics = record {
+  loop-part = λ now.
+    folded (all_inserted generics.K-Ord.cmp) now.output.old now.part-iterator
+      ≡ folded (all_inserted generics.K-Ord.cmp) now.args.output.old now.args.parts;
 }

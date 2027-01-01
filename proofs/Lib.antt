@@ -2,11 +2,14 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs {𝓁} ⦃this_target : ThisTarget⦄ where
 pub from Rattle.goal_lemmas.specs.Bridge {𝓁} use usual as default_tactic
 use Rattle.parallel.crate.needs {𝓁} as goal
+from Rattle.std.contracts use
+    collections-btree_set-BTreeSet-read-Hidden, collections-btree_set-BTreeSet-kept_invariants-Hidden
+from Rattle.std.specs.Collections.Merging use inserted
 from std.Logic use Lift, inl, inr
 from RattleLemmas.Proofs.Rules use common_steps
 from RattleLemmas.Lists use flat_map
 from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
-from Rattle.mapping.specs use count, CheckedRows, MapsFrom, CheckedFold, Tries, TriesKept, retain, merge, Associative, survivors
+from Rattle.mapping.specs use folded, count, CheckedRows, MapsFrom, CheckedFold, Tries, TriesKept, retain, merge, Associative, survivors
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
 from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
@@ -626,3 +629,82 @@ ranges-impl-ParRange-p-F-rev-closure-1-Fn-call-step-allowed generics known = λ 
 
 pub ranges-impl-ParRange-p-F-step_by-closure-1-Fn-call-step-allowed : goal.ranges-impl-ParRange-p-F-step_by-closure-1-Fn-call-step-allowed-goal
 ranges-impl-ParRange-p-F-step_by-closure-1-Fn-call-step-allowed generics known = λ does. (_, _, does)
+
+mod _ {T U : Type 0} (post : T → U → Type 0) where
+  lower-parts : (blocks : List T) (parts : List U)
+      → AllZip (λ block part. Lift (post block part)) blocks parts
+      → AllZip post blocks parts
+  lower-parts [] [] _ = tt
+  lower-parts [] (_ ∷ _) none = absurd none
+  lower-parts (_ ∷ _) [] none = absurd none
+  lower-parts (_ ∷ blocks) (_ ∷ parts) (here, rest) =
+      (here.lower, lower-parts blocks parts rest)
+
+pub sets-impl-Pool-extend_btree_set-returns-clause-extended :
+    ⦃tree : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄
+    ⦃kept : collections-btree_set-BTreeSet-kept_invariants-Hidden {𝓁}⦄ → goal.sets-impl-Pool-extend_btree_set-returns-clause-extended-goal
+sets-impl-Pool-extend_btree_set-returns-clause-extended generics known =
+    let (blocks, cuts, each) = known.map_partitions-parts.ensures.cut in
+    let parts = known.map_partitions-parts.result in
+    (blocks, cuts, parts,
+      lower-parts {T = ℕ × RefValue (List generics.K.Value)} {U = List (generics.K.Value × Unit)}
+        (λ block part. part ≡ folded (λ old key. inserted generics.K-Ord.cmp old (key, tt)) [] block.1.now)
+        blocks parts each,
+      known.merge_sets.ensures.merged)
+
+pub sets-build_set-new-keys-allowed :
+    ⦃tree : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄
+    ⦃kept : collections-btree_set-BTreeSet-kept_invariants-Hidden {𝓁}⦄ → goal.sets-build_set-new-keys-allowed-goal
+sets-build_set-new-keys-allowed generics known = λ cause.
+    elim cause [
+      inl eq ↦ elim eq [ inl p ↦ inl (p.0, p.1.0, p.1.1) | inr none ↦ absurd none.lower ]
+    | inr rest ↦ elim rest [
+        inl none ↦ absurd none.lower
+      | inr inherited ↦ elim inherited [
+          inl eq ↦ elim eq [ inl p ↦ inl (p.0, p.1.0, p.1.1) | inr none ↦ absurd none.lower ]
+        | inr order ↦ elim order [
+            inl partial ↦ elim partial [
+              inl p ↦ inr (inl (p.0, p.1.0, p.1.1))
+            | inr none ↦ absurd none.lower
+            ]
+          | inr remaining ↦ elim remaining [
+              inl ord ↦ elim ord [
+                inl p ↦ inr (inr (inl (p.0, p.1.0, p.1.1)))
+              | inr none ↦ absurd none.lower
+              ]
+            | inr end ↦ absurd end.lower
+            ]
+          ]
+        ]
+      ]
+    ]
+
+pub sets-build_set-insert-allowed :
+    ⦃tree : collections-btree_set-BTreeSet-read-Hidden {𝓁}⦄
+    ⦃kept : collections-btree_set-BTreeSet-kept_invariants-Hidden {𝓁}⦄ → goal.sets-build_set-insert-allowed-goal
+sets-build_set-insert-allowed generics known = λ cause.
+    elim cause [
+      inl eq ↦ elim eq [ inl p ↦ inl (p.0, p.1.0, p.1.1) | inr none ↦ absurd none.lower ]
+    | inr rest ↦ elim rest [
+        inl none ↦ absurd none.lower
+      | inr inherited ↦ elim inherited [
+          inl eq ↦ elim eq [ inl p ↦ inl (p.0, p.1.0, p.1.1) | inr none ↦ absurd none.lower ]
+        | inr order ↦ elim order [
+            inl partial ↦ elim partial [
+              inl p ↦ inr (inl (p.0, p.1.0, p.1.1))
+            | inr none ↦ absurd none.lower
+            ]
+          | inr remaining ↦ elim remaining [
+              inl ord ↦ elim ord [
+                inl p ↦ inr (inr (inl (p.0, p.1.0, p.1.1)))
+              | inr none ↦ absurd none.lower
+              ]
+            | inr end ↦ elim end [
+                inl drop ↦ elim drop [ inl p ↦ inr (inr (inr p)) | inr none ↦ absurd none.lower ]
+              | inr none ↦ absurd none.lower
+              ]
+            ]
+          ]
+        ]
+      ]
+    ]

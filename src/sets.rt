@@ -1,0 +1,85 @@
+ghost { from Rattle.mapping.specs use Cuts, folded };
+ghost { from Rattle.std.specs.Collections.Merging use inserted, all_inserted };
+ghost { from RattleLemmas.Quantifiers use AllZip };
+ghost { from std.List use [] };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Path use ◌≡◌ };
+
+use crate::Pool;
+use std::collections::BTreeSet;
+
+#[partial]
+fn build_set<K: Ord + Copy + Drop>(input: &[K]) -> BTreeSet<K>
+    ensures built { result ≡ folded (λ old key. inserted K-Ord.cmp old (key, tt)) [] input.now }
+    panics_only_if {
+        ((it : _) × (other : _) × K-PartialEq.eq-allows this-call it other panic)
+          ⊎ ((it : _) × (other : _) × K-PartialOrd.partial_cmp-allows this-call it other panic)
+          ⊎ ((it : _) × (other : _) × K-Ord.cmp-allows this-call it other panic)
+          ⊎ ((it : _) × K-Drop.drop-allows this-call it panic)
+    }
+{
+    let mut keys = BTreeSet::new();
+    for key in input {
+        keys.insert(*key);
+    }
+    keys
+}
+
+#[partial]
+#[never_panics]
+fn merge_sets<K: Ord + Drop>(output: &mut BTreeSet<K>, parts: Vec<BTreeSet<K>>)
+    ensures merged { output.new ≡ folded (all_inserted K-Ord.cmp) output.old parts }
+{
+    for mut part in parts {
+        output.append(&mut part);
+    }
+}
+
+impl Pool {
+    /// Build one ordered set per partition and merge the sets in input order.
+    #[partial]
+    pub fn collect_btree_set<K: Ord + Copy + Drop + Send + Sync>(&self, input: &[K]) -> BTreeSet<K>
+        requires equal_never_panics { (call : _) (it : _) (other : _) → K-PartialEq.eq-allows call it other panic → ⊥ }
+        requires partial_never_panics { (call : _) (it : _) (other : _) → K-PartialOrd.partial_cmp-allows call it other panic → ⊥ }
+        requires compare_never_panics { (call : _) (it : _) (other : _) → K-Ord.cmp-allows call it other panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → K-Drop.drop-allows call it panic → ⊥ }
+        ensures collected {
+            (blocks : _) × Cuts input.now blocks × (parts : _) ×
+            AllZip (λ block part. part ≡ folded (λ old key. inserted K-Ord.cmp old (key, tt)) [] block.1.now) blocks parts ×
+            (result ≡ folded (all_inserted K-Ord.cmp) [] parts)
+        }
+    {
+        let mut output = BTreeSet::new();
+        self.extend_btree_set(input, &mut output);
+        output
+    }
+
+    /// Retain existing keys and add the first representative of each new key.
+    #[partial]
+    pub fn extend_btree_set<K: Ord + Copy + Drop + Send + Sync>(
+        &self, input: &[K], output: &mut BTreeSet<K>,
+    )
+        requires equal_never_panics { (call : _) (it : _) (other : _) → K-PartialEq.eq-allows call it other panic → ⊥ }
+        requires partial_never_panics { (call : _) (it : _) (other : _) → K-PartialOrd.partial_cmp-allows call it other panic → ⊥ }
+        requires compare_never_panics { (call : _) (it : _) (other : _) → K-Ord.cmp-allows call it other panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → K-Drop.drop-allows call it panic → ⊥ }
+        ensures extended {
+            (blocks : _) × Cuts input.now blocks × (parts : _) ×
+            AllZip (λ block part. part ≡ folded (λ old key. inserted K-Ord.cmp old (key, tt)) [] block.1.now) blocks parts ×
+            (output.new ≡ folded (all_inserted K-Ord.cmp) output.old parts)
+        }
+    {
+        let parts = self.map_partitions(input, |_base, block|
+            ensures { result ≡ folded (λ old key. inserted K-Ord.cmp old (key, tt)) [] block.now }
+            panics_only_if {
+                ((it : _) × (other : _) × K-PartialEq.eq-allows this-call it other panic)
+                  ⊎ ((it : _) × (other : _) × K-PartialOrd.partial_cmp-allows this-call it other panic)
+                  ⊎ ((it : _) × (other : _) × K-Ord.cmp-allows this-call it other panic)
+                  ⊎ ((it : _) × K-Drop.drop-allows this-call it panic)
+            }
+        {
+            build_set(block)
+        });
+        merge_sets(output, parts);
+    }
+}

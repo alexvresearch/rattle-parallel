@@ -461,6 +461,24 @@ one optional result per expanded item in order. For both `FlatMap` and
 Only its predicate stops early. Expansion and any transforms run in full,
 including when an early item matches.
 
+## Ordered sets (main)
+
+`pool.collect_btree_set(xs)` returns a new `std::collections::BTreeSet<K>`.
+`pool.extend_btree_set(xs, &mut keys)` adds to an existing set. Empty input
+leaves that set unchanged. Both methods take a slice of keys with
+`K: Ord + Copy + Drop + Send + Sync`. Key comparisons and drops must never panic.
+
+```rust
+let mut keys = pool.collect_btree_set(&[3usize]);
+pool.extend_btree_set(&[2, 3, 2], &mut keys);
+assert_eq!(keys.into_iter().collect::<Vec<_>>(), vec![2, 3]);
+```
+
+Each partition inserts keys into a local set in parallel. The caller appends
+those sets in input order. When keys compare equal, the existing key wins,
+followed by the earliest key in the input. Only the partition sets are staged.
+See [the set tests](tests/sets.rt) for duplicate and multi-worker cases.
+
 ## Reductions, scans and search
 
 Use associative operators whenever grouping can change. Integer overflow
