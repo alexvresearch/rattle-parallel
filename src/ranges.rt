@@ -77,6 +77,7 @@ pub struct ParRange<'p, F> {
 
 impl Pool {
     /// Enumerate borrowed records before applying any filters.
+    #[total]
     pub fn par_iter_indexed<'p, 'a, T: Sync>(&'p self, input: &'a [T])
         -> ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a T)> + Sync>
         ensures start { result.range.start ≡ 0 }
@@ -110,6 +111,7 @@ impl Pool {
     }
 
     /// Check lengths now, then yield each matching pair with its original position.
+    #[total]
     pub fn par_zip<'p, 'a, 'b, A: Sync, B: Sync>(
         &'p self, left: &'a [A], right: &'b [B],
     ) -> Result<ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a A, &'b B)> + Sync>, LengthMismatch>
@@ -162,6 +164,7 @@ impl Pool {
     }
 
     /// Enumerate disjoint chunks by chunk number, including a short final chunk.
+    #[total]
     pub fn par_chunks<'p, 'a, T: Sync>(&'p self, input: &'a [T], width: usize)
         -> Result<ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a [T])> + Sync>, ZeroWidth>
         ensures rejected { width ≡ 0 → (error : _) × result ≡ Err error }
@@ -210,6 +213,7 @@ impl Pool {
     }
 
     /// Enumerate complete overlapping windows by their starting position.
+    #[total]
     pub fn par_windows<'p, 'a, T: Sync>(&'p self, input: &'a [T], width: usize)
         -> Result<ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a [T])> + Sync>, ZeroWidth>
         ensures rejected { width ≡ 0 → (error : _) × result ≡ Err error }
@@ -256,6 +260,7 @@ impl Pool {
     }
 
     /// A reversed range yields no indices.
+    #[total]
     pub fn par_range<'p>(&'p self, range: Range<usize>)
         -> ParRange<'p, impl Drop + Fn<0>(usize) -> Option<usize> + Sync>
         ensures same_range { result.range ≡ range }

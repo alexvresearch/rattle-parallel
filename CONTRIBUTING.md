@@ -83,6 +83,13 @@ The [proved callers](examples/total/src/lib.rt) use these contracts to
 compute an exact sum and to find the largest decoded size or report the
 first decoding error.
 
+The termination proofs cover partition and block sizing on an existing
+pool, construction of indexed, zipped, chunk, window and range iterators,
+and splitting borrowed groups. The group loops count the remaining groups.
+Within each group, the remaining slice shrinks by at least one item per step.
+These guarantees exclude worker startup. Both pool constructors call
+`pool::Pool::new` directly or indirectly, and its contract allows divergence.
+
 The shared-worker paths prove their results on return. They inherit the
 scheduler and iterator termination limits. `sum_with` specifies the
 ordered fold over contiguous input partitions for callbacks with the

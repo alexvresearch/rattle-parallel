@@ -44,6 +44,7 @@ impl Pool {
 
     /// Smallest fixed width that spans len items in at most partitions(len) blocks.
     /// Empty inputs return zero. Explicit chunk operations require positive widths.
+    #[total]
     pub fn block_size(&self, len: usize) -> usize
         ensures empty { len ≡ 0 → result ≡ 0 }
         ensures positive { 0 < len → 0 < result }

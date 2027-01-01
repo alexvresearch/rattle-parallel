@@ -57,6 +57,7 @@ owned-consume_rows generics = record {
 
 abbrev pub slices-checked_items : (generics : _) → goal.slices-checked_items-given {0} generics
 slices-checked_items generics = record {
+  loop-group-measure = λ now. length now.group-iterator;
   loop-group = λ now. record {
     bounded : now.total ≤ now.args.limit;
     whole : now.total + length (flat_map (λ group. group.now) now.group-iterator)
@@ -66,12 +67,14 @@ slices-checked_items generics = record {
 
 abbrev pub slices-append_slices : (generics : _) → goal.slices-append_slices-given {0} generics
 slices-append_slices generics = record {
+  loop-rest-measure = λ now. length now.rest;
   loop-rest = λ now. flat_map (λ part. part.now) now.out.old ++ now.rest.now
     ≡ flat_map (λ part. part.now) now.args.out.old ++ now.args.group.now;
 }
 
 abbrev pub slices-impl-Pool-split_slices : (generics : _) → goal.slices-impl-Pool-split_slices-given {0} generics
 slices-impl-Pool-split_slices generics = record {
+  loop-group-measure = λ now. length now.group-iterator;
   loop-group = λ now. flat_map (λ part. part.now) now.parts ++ flat_map (λ group. group.now) now.group-iterator
     ≡ flat_map (λ group. group.now) now.args.groups.now;
 }

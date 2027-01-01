@@ -327,6 +327,7 @@ fn map_batch<'a, T: Sync, U: Drop + Send, F: Drop + Fn<0>(usize, &'a T) -> U + S
 }
 
 #[never_panics]
+#[total]
 fn global_index(base: usize, offset: usize, end: usize) -> usize
     requires inside { base + offset < end }
     ensures { result ≡ base + offset }

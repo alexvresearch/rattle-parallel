@@ -8,6 +8,7 @@ ghost { from std.Path use ◌≡◌ };
 use crate::Pool;
 
 #[never_panics]
+#[total]
 fn checked_items<T>(groups: &[&[T]], limit: usize) -> Option<usize>
     ensures size {
         (n : _) → result ≡ Some n →
@@ -27,6 +28,7 @@ fn checked_items<T>(groups: &[&[T]], limit: usize) -> Option<usize>
 }
 
 #[never_panics]
+#[total]
 fn append_slices<'a, T>(out: &mut Vec<&'a [T]>, group: &'a [T], width: usize)
     ensures whole {
         flat_map (λ part. part.now) out.new ≡ flat_map (λ part. part.now) out.old ++ group.now
@@ -43,6 +45,7 @@ fn append_slices<'a, T>(out: &mut Vec<&'a [T]>, group: &'a [T], width: usize)
 impl Pool {
     /// Split each group into borrowed pieces using the block size for the
     /// combined input. Reject a total above the element limit before splitting.
+    #[total]
     pub fn split_slices<'a, T>(&self, groups: &[&'a [T]], limit: usize) -> Option<Vec<&'a [T]>>
         ensures ordered {
             (parts : _) → result ≡ Some parts →

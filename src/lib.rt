@@ -65,6 +65,7 @@ impl Pool {
     }
 
     /// The threads that the pool has, the caller included.
+    #[total]
     pub fn threads(&self) -> usize
         ensures same { result ≡ self.now.threads }
         ensures some { 0 < result }
@@ -72,6 +73,7 @@ impl Pool {
         self.threads
     }
 
+    #[total]
     fn serial(&self, len: usize) -> bool
         ensures { (result ≡ true) ↔ ((self.now.threads ≡ 1) ⊎ (len / self.now.min_len < 2)) }
     {
@@ -79,6 +81,7 @@ impl Pool {
     }
 
     /// Number of balanced partitions used for fused operations on this input.
+    #[total]
     pub fn partitions(&self, len: usize) -> usize
         ensures empty { len ≡ 0 → result ≡ 0 }
         ensures serial { 0 < len → (self.now.threads ≡ 1) ⊎ (len / self.now.min_len < 2) → result ≡ 1 }
