@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- Select positions in a [`ParRange`](API.md#collect-a-parrange) with `rev`,
+  `skip`, `take` and `step_by`. Callbacks at skipped positions do not run.
+  Proven callers can carry panic freedom from `par_range` through these
+  adapters.
+
 - Reuse workers for grouped folds with `ParIter::sum_with` and ordered
   expansion with `Pool::flat_map_pooled`. Both require panic-free work.
   The [archive example](examples/file_extents.rt) runs two proved callers.

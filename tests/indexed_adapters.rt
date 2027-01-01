@@ -1,0 +1,58 @@
+use parallel::{Pool, ZeroWidth};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn main() {
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 1);
+        let result = pool.par_range(0..9).rev().skip(1).step_by(2).unwrap().take(3).collect();
+        assert_eq!(result, vec![7, 5, 3]);
+
+        let rows = [81usize, 2, 41, 7, 5, 3, 62, 12, 9];
+        let visits = AtomicUsize::new(0);
+        let pending = pool.par_iter_indexed(&rows)
+            .map(|pair| {
+                visits.fetch_add(1, Ordering::Relaxed);
+                pair
+            })
+            .rev().skip(1).step_by(2).unwrap().take(3);
+        assert_eq!(visits.load(Ordering::Relaxed), 0);
+        assert_eq!(pending.collect(), vec![(7, &12), (5, &3), (3, &7)]);
+        assert_eq!(visits.load(Ordering::Relaxed), 3);
+
+        let max = usize::MAX;
+        let wide = pool.par_range(0..max).step_by(max - 1).unwrap().rev().collect();
+        assert_eq!(wide, vec![max - 1, 0]);
+        let high = pool.par_range(max - 8..max).skip(1).take(max).step_by(3).unwrap().rev();
+        assert_eq!(high.collect(), vec![max - 1, max - 4, max - 7]);
+        let one = pool.par_iter_indexed(&rows).rev().step_by(max).unwrap()
+            .step_by(max).unwrap().take(max).collect();
+        assert_eq!(one, vec![(8, &9)]);
+
+        assert!(pool.par_range(max..0).rev().take(max).collect().is_empty());
+        assert!(pool.par_range(5..12).skip(max).rev().collect().is_empty());
+        assert!(pool.par_iter_indexed(&rows[..0]).step_by(2).unwrap().rev().collect().is_empty());
+        assert!(pool.par_iter_indexed(&rows).skip(max).collect().is_empty());
+        assert!(pool.par_iter_indexed(&rows).rev().take(0).collect().is_empty());
+        match pool.par_range(0..0).step_by(0) {
+            Err(ZeroWidth) => {}
+            Ok(_) => panic!("accepted zero stride"),
+        }
+
+        // The filter leaves holes. Adapters count positions, including those holes.
+        let mut output = vec![99usize];
+        pool.par_range(10..23).filter(|x| *x != 11)
+            .skip(1).step_by(3).unwrap().take(4).rev().collect_into_vec(&mut output);
+        assert_eq!(output, vec![20, 17, 14]);
+
+        let data: Vec<_> = (0usize..513).map(|i| i % 11).collect();
+        let mut expected = Vec::new();
+        for i in 0usize..128 {
+            let index = 511 - 4 * i;
+            expected.push((index, &data[index]));
+        }
+        let actual = pool.par_iter_indexed(&data).skip(3).step_by(2).unwrap()
+            .rev().step_by(2).unwrap().collect();
+        assert_eq!(actual, expected);
+    }
+    println!("indexed adapters preserve source positions and traversal order");
+}

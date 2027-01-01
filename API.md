@@ -117,9 +117,26 @@ choose one of the two collection methods below.
 ### Collect a ParRange
 
 These methods work on integer ranges, indexed slices, exact zips, chunks
-and windows on main. They schedule the combined callback once per source
-position and move retained results into source order without cloning.
-Each uses one temporary `Option` per source position, even for a sparse result.
+and windows on main. Use `rev()`, `skip(n)`, `take(n)` and `step_by(width)`
+to select positions in the current traversal. Each adapter acts on the
+previous selection. A stride keeps the first position and then every
+`width`th position. A zero stride returns `Err(ZeroWidth)`, even on empty
+input. Oversized skips leave no positions and oversized takes keep them all.
+
+```rust
+let selected = pool.par_range(0..9).rev().skip(1).step_by(2).unwrap().take(3);
+assert_eq!(selected.collect(), vec![7, 5, 3]);
+```
+
+For borrowed records use `pool.par_iter_indexed(&rows)` with the same
+chain. Each pair still carries the original index. Adapters count positions
+even if an earlier filter would reject a value. For example,
+`filter(|x| *x != 0).take(3)` on `0..9` retains 1 and 2.
+
+Collection schedules the combined callback once per selected position
+and moves retained results into traversal order without cloning. Callbacks
+do not run for positions that the adapters leave out. Each terminal uses one
+temporary `Option` per selected position.
 
 | Method | Destination |
 | --- | --- |

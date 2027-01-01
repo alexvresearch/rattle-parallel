@@ -616,3 +616,13 @@ lines-impl-Pool-par_lines-returns-clause-counted known =
     let total = following-size (λ _ _ gives. gives.lower) blocks known.map_partitions-parts.result each in
     let whole = total ∙ ap (count (λ b. eqb b 10)) cuts.0 in
     grind (default_tactic, common_steps)
+
+pub ranges-impl-ParRange-p-F-step_by-returns-clause-accepted : goal.ranges-impl-ParRange-p-F-step_by-returns-clause-accepted-goal
+ranges-impl-ParRange-p-F-step_by-returns-clause-accepted generics known = λ _. (_, refl)
+
+-- Reversal and strides can only panic inside the original callback.
+pub ranges-impl-ParRange-p-F-rev-closure-1-Fn-call-step-allowed : goal.ranges-impl-ParRange-p-F-rev-closure-1-Fn-call-step-allowed-goal
+ranges-impl-ParRange-p-F-rev-closure-1-Fn-call-step-allowed generics known = λ does. (_, _, does)
+
+pub ranges-impl-ParRange-p-F-step_by-closure-1-Fn-call-step-allowed : goal.ranges-impl-ParRange-p-F-step_by-closure-1-Fn-call-step-allowed-goal
+ranges-impl-ParRange-p-F-step_by-closure-1-Fn-call-step-allowed generics known = λ does. (_, _, does)

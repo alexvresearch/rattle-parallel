@@ -63,7 +63,7 @@ impl Pool {
     }
 }
 
-/// A chunk or window must contain at least one item.
+/// A stride, chunk or window must contain at least one item.
 #[derive(Debug, PartialEq, Eq, Drop)]
 pub struct ZeroWidth;
 
@@ -266,8 +266,9 @@ impl Pool {
         ensures same_range { result.range ≡ range }
         ensures accepts { (index : _) → result-Fn.pre result.step index }
         ensures identity { (index : _) (output : _) → result-Fn.post result.step index output → output ≡ Some index }
+        ensures safe { (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥ }
     {
-        ParRange { pool: self, range, step: |i| ensures { result ≡ Some i } { Some(i) } }
+        ParRange { pool: self, range, step: |i| ensures { result ≡ Some i } panics_only_if { ⊥ } { Some(i) } }
     }
 }
 
@@ -275,6 +276,107 @@ impl<'p, U: Drop, F> ParRange<'p, F>
 where
     F: Drop + Fn<0>(usize) -> Option<U> + Sync,
 {
+    /// Drop up to count positions from the front of the current traversal.
+    #[total]
+    pub fn skip(self, count: usize) -> Self
+        ensures start { result.range.start ≡ self.range.start + min count (self.range.end - self.range.start) }
+        ensures end { result.range.end ≡ self.range.end }
+        ensures step { result.step ≡ self.step }
+    {
+        let start = self.range.start;
+        let end = self.range.end;
+        let first = start + count.min(end.saturating_sub(start));
+        ParRange { pool: self.pool, range: first..end, step: self.step }
+    }
+
+    /// Keep up to count positions from the front of the current traversal.
+    #[total]
+    pub fn take(self, count: usize) -> Self
+        ensures start { result.range.start ≡ self.range.start }
+        ensures end { result.range.end ≡ self.range.start + min count (self.range.end - self.range.start) }
+        ensures step { result.step ≡ self.step }
+    {
+        let start = self.range.start;
+        let end = start + count.min(self.range.end.saturating_sub(start));
+        ParRange { pool: self.pool, range: start..end, step: self.step }
+    }
+
+    /// Traverse the current positions from last to first.
+    #[total]
+    pub fn rev(self) -> ParRange<'p, impl Drop + Fn<0>(usize) -> Option<U> + Sync>
+        ensures start { result.range.start ≡ 0 }
+        ensures end { result.range.end ≡ self.range.end - self.range.start }
+        ensures accepts { ((i : _) → F-Fn.pre self.step i) → (i : _) → result-Fn.pre result.step i }
+        ensures reversed {
+            (i : _) (output : _) → result-Fn.post result.step i output →
+              i < self.range.end - self.range.start → F-Fn.post self.step (self.range.end - 1 - i) output
+        }
+        ensures safe {
+            ((call : _) (it : _) (x : _) → F-Fn.call-allows call it x panic → ⊥) →
+            (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
+    {
+        let start = self.range.start;
+        let end = self.range.end;
+        let step = self.step;
+        ParRange {
+            pool: self.pool,
+            range: 0..end.saturating_sub(start),
+            step: move |i: usize|
+                requires accepts { (x : _) → F-Fn.pre step x }
+                ensures { i < end - start → F-Fn.post step (end - 1 - i) result }
+                panics_only_if { (it : _) × (x : _) × F-Fn.call-allows this-call it x panic }
+            {
+                if i < end.saturating_sub(start) { step(end - 1 - i) } else { None }
+            },
+        }
+    }
+
+    /// Keep the first position and every width-th position after it.
+    pub fn step_by(self, width: usize)
+        -> Result<ParRange<'p, impl Drop + Fn<0>(usize) -> Option<U> + Sync>, ZeroWidth>
+        ensures rejected { width ≡ 0 → (error : _) × result ≡ Err error }
+        ensures accepted { 0 < width → (parts : _) × result ≡ Ok parts }
+        ensures bounds {
+            (parts : _) → result ≡ Ok parts → (parts.range.start ≡ 0) ×
+              (parts.range.end ≡ (self.range.end - self.range.start) / width + min 1 ((self.range.end - self.range.start) % width))
+        }
+        ensures accepts {
+            (parts : _) → result ≡ Ok parts → ((i : _) → F-Fn.pre self.step i) →
+              (i : _) → result-Fn.pre parts.step i
+        }
+        ensures strided {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              i * width < self.range.end - self.range.start →
+              F-Fn.post self.step (self.range.start + i * width) output
+        }
+        ensures safe {
+            (parts : _) → result ≡ Ok parts →
+              ((call : _) (it : _) (x : _) → F-Fn.call-allows call it x panic → ⊥) →
+              (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
+    {
+        if width == 0 {
+            return Err(ZeroWidth);
+        }
+        let start = self.range.start;
+        let end = self.range.end;
+        let step = self.step;
+        Ok(ParRange {
+            pool: self.pool,
+            range: 0..end.saturating_sub(start).div_ceil(width),
+            step: move |i: usize|
+                requires accepts { (x : _) → F-Fn.pre step x }
+                ensures { i * width < end - start → F-Fn.post step (start + i * width) result }
+                panics_only_if { (it : _) × (x : _) × F-Fn.call-allows this-call it x panic }
+            {
+                let offset = i.saturating_mul(width);
+                if offset < end.saturating_sub(start) { step(start + offset) } else { None }
+            },
+        })
+    }
+
     /// Transform each surviving item without collecting an intermediate vector.
     pub fn map<V, G>(self, f: G) -> ParRange<'p, impl Drop + Fn<0>(usize) -> Option<V> + Sync>
     where
