@@ -1,0 +1,93 @@
+ghost { from Prim.Native.Nat use ◌+◌, ◌-◌ };
+ghost { from RattleLemmas.Lists use flat_map };
+ghost { from native.List use length };
+ghost { from std.Path use ◌≡◌ };
+
+use crate::Pool;
+
+// Consume each true edge and skip the false edge ending this run.
+// The final run has one more item than there are remaining edges.
+#[total]
+#[never_panics]
+fn run_width(edges: &[bool]) -> usize {
+    let mut width = 1usize;
+    for edge in edges {
+        if !*edge {
+            return width;
+        }
+        width = width.saturating_add(1);
+    }
+    width
+}
+
+impl Pool {
+    // Schedule edges, not elements. Windows that cross a block boundary
+    // belong to the block containing their starting index.
+    #[partial]
+    fn adjacent_edges<T: Sync, F>(&self, input: &[T], same: F) -> Vec<bool>
+    where
+        F: Drop + Fn<0>(&T, &T) -> bool + Sync,
+        requires accepts { (args : _) → F-Fn.pre same args }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        ensures count { length result ≡ length input.now + 1 - 2 }
+    {
+        self.map_windows(input, 2, |_, pair|
+            requires accepts { (args : _) → F-Fn.pre same.now args }
+            panics_only_if { (it : _) × (args : _) × F-Fn.call-allows this-call it args panic }
+        {
+            let Some((a, tail)) = pair.split_first() else { return false; };
+            let Some((b, _)) = tail.split_first() else { return false; };
+            same(a, b)
+        })
+    }
+
+    /// Maximal runs in input order. A false predicate starts a new run at
+    /// the right item of the pair. Only adjacent items are compared.
+    #[partial]
+    pub fn par_chunk_by<'a, T: Sync, F>(&self, input: &'a [T], same: F) -> Vec<&'a [T]>
+    where
+        F: Drop + Fn<0>(&T, &T) -> bool + Sync,
+        requires accepts { (args : _) → F-Fn.pre same args }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        ensures whole { flat_map (λ part. part.now) result ≡ input.now }
+    {
+        let flags = self.adjacent_edges(input, same);
+        let mut edges: &[bool] = &flags;
+        let mut parts = Vec::new();
+        let mut rest = input;
+        while !rest.is_empty() {
+            let width = run_width(edges);
+            let (front, back) = rest.split_at(width.min(rest.len()));
+            parts.push(front);
+            edges = edges.split_at(width.min(edges.len())).1;
+            rest = back;
+        }
+        parts
+    }
+
+    /// Determine all boundaries before lending out disjoint mutable runs.
+    #[partial]
+    pub fn par_chunk_by_mut<'a, T: Sync, F>(&self, input: &'a mut [T], same: F) -> Vec<&'a mut [T]>
+    where
+        F: Drop + Fn<0>(&T, &T) -> bool + Sync,
+        requires accepts { (args : _) → F-Fn.pre same args }
+        requires never_panics { (call : _) (it : _) (args : _) → F-Fn.call-allows call it args panic → ⊥ }
+        ensures whole { flat_map (λ part. part.old) result ≡ input.old }
+        ensures writes { flat_map (λ part. part.new) result ≡ input.new }
+    {
+        let flags = self.adjacent_edges(input, same);
+        let mut edges: &[bool] = &flags;
+        let mut parts = Vec::new();
+        let mut rest = input;
+        while !rest.is_empty() {
+            let width = run_width(edges);
+            let whole = rest;
+            let len = width.min(whole.len());
+            let (front, back) = whole.split_at_mut(len);
+            parts.push(front);
+            edges = edges.split_at(width.min(edges.len())).1;
+            rest = back;
+        }
+        parts
+    }
+}

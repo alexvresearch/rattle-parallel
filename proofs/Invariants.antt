@@ -75,3 +75,16 @@ slices-impl-Pool-split_slices generics = record {
   loop-group = λ now. flat_map (λ part. part.now) now.parts ++ flat_map (λ group. group.now) now.group-iterator
     ≡ flat_map (λ group. group.now) now.args.groups.now;
 }
+
+abbrev pub adjacent-impl-Pool-par_chunk_by : (generics : _) → goal.adjacent-impl-Pool-par_chunk_by-given {0} generics
+adjacent-impl-Pool-par_chunk_by generics = record {
+  loop-rest = λ now. flat_map (λ part. part.now) now.parts ++ now.rest.now ≡ now.args.input.now;
+}
+
+abbrev pub adjacent-impl-Pool-par_chunk_by_mut : (generics : _) → goal.adjacent-impl-Pool-par_chunk_by_mut-given {0} generics
+adjacent-impl-Pool-par_chunk_by_mut generics = record {
+  loop-rest = λ now. record {
+    whole : flat_map (λ part. part.old) now.parts ++ now.rest.old ≡ now.args.input.old;
+    writes : flat_map (λ part. part.new) now.parts ++ now.rest.new ≡ now.args.input.new;
+  };
+}

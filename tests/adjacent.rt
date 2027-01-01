@@ -1,0 +1,74 @@
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn check(pool: &Pool, input: &[usize], lengths: &[usize]) {
+    let calls = AtomicUsize::new(0);
+    let groups = pool.par_chunk_by(input, |a, b| {
+        calls.fetch_add(1, Ordering::Relaxed);
+        a == b
+    });
+    assert_eq!(calls.load(Ordering::Relaxed), input.len().saturating_sub(1));
+    let sizes = pool.map_chunks(&groups, 1, |_, job| job[0].len());
+    assert_eq!(&sizes[..], lengths);
+    let mut start = 0;
+    for group in groups {
+        assert_eq!(group, &input[start..start + group.len()]);
+        start += group.len();
+    }
+    assert_eq!(start, input.len());
+
+    let mut values = input.to_vec();
+    let mut parts = pool.par_chunk_by_mut(&mut values, |a, b| a == b);
+    assert_eq!(parts.len(), lengths.len());
+    pool.for_each_chunk_mut(&mut parts, 1, |i, job| {
+        assert_eq!(job[0].len(), lengths[i]);
+        for x in job[0].iter_mut() { *x += i + 1; }
+    });
+    drop(parts);
+    let mut index = 0;
+    for (i, len) in lengths.iter().enumerate() {
+        for _ in 0..*len {
+            assert_eq!(values[index], input[index] + i + 1);
+            index += 1;
+        }
+    }
+}
+
+fn main() {
+    for workers in [1usize, 2, 4] {
+        let pool = Pool::with_min_len(workers, 1);
+        check(&pool, &[2, 2, 3, 2], &[2, 1, 1]);
+        check(&pool, &[], &[]);
+        check(&pool, &[7], &[1]);
+        check(&pool, &[2; 5], &[5]);
+        check(&pool, &[1, 2, 2, 2, 2, 3], &[1, 4, 1]);
+        check(&pool, &[7, 3, 7, 3], &[1, 1, 1, 1]);
+        let mut skew = vec![7usize; 8193];
+        skew[0] = 9;
+        skew[8192] = 9;
+        pool.join(
+            || check(&pool, &skew, &[1, 8191, 1]),
+            || check(&pool, &skew[1..8192], &[8191]),
+        );
+
+        // Neither equality with the first item nor symmetry is required.
+        let mut values = [1usize, 2, 3, 2, 3, 5];
+        let visits: Vec<_> = (0..5).map(|_| AtomicUsize::new(0)).collect();
+        let indexed: Vec<_> = values.iter().copied().enumerate().collect();
+        let runs = pool.par_chunk_by(&indexed, |a, b| {
+            assert_eq!(b.0, a.0 + 1);
+            visits[a.0].fetch_add(1, Ordering::Relaxed);
+            a.1 + 1 == b.1
+        });
+        assert_eq!(runs, vec![&indexed[..3], &indexed[3..5], &indexed[5..]]);
+        for count in &visits { assert_eq!(count.load(Ordering::Relaxed), 1); }
+        let mut runs = pool.par_chunk_by_mut(&mut values, |a, b| *a + 1 == *b);
+        pool.for_each_mut(&mut runs, |run| {
+            let n = run.len();
+            for value in run.iter_mut() { *value += n; }
+        });
+        drop(runs);
+        assert_eq!(values, [4, 5, 6, 4, 5, 6]);
+    }
+    println!("adjacent runs passed");
+}

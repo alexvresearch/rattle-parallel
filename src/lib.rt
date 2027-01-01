@@ -18,6 +18,7 @@ pub struct Pool {
     ghost positive: { 0 < min_len },
 }
 
+mod adjacent;
 mod chunks;
 mod exact;
 mod fallible;

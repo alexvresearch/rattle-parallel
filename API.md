@@ -529,9 +529,21 @@ combine local prefixes with offsets from preceding blocks.
 | `par_windows(xs, width)` (main) | Return a lazy source of `(start, window)` pairs. Advance by one item and include only complete windows. |
 | `map_chunks(xs, width, f)` | Return one result per disjoint chunk. The last chunk may be shorter. |
 | `map_windows(xs, width, f)` | Visit overlapping full windows with `f(start, window)`. A width larger than the slice gives no results. |
+| `par_chunk_by(xs, same)` (main) | Return a vector of borrowed runs in input order. |
+| `par_chunk_by_mut(xs, same)` (main) | Return a vector of disjoint mutable runs after checking all adjacent pairs. |
 | `sort(xs)` | Stable in-place sort by `Ord`. |
 | `sort_by_key(xs, key)` | Stable in-place sort by a derived key. Keys can be evaluated multiple times. |
 | `sort_by(xs, compare)` | Stable in-place sort with a comparator returning `Ordering`. |
+
+With `pool.par_chunk_by(&[2, 2, 3, 2], |a, b| a == b)`, the run lengths
+are 2, 1 and 1. Each pair is tested once, left item first. The pool may
+test pairs in any order, including pairs that straddle worker blocks.
+A false result starts a run at the right item. Empty input gives no runs.
+Both methods store one flag per pair and split the slice in a single
+ordered pass. No item is cloned. To process mutable runs in parallel,
+call `pool.for_each_mut(&mut runs, |run| ...)` on the returned vector.
+The contracts cover ordered reconstruction and mutable writeback.
+[The caller](tests/adjacent.rt) checks boundary decisions and visit counts.
 
 Both lazy constructors return `Err(ZeroWidth)` for width zero, even on
 empty input. Positive widths return `Ok(pipeline)`. An empty input

@@ -440,3 +440,34 @@ iter-impl-ParIter-p-a-T-F-filter_map-closure-1-Fn-call-f-allowed generics known 
 pub slices-impl-Pool-split_slices-returns-clause-ordered : goal.slices-impl-Pool-split_slices-returns-clause-ordered-goal
 slices-impl-Pool-split_slices-returns-clause-ordered generics known =
     grind (default_tactic, common_steps, append-nil)
+
+-- Each split transfers the front of the suffix to the ordered run list.
+pub adjacent-impl-Pool-par_chunk_by-loop-rest-preserved : goal.adjacent-impl-Pool-par_chunk_by-loop-rest-preserved-goal
+adjacent-impl-Pool-par_chunk_by-loop-rest-preserved generics known =
+    grind (default_tactic, common_steps, append_assoc)
+
+pub adjacent-impl-Pool-par_chunk_by-returns-clause-whole : goal.adjacent-impl-Pool-par_chunk_by-returns-clause-whole-goal
+adjacent-impl-Pool-par_chunk_by-returns-clause-whole generics known =
+    grind (default_tactic, common_steps, append-nil)
+
+pub adjacent-impl-Pool-par_chunk_by_mut-loop-rest-preserved : goal.adjacent-impl-Pool-par_chunk_by_mut-loop-rest-preserved-goal
+adjacent-impl-Pool-par_chunk_by_mut-loop-rest-preserved generics known =
+    let before = known.loop-rest.invariant.whole in
+    let after = known.loop-rest.invariant.writes in
+    record {
+      whole = grind (default_tactic, common_steps, append_assoc);
+      writes = grind (default_tactic, common_steps, append_assoc);
+    }
+
+pub adjacent-impl-Pool-par_chunk_by_mut-returns-clause-whole : goal.adjacent-impl-Pool-par_chunk_by_mut-returns-clause-whole-goal
+adjacent-impl-Pool-par_chunk_by_mut-returns-clause-whole generics known =
+    let before = known.loop-rest.invariant.whole in
+    grind (default_tactic, common_steps, append-nil)
+
+pub adjacent-impl-Pool-par_chunk_by_mut-returns-clause-writes : goal.adjacent-impl-Pool-par_chunk_by_mut-returns-clause-writes-goal
+adjacent-impl-Pool-par_chunk_by_mut-returns-clause-writes generics known =
+    let after = known.loop-rest.invariant.writes in
+    grind (default_tactic, common_steps, append-nil)
+
+pub adjacent-impl-Pool-adjacent_edges-closure-1-Fn-call-same-allowed : goal.adjacent-impl-Pool-adjacent_edges-closure-1-Fn-call-same-allowed-goal
+adjacent-impl-Pool-adjacent_edges-closure-1-Fn-call-same-allowed generics known = λ does. (_, _, does)
