@@ -401,6 +401,7 @@ pub fn zip_map_into<'a, 'b, A: Sync, B: Sync, U: Send + Drop, F: Drop + Fn<0>(&'
 }
 
 /// Cut a slice into numbered chunks of `width` items. The last may be shorter.
+#[total]
 #[never_panics]
 fn chunks<'a, T>(input: &'a [T], width: usize) -> Vec<(usize, &'a [T])>
     requires { 0 < width }
@@ -471,6 +472,7 @@ fn windows_each<'a, T, U: Drop, F: Drop + Fn<0>(usize, &'a [T]) -> U>(
 }
 
 /// Cut an index range into spans of up to `size` indices.
+#[total]
 #[never_panics]
 fn spans(stop: usize, size: usize) -> Vec<(usize, usize)>
     ensures { specs.Spans 0 stop result }
@@ -486,6 +488,7 @@ fn spans(stop: usize, size: usize) -> Vec<(usize, usize)>
 }
 
 /// Combined length, for reserving memory.
+#[total]
 #[never_panics]
 fn total<U>(parts: &[Vec<U>]) -> usize {
     let mut total = 0usize;
@@ -496,6 +499,7 @@ fn total<U>(parts: &[Vec<U>]) -> usize {
 }
 
 /// Move the parts into one vector in order. Reserve their combined length once.
+#[total]
 #[never_panics]
 fn join<U: Drop>(parts: Vec<Vec<U>>) -> Vec<U>
     ensures { result ≡ flat_map (λ part. part) parts }

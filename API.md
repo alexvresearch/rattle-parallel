@@ -600,6 +600,13 @@ chunks 0 and 1 start at positions 0 and 3. Windows start at 0, 1 and 2.
 Both [collection methods](#collect-a-parrange) preserve order and use
 one temporary slot per chunk or window. See [rolling load](examples/rolling_load.rt).
 
+The [helper functions](inplace/src/lib.rt) for `map_chunks` and
+`map_windows` have termination proofs for specific steps. For `map_chunks`,
+the proof covers splitting the input. When `map_windows` divides the work,
+the proofs cover planning ranges, counting results and joining them in
+order. The full operations, the window visitation loop and
+`for_each_chunk_mut` still lack termination proofs.
+
 Sorting moves the original items and can
 allocate temporary storage. Use a consistent total order. Equal keys keep
 their original relative order. [Batch example](examples/batches.rt) ·

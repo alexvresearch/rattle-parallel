@@ -4,7 +4,7 @@ use Rattle.inplace.crate.given {𝓁} as goal
 use Rattle.inplace.specs as specs
 from Rattle.std.contracts use
     sync-keyed_mutex-KeyedMutex-kept_invariants-Hidden, sync-keyed_mutex-KeyedMutex-read-Hidden
-from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Prim.Native.Nat use ◌+◌, ◌-◌, ◌≤◌, ◌^◌
 from RattleLemmas.Quantifiers use All
 from native.List use length
 from RattleLemmas.Lists use flat_map
@@ -49,6 +49,7 @@ visit_each generics = record {
 
 abbrev pub chunks : (generics : _) → goal.chunks-given {0} generics
 chunks generics = record {
+  loop-rest-measure = λ now. length now.rest;
   loop-rest = λ now. record {
     few : now.index + length now.rest.now ≤ length now.args.input.now;
     done : (tail : _) → specs.Chunks now.width now.index tail now.rest.now
@@ -68,6 +69,7 @@ windows_each generics = record {
 
 abbrev pub spans : goal.spans-given {0}
 spans = record {
+  loop-at-measure = λ now. now.stop - now.at;
   loop-at = λ now. record {
     inside : now.at ≤ now.stop;
     done : (tail : _) → specs.Spans now.at now.stop tail → specs.Spans 0 now.stop (now.spans ++ tail);
@@ -75,9 +77,16 @@ spans = record {
 }
 
 abbrev pub total : (generics : _) → goal.total-given {0} generics
-total generics = record { loop-part = λ now. Unit }
+total generics = record {
+  loop-part-measure = λ now. length now.part-iterator;
+  loop-part = λ now. Unit;
+}
+
+abbrev pub join-loop-part-bound : (generics : _) → goal.join-loop-part-bound-given generics
+join-loop-part-bound _ = 2 ^ 64
 
 abbrev pub join : (generics : _) → goal.join-given {0} generics
 join generics = record {
+  loop-part-measure = λ now. length now.part-iterator;
   loop-part = λ now. now.all ++ flat_map (λ part. part) now.part-iterator ≡ flat_map (λ part. part) now.args.parts;
 }
