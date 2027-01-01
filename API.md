@@ -510,6 +510,7 @@ operand order, including for associative operations such as concatenation.
 | `fold(xs, init, step)` | One accumulator per nonempty partition, with `init()` called independently. |
 | `reduce(xs, combine)` | Clone and combine the items. Empty slices yield `None`. |
 | `map_reduce(xs, identity, map, combine)` | Map and reduce within each partition, then combine partials. Supply a fresh two-sided identity for each fold and the final reduction. |
+| `try_reduce_with(xs, combine)` (main) | Clone and combine the items with `combine(T, T) -> Result<T, E>`. Empty slices yield `Ok(None)`. |
 | `try_map_fold(xs, initial, map, combine)` (main) | Apply a checked left fold to mapped rows. Return `Ok(initial)` for empty input or the original index and error of the first failed step. |
 | `try_map_fold_batched(xs, batch_size, initial, map, combine)` (main) | Check one batch at a time with the same error precedence as `try_map_fold`. A zero batch size means one row. |
 | `try_map_reduce(xs, identity, map, combine)` (main) | Return `Ok(total)` or the first mapping error with its original input index. Empty input gives `Ok(identity())`. |
@@ -539,10 +540,33 @@ error indices refer to the original slice. A width of one avoids speculation.
 For validation alone, return `Ok(())` from the map on valid rows and pass
 `()` and `|(), ()| Ok(())` as the initial value and combine function.
 
+Use [`try_reduce_with`](tests/try_map_reduce.rt) when combining itself can
+fail, for example checked addition. It returns `Result<Option<T>, E>` and
+can fail inside a partition or while merging two partitions. A single item
+gives `Ok(Some(item))` without calling `combine`. The result proof requires
+cloning to preserve values and the callback to specify a deterministic
+merge. That merge must be associative on every partial result, including
+empty results and errors. Grouping three partial results either way must
+give the same answer. Under these conditions every worker count and grain
+gives the left-to-right result.
+
+If two values can produce an error, the error type must have only one
+possible value for this proof. Otherwise, merging the values before a
+different error could change which error wins. Checked unsigned addition
+with a unit error works. Signed addition can overflow in only one grouping.
+Errors carry no input index. Other partitions can still call `combine`
+after a failure.
+
+```rust
+let add = |a: u8, b: u8| a.checked_add(b).ok_or(());
+assert_eq!(pool.try_reduce_with(&[250u8, 10], add), Err(()));
+assert_eq!(pool.try_reduce_with(&[2u8, 3], add), Ok(Some(5)));
+```
+
 In [`try_map_reduce`](examples/byte_total.rt), only `map` is fallible.
 It takes `&T` and returns `Result<U, E>`. The pool returns
 `Result<U, IndexedError<E>>`. Each block folds its inputs from left to
-right. On main, both fallible reductions check the lowest reported error
+right. On main, both fallible mapping reductions check the lowest reported error
 index before mapping each row. A later block may finish an active callback
 but can stop before the next one. Earlier rows still run. The pool
 keeps one result per block and combines partials in input order. If any

@@ -1,7 +1,8 @@
 ghost { use Rattle.mapping.specs as mapping_specs };
 ghost { from Prim.Native.Nat use ◌+◌, ◌<◌, ◌≤◌ };
 ghost { from native.List use length };
-ghost { from RattleGenerated.Prelude use Err, None, Ok };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
+ghost { from Rattle.core.specs.Traits.Clone use IsEquality };
 ghost { from std.Logic use ◌⊎◌ };
 ghost { from std.List use [] };
 ghost { from std.Path use ◌≡◌ };
@@ -127,6 +128,72 @@ impl Pool {
                     Some(a) => match right {
                         None => Some(a),
                         Some(b) => Some(combine(a, b)),
+                    },
+                }
+            },
+        )
+    }
+
+    /// Reduce clones of the items with a combine that can fail, both within
+    /// and across partitions. Return Ok(None) for empty input. A single item
+    /// is returned without calling combine.
+    ///
+    /// Grouping depends on the partitions, so combine must be associative
+    /// including failure: combining (a, b) then c, and a then (b, c), must
+    /// give the same value or the same error, where a failure of either step
+    /// is the answer. The result is then that of a left-to-right reduction.
+    /// Other combine calls can still run after an error.
+    #[partial]
+    pub fn try_reduce_with<T, E, F>(&self, input: &[T], combine: F) -> Result<Option<T>, E>
+    where
+        T: Drop + Clone + Send + Sync,
+        E: Drop + Send,
+        F: Drop + Fn<0>(T, T) -> Result<T, E> + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre combine arguments }
+        requires combine_never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires clone_never_panics { (call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → T-Drop.drop-allows call it panic → ⊥ }
+        requires error_drop_never_panics { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
+        ensures reduced {
+            (lifted : _) → IsEquality T-Clone.is_clone →
+              mapping_specs.LiftsChecked (F-Fn.post combine) lifted →
+              mapping_specs.Associative lifted →
+              result ≡ mapping_specs.map_folded (λ item. Ok (Some item)) lifted (Ok None) input.now
+        }
+    {
+        self.map_reduce(
+            input,
+            || requires { ⊤ } ensures { result ≡ Ok None } panics_only_if { ⊥ } { Ok(None) },
+            |item|
+                ensures { IsEquality T-Clone.is_clone → result ≡ Ok (Some item.now) }
+                panics_only_if { (it : _) × T-Clone.clone-allows this-call it panic }
+            { Ok(Some(item.clone())) },
+            |left, right|
+                requires combines { (arguments : _) → F-Fn.pre combine.now arguments }
+                ensures {
+                    (lifted : _) → mapping_specs.LiftsChecked (F-Fn.post combine.now) lifted →
+                      result ≡ lifted left right
+                }
+                panics_only_if {
+                    ((it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic)
+                      ⊎ ((it : _) × T-Drop.drop-allows this-call it panic)
+                      ⊎ ((it : _) × E-Drop.drop-allows this-call it panic)
+                }
+            {
+                match left {
+                    Err(error) => Err(error),
+                    Ok(first) => match right {
+                        Err(error) => Err(error),
+                        Ok(second) => match first {
+                            None => Ok(second),
+                            Some(a) => match second {
+                                None => Ok(Some(a)),
+                                Some(b) => match combine(a, b) {
+                                    Ok(total) => Ok(Some(total)),
+                                    Err(error) => Err(error),
+                                },
+                            },
+                        },
                     },
                 }
             },

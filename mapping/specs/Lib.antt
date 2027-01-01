@@ -58,6 +58,19 @@ merge _ None second = second
 merge _ (Some first) None = Some first
 merge function (Some first) (Some second) = Some (function first second)
 
+-- `lifted` extends a checked combine to partial results. An error on the left
+-- wins, then one on the right, and `Ok None` is neutral. Two values give what
+-- the callback returns for them.
+mod _ {T E : Type 0} (post : T × T → Result T E → Type 0) where
+  abbrev pub LiftsChecked : (Result (Option T) E → Result (Option T) E → Result (Option T) E) → Type 0
+  LiftsChecked lifted =
+      ((error : E) (other : Result (Option T) E) → lifted (Err error) other ≡ Err error)
+    × ((value : Option T) (error : E) → lifted (Ok value) (Err error) ≡ Err error)
+    × ((other : Option T) → lifted (Ok None) (Ok other) ≡ Ok other)
+    × ((value : Option T) → lifted (Ok value) (Ok None) ≡ Ok value)
+    × ((a b c : T) → post (a, b) (Ok c) → lifted (Ok (Some a)) (Ok (Some b)) ≡ Ok (Some c))
+    × ((a b : T) (error : E) → post (a, b) (Err error) → lifted (Ok (Some a)) (Ok (Some b)) ≡ Err error)
+
 -- One output per input, in order. Each is what the callback may return for
 -- that input and its index, counting up from `base`.
 abbrev pub MapsFrom : {T U : Type 0} → (ℕ × RefValue T → U → Type 0) → ℕ → List T → List U → Type 0

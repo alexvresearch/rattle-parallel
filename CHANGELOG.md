@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- Use [`try_reduce_with`](tests/try_map_reduce.rt) to report failures such as unsigned overflow when merging partial results. Empty input returns `Ok(None)`.
+
 - [Reduce expanded values](API.md#expand-retained-items-main) after further
   maps and filters. The two new terminals collect survivors before reduction.
 

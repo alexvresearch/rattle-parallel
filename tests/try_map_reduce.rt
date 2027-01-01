@@ -97,8 +97,48 @@ fn check_drops(pool: &Pool, fail: bool) {
     assert_eq!(live.load(Ordering::Relaxed), 0);
 }
 
+#[derive(Debug, PartialEq, Eq, Drop)]
+struct Overflow;
+
+// Unsigned checked addition fails for every grouping or for none, and its
+// error carries no operands, so it is associative including failure.
+fn checked_byte(a: u8, b: u8) -> Result<u8, Overflow> {
+    a.checked_add(b).ok_or(Overflow)
+}
+
+fn check_reduce_with(pool: &Pool) {
+    let empty: [u8; 0] = [];
+    assert_eq!(pool.try_reduce_with(&empty, checked_byte), Ok(None));
+    let unused = |_: u8, _: u8| -> Result<u8, Overflow> { Err(Overflow) };
+    assert_eq!(pool.try_reduce_with(&[250u8], unused), Ok(Some(250)));
+    assert_eq!(pool.try_reduce_with(&[250u8, 10], checked_byte), Err(Overflow));
+    assert_eq!(pool.try_reduce_with(&[250u8, 5], checked_byte), Ok(Some(255)));
+
+    let ones = [1u8; 255];
+    assert_eq!(pool.try_reduce_with(&ones, checked_byte), Ok(Some(255)));
+
+    // The first and last items are the only nonzero ones. With more than one
+    // partition, only a merge across partitions can overflow.
+    let mut ends = [0u8; 64];
+    ends[0] = 250;
+    ends[63] = 10;
+    assert_eq!(pool.try_reduce_with(&ends, checked_byte), Err(Overflow));
+    ends[63] = 5;
+    assert_eq!(pool.try_reduce_with(&ends, checked_byte), Ok(Some(255)));
+
+    let words: Vec<String> = ["a", "bc", "d", "ef", "g", "h", "ij"]
+        .iter()
+        .map(|word| String::from(*word))
+        .collect();
+    let joined = pool.try_reduce_with(&words, |left, right| Ok::<_, Overflow>(left + &right));
+    assert_eq!(joined, Ok(Some(String::from("abcdefghij"))));
+}
+
 fn main() {
     for budget in [0usize, 1, 2, 3, 7] {
+        for grain in [1usize, 2, 7, 32, 100] {
+            check_reduce_with(&Pool::with_min_len(budget, grain));
+        }
         let pool = Pool::with_min_len(budget, 2);
         check_order(&pool);
         check_failures(&pool);

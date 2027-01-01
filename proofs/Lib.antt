@@ -9,7 +9,7 @@ from std.Logic use Lift, inl, inr
 from RattleLemmas.Proofs.Rules use common_steps
 from RattleLemmas.Lists use flat_map
 from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
-from Rattle.mapping.specs use folded, count, CheckedRows, MapsFrom, CheckedFold, Tries, TriesKept, retain, merge, Associative, survivors
+from Rattle.mapping.specs use folded, count, CheckedRows, MapsFrom, CheckedFold, Tries, TriesKept, retain, merge, Associative, survivors, LiftsChecked
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
 from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
@@ -83,6 +83,32 @@ fallible-impl-Pool-try_filter_map_reduce-returns-clause-folded generics known = 
     (values, tried, λ function operates law.
       accumulated None (merge function) (λ _ _ post. post.lower)
         (λ _ _ post. post.lower function operates) (associative-merge function law) (neutral function))
+
+-- Errors absorb and `Ok None` is neutral for the other values, so it is a
+-- two-sided identity for every partial result.
+mod _ {T E : Type 0} (post : T × T → Result T E → Type 0)
+    (lifted : Result (Option T) E → Result (Option T) E → Result (Option T) E) where
+  empty-partial : LiftsChecked post lifted → (it : Result (Option T) E)
+      → (lifted (Ok None) it ≡ it) × (lifted it (Ok None) ≡ it)
+  empty-partial (failed, later-failed, _, _, _, _) (Err error) =
+      (later-failed None error, failed error (Ok None))
+  empty-partial (_, _, none-left, none-right, _, _) (Ok value) =
+      (none-left value, none-right value)
+
+pub fallible-impl-Pool-try_reduce_with-closure-2-Fn-call-clone-allowed : goal.fallible-impl-Pool-try_reduce_with-closure-2-Fn-call-clone-allowed-goal
+fallible-impl-Pool-try_reduce_with-closure-2-Fn-call-clone-allowed generics known = λ does. (_, does)
+
+pub fallible-impl-Pool-try_reduce_with-closure-3-Fn-call-combine-allowed : goal.fallible-impl-Pool-try_reduce_with-closure-3-Fn-call-combine-allowed-goal
+fallible-impl-Pool-try_reduce_with-closure-3-Fn-call-combine-allowed generics known = λ does. inl (_, _, does)
+
+pub fallible-impl-Pool-try_reduce_with-returns-clause-reduced : goal.fallible-impl-Pool-try_reduce_with-returns-clause-reduced-goal
+fallible-impl-Pool-try_reduce_with-returns-clause-reduced generics known = λ lifted equality lifts associative.
+    known.map_reduce.ensures.folded (Ok None) (λ item. Ok (Some item)) lifted
+      (λ _ _ post. post.lower)
+      (λ _ _ post. post.lower equality)
+      (λ _ _ post. post.lower lifted lifts)
+      associative
+      (empty-partial (generics.F-Fn.post known.args.combine) lifted lifts)
 
 pub fallible-impl-Pool-try_filter_map_into-returns-clause-bounded : goal.fallible-impl-Pool-try_filter_map_into-returns-clause-bounded-goal
 fallible-impl-Pool-try_filter_map_into-returns-clause-bounded generics known = λ ok.
