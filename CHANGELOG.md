@@ -4,6 +4,12 @@
 
 ## Unreleased
 
+- Split slices with [`par_chunks_exact`, `par_rchunks` and
+  `par_rchunks_exact`](API.md#mutable-slices-windows-and-sorting). Use
+  `for_each_chunk_exact_mut` to change full chunks and keep the remainder.
+  Use `for_each_rchunk_mut` or `for_each_rchunk_exact_mut` to change chunks
+  numbered from the right.
+
 - Use [`try_reduce_with`](tests/try_map_reduce.rt) to report failures such as unsigned overflow when merging partial results. Empty input returns `Ok(None)`.
 
 - [Reduce expanded values](API.md#expand-retained-items-main) after further

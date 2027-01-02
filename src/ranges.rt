@@ -212,6 +212,167 @@ impl Pool {
         })
     }
 
+    /// Enumerate full chunks from the left and borrow the items left at the end.
+    #[total]
+    pub fn par_chunks_exact<'p, 'a, T: Sync>(&'p self, input: &'a [T], width: usize)
+        -> Result<(ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a [T])> + Sync>, &'a [T]), ZeroWidth>
+        ensures rejected { width ≡ 0 → (error : _) × result ≡ Err error }
+        ensures accepted { 0 < width → (output : _) × result ≡ Ok output }
+        ensures bounds {
+            (parts : _) (rest : _) → result ≡ Ok (parts, rest) →
+              (parts.range.start ≡ 0) × (parts.range.end ≡ length input.now / width)
+        }
+        ensures remainder {
+            (parts : _) (rest : _) → result ≡ Ok (parts, rest) →
+              rest.now ≡ drop (length input.now - length input.now % width) input.now
+        }
+        ensures accepts { (parts : _) (rest : _) → result ≡ Ok (parts, rest) → (i : _) → result-Fn.pre parts.step i }
+        ensures indexed {
+            (parts : _) (rest : _) → result ≡ Ok (parts, rest) →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              i * width + width ≤ length input.now →
+              output ≡ Some (i, record { now = take width (drop (i * width) input.now) })
+        }
+        ensures outside {
+            (parts : _) (rest : _) → result ≡ Ok (parts, rest) →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              length input.now < i * width + width → output ≡ None
+        }
+    {
+        if width == 0 {
+            return Err(ZeroWidth);
+        }
+        let split = input.len().saturating_sub(input.len() % width);
+        let parts = ParRange {
+            pool: self,
+            range: 0..input.len() / width,
+            step: move |i: usize|
+                requires { ⊤ }
+                ensures indexed {
+                    i * width + width ≤ length input.now →
+                      result ≡ Some (i, record { now = take width (drop (i * width) input.now) })
+                }
+                ensures outside { length input.now < i * width + width → result ≡ None }
+                panics_only_if { ⊥ }
+            {
+                let start = i.saturating_mul(width);
+                if start > input.len() || width > input.len() - start {
+                    None
+                } else {
+                    Some((i, input.split_at(start).1.split_at(width).0))
+                }
+            },
+        };
+        Ok((parts, input.split_at(split).1))
+    }
+
+    /// Enumerate chunks from the right, including a short chunk at the left end.
+    /// Chunk zero is the rightmost one. Items keep their order inside each chunk.
+    #[total]
+    pub fn par_rchunks<'p, 'a, T: Sync>(&'p self, input: &'a [T], width: usize)
+        -> Result<ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a [T])> + Sync>, ZeroWidth>
+        ensures rejected { width ≡ 0 → (error : _) × result ≡ Err error }
+        ensures accepted { 0 < width → (parts : _) × result ≡ Ok parts }
+        ensures bounds {
+            (parts : _) → result ≡ Ok parts → (parts.range.start ≡ 0) ×
+              (parts.range.end ≡ length input.now / width + min 1 (length input.now % width))
+        }
+        ensures accepts { (parts : _) → result ≡ Ok parts → (i : _) → result-Fn.pre parts.step i }
+        ensures indexed {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              i * width < length input.now →
+              output ≡ Some (i, record { now = take (min width (length input.now - i * width)) (drop (length input.now - i * width - width) input.now) })
+        }
+        ensures outside {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              length input.now ≤ i * width → output ≡ None
+        }
+    {
+        if width == 0 {
+            return Err(ZeroWidth);
+        }
+        Ok(ParRange {
+            pool: self,
+            range: 0..input.len().div_ceil(width),
+            step: move |i: usize|
+                requires { ⊤ }
+                ensures indexed {
+                    i * width < length input.now →
+                      result ≡ Some (i, record { now = take (min width (length input.now - i * width)) (drop (length input.now - i * width - width) input.now) })
+                }
+                ensures outside { length input.now ≤ i * width → result ≡ None }
+                panics_only_if { ⊥ }
+            {
+                let used = i.saturating_mul(width);
+                if used >= input.len() {
+                    None
+                } else {
+                    let end = input.len() - used;
+                    let start = end.saturating_sub(width);
+                    Some((i, input.split_at(start).1.split_at(end - start).0))
+                }
+            },
+        })
+    }
+
+    /// Enumerate full chunks from the right and borrow the items left at the start.
+    /// Chunk zero is the rightmost one. Items keep their order inside each chunk.
+    #[total]
+    pub fn par_rchunks_exact<'p, 'a, T: Sync>(&'p self, input: &'a [T], width: usize)
+        -> Result<(ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a [T])> + Sync>, &'a [T]), ZeroWidth>
+        ensures rejected { width ≡ 0 → (error : _) × result ≡ Err error }
+        ensures accepted { 0 < width → (output : _) × result ≡ Ok output }
+        ensures bounds {
+            (parts : _) (rest : _) → result ≡ Ok (parts, rest) →
+              (parts.range.start ≡ 0) × (parts.range.end ≡ length input.now / width)
+        }
+        ensures remainder {
+            (parts : _) (rest : _) → result ≡ Ok (parts, rest) →
+              rest.now ≡ take (length input.now % width) input.now
+        }
+        ensures accepts { (parts : _) (rest : _) → result ≡ Ok (parts, rest) → (i : _) → result-Fn.pre parts.step i }
+        ensures indexed {
+            (parts : _) (rest : _) → result ≡ Ok (parts, rest) →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              i * width + width ≤ length input.now →
+              output ≡ Some (i, record { now = take width (drop (length input.now - i * width - width) input.now) })
+        }
+        ensures outside {
+            (parts : _) (rest : _) → result ≡ Ok (parts, rest) →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              length input.now < i * width + width → output ≡ None
+        }
+    {
+        if width == 0 {
+            return Err(ZeroWidth);
+        }
+        let split = (input.len() % width).min(input.len());
+        let parts = ParRange {
+            pool: self,
+            range: 0..input.len() / width,
+            step: move |i: usize|
+                requires { ⊤ }
+                ensures indexed {
+                    i * width + width ≤ length input.now →
+                      result ≡ Some (i, record { now = take width (drop (length input.now - i * width - width) input.now) })
+                }
+                ensures outside { length input.now < i * width + width → result ≡ None }
+                panics_only_if { ⊥ }
+            {
+                let used = i.saturating_mul(width);
+                if used > input.len() || width > input.len() - used {
+                    None
+                } else {
+                    let start = input.len() - used - width;
+                    Some((i, input.split_at(start).1.split_at(width).0))
+                }
+            },
+        };
+        Ok((parts, input.split_at(split).0))
+    }
+
     /// Enumerate complete overlapping windows by their starting position.
     #[total]
     pub fn par_windows<'p, 'a, T: Sync>(&'p self, input: &'a [T], width: usize)

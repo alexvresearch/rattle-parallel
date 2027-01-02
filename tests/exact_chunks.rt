@@ -1,0 +1,191 @@
+use parallel::{Pool, ZeroWidth};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn check(pool: &Pool, input: &[usize], width: usize) {
+    if width == 0 {
+        match pool.par_chunks_exact(input, width) {
+            Err(ZeroWidth) => {}
+            Ok(_) => panic!("accepted zero exact width"),
+        }
+        match pool.par_rchunks(input, width) {
+            Err(ZeroWidth) => {}
+            Ok(_) => panic!("accepted zero reverse width"),
+        }
+        match pool.par_rchunks_exact(input, width) {
+            Err(ZeroWidth) => {}
+            Ok(_) => panic!("accepted zero exact reverse width"),
+        }
+        return;
+    }
+
+    // Serial chunks from the left, full ones only.
+    let mut forward = Vec::new();
+    let mut start = 0;
+    while width <= input.len() - start {
+        let index = forward.len();
+        forward.push((index, &input[start..start + width]));
+        start += width;
+    }
+    let tail = &input[start..];
+
+    // Serial chunks from the right, with the short one last.
+    let mut backward = Vec::new();
+    let mut full = Vec::new();
+    let mut head = &input[..0];
+    let mut end = input.len();
+    while end > 0 {
+        let size = width.min(end);
+        let chunk = &input[end - size..end];
+        let index = backward.len();
+        backward.push((index, chunk));
+        if size == width {
+            full.push((index, chunk));
+        } else {
+            head = chunk;
+        }
+        end -= size;
+    }
+
+    let (parts, rest) = pool.par_chunks_exact(input, width).unwrap();
+    assert_eq!(parts.collect(), forward);
+    assert_eq!(rest, tail);
+
+    assert_eq!(pool.par_rchunks(input, width).unwrap().collect(), backward);
+
+    let (parts, rest) = pool.par_rchunks_exact(input, width).unwrap();
+    assert_eq!(parts.collect(), full);
+    assert_eq!(rest, head);
+
+    let visits = AtomicUsize::new(0);
+    let pending = pool.par_rchunks(input, width).unwrap()
+        .filter(|pair| pair.0 % 3 != 1)
+        .map(|pair| {
+            visits.fetch_add(1, Ordering::Relaxed);
+            (pair.0, pair.1.iter().sum::<usize>())
+        });
+    assert_eq!(visits.load(Ordering::Relaxed), 0);
+    let expected: Vec<_> = backward.iter()
+        .filter(|pair| pair.0 % 3 != 1)
+        .map(|pair| (pair.0, pair.1.iter().sum::<usize>()))
+        .collect();
+    assert_eq!(pending.collect(), expected);
+    assert_eq!(visits.load(Ordering::Relaxed), expected.len());
+
+    // Reversing the traversal keeps the order inside each chunk.
+    let (parts, _) = pool.par_chunks_exact(input, width).unwrap();
+    let reversed: Vec<_> = forward.iter().rev().map(|pair| (pair.0, pair.1)).collect();
+    assert_eq!(parts.rev().collect(), reversed);
+}
+
+fn check_mutable(pool: &Pool, length: usize, width: usize) {
+    let mut values: Vec<usize> = (0..length).collect();
+    let full = length - length % width;
+    {
+        let rest = pool.for_each_chunk_exact_mut(&mut values, width, |i, chunk| {
+            assert_eq!(chunk.len(), width);
+            for (offset, item) in chunk.iter_mut().enumerate() {
+                assert_eq!(*item, i * width + offset);
+                *item += 1000;
+            }
+        });
+        assert_eq!(rest.len(), length - full);
+        for item in rest.iter_mut() {
+            *item += 2000;
+        }
+    }
+    let expected: Vec<usize> = (0..length)
+        .map(|i| if i < full { i + 1000 } else { i + 2000 })
+        .collect();
+    assert_eq!(values, expected);
+}
+
+// Each write records its chunk number, so a missed, repeated or misnumbered
+// visit changes the result. The left remainder gets a separate mark.
+fn check_reverse_mutable(pool: &Pool, length: usize, width: usize) {
+    let left = length % width;
+
+    let mut values: Vec<usize> = (0..length).collect();
+    let visits = AtomicUsize::new(0);
+    pool.for_each_rchunk_mut(&mut values, width, |i, chunk| {
+        visits.fetch_add(1, Ordering::Relaxed);
+        let end = length - i * width;
+        let start = end.saturating_sub(width);
+        assert_eq!(chunk.len(), end - start);
+        for (offset, item) in chunk.iter_mut().enumerate() {
+            assert_eq!(*item, start + offset);
+            *item += 1000 * (i + 1);
+        }
+    });
+    let full = length / width;
+    let short = if left == 0 { 0 } else { 1 };
+    assert_eq!(visits.load(Ordering::Relaxed), full + short);
+    let expected: Vec<usize> = (0..length)
+        .map(|i| i + 1000 * ((length - 1 - i) / width + 1))
+        .collect();
+    assert_eq!(values, expected);
+
+    let mut values: Vec<usize> = (0..length).collect();
+    let visits = AtomicUsize::new(0);
+    {
+        let rest = pool.for_each_rchunk_exact_mut(&mut values, width, |i, chunk| {
+            visits.fetch_add(1, Ordering::Relaxed);
+            assert_eq!(chunk.len(), width);
+            let start = length - i * width - width;
+            for (offset, item) in chunk.iter_mut().enumerate() {
+                assert_eq!(*item, start + offset);
+                *item += 1000 * (i + 1);
+            }
+        });
+        assert_eq!(rest.len(), left);
+        for (offset, item) in rest.iter_mut().enumerate() {
+            assert_eq!(*item, offset);
+            *item += 1000000;
+        }
+    }
+    assert_eq!(visits.load(Ordering::Relaxed), full);
+    let expected: Vec<usize> = (0..length)
+        .map(|i| if i < left { i + 1000000 } else { i + 1000 * ((length - 1 - i) / width + 1) })
+        .collect();
+    assert_eq!(values, expected);
+}
+
+fn main() {
+    let sample = [1usize, 2, 3, 4, 5];
+    let pool = Pool::with_min_len(3, 1);
+
+    let (pairs, rest) = pool.par_chunks_exact(&sample, 2).unwrap();
+    assert_eq!(pairs.collect(), vec![(0, &sample[0..2]), (1, &sample[2..4])]);
+    assert_eq!(rest, &sample[4..]);
+
+    let ragged = pool.par_rchunks(&sample, 2).unwrap().collect();
+    assert_eq!(ragged, vec![(0, &sample[3..]), (1, &sample[1..3]), (2, &sample[..1])]);
+
+    let (pairs, rest) = pool.par_rchunks_exact(&sample, 2).unwrap();
+    assert_eq!(pairs.collect(), vec![(0, &sample[3..]), (1, &sample[1..3])]);
+    assert_eq!(rest, &sample[..1]);
+
+    let data: Vec<_> = (0usize..129).map(|i| i % 13).collect();
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 3);
+        for n in 0usize..14 {
+            for width in 1usize..17 {
+                check(&pool, &data[..n], width);
+                check_mutable(&pool, n, width);
+                check_reverse_mutable(&pool, n, width);
+            }
+            check(&pool, &data[..n], usize::MAX);
+            check_mutable(&pool, n, usize::MAX);
+            check_reverse_mutable(&pool, n, usize::MAX);
+        }
+        for n in [0usize, 1, 5, 16, 17, 64, 129] {
+            for width in [0usize, 1, 2, 3, 7, 8, n, n + 1, usize::MAX - 1, usize::MAX] {
+                check(&pool, &data[..n], width);
+                if width > 0 {
+                    check_mutable(&pool, n, width);
+                    check_reverse_mutable(&pool, n, width);
+                }
+            }
+        }
+    }
+    println!("exact and reverse chunks match serial slices");
+}

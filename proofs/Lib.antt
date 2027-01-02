@@ -734,3 +734,6 @@ sets-build_set-insert-allowed generics known = λ cause.
         ]
       ]
     ]
+
+pub chunks-impl-Pool-for_each_reversed_mut-closure-1-Fn-call-f-allowed : goal.chunks-impl-Pool-for_each_reversed_mut-closure-1-Fn-call-f-allowed-goal
+chunks-impl-Pool-for_each_reversed_mut-closure-1-Fn-call-f-allowed generics known = λ does. (_, _, does)

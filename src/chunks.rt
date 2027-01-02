@@ -1,9 +1,10 @@
 ghost { from Rattle.pool.specs.Map use Maps };
 ghost { from RattleGenerated.Prelude use Err, Ok };
 ghost { use Rattle.inplace.specs as inplace_specs };
-ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌ };
 ghost { from RattleLemmas.Quantifiers use All, AllZip };
-ghost { from native.List use drop, get_elem?, length };
+ghost { from native.List use drop, get_elem?, length, take };
+ghost { from std.List use ◌++◌ };
 ghost { from std.Logic use ◌⊎◌ };
 ghost { from std.Path use ◌≡◌ };
 
@@ -57,6 +58,107 @@ impl Pool {
     {
         assert!(width > 0);
         inplace::for_each_chunk_mut(&self.inner, self.threads() == 1, input, width, f);
+    }
+
+    /// Visit only the full chunks, then return exclusive access to the items
+    /// left at the end. Width must be positive.
+    #[partial]
+    pub fn for_each_chunk_exact_mut<'a, T, F>(&self, input: &'a mut [T], width: usize, f: F) -> &'a mut [T]
+    where
+        T: Send,
+        F: Drop + Fn<0>(usize, &mut [T]) + Sync,
+        requires positive { 0 < width }
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures remainder { result.old ≡ drop (length input.old - length input.old % width) input.old }
+        ensures visited {
+            (head : _) × inplace_specs.EachChunk (λ index before after. F-Fn.post f (index, record { old = before; new = after }) tt) width (take (length input.old - length input.old % width) input.old) head
+              × (input.new ≡ head ++ result.new)
+        }
+    {
+        assert!(width > 0);
+        let split = input.len().saturating_sub(input.len() % width);
+        let (head, rest) = input.split_at_mut(split);
+        self.for_each_chunk_mut(head, width, f);
+        rest
+    }
+
+    /// Visit full chunks from the right, then return exclusive access to the
+    /// items left at the start. Chunk zero is the rightmost one. Items keep
+    /// their order inside each chunk. Width must be positive.
+    #[partial]
+    pub fn for_each_rchunk_exact_mut<'a, T, F>(&self, input: &'a mut [T], width: usize, f: F) -> &'a mut [T]
+    where
+        T: Send,
+        F: Drop + Fn<0>(usize, &mut [T]) + Sync,
+        requires positive { 0 < width }
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures remainder { result.old ≡ take (length input.old % width) input.old }
+        ensures visited {
+            (back : _) × inplace_specs.EachChunk (λ index before after. F-Fn.post f (length input.old / width - 1 - index, record { old = before; new = after }) tt) width (drop (length input.old % width) input.old) back
+              × (input.new ≡ result.new ++ back)
+        }
+    {
+        assert!(width > 0);
+        let split = (input.len() % width).min(input.len());
+        let full = input.len() / width;
+        let (rest, back) = input.split_at_mut(split);
+        self.for_each_reversed_mut(back, width, full, &f);
+        rest
+    }
+
+    /// Visit disjoint chunks from the right, including a short chunk at the
+    /// left end. Chunk zero is the rightmost one. Items keep their order inside
+    /// each chunk. The short chunk is visited after all full chunks finish.
+    /// Width must be positive.
+    #[partial]
+    pub fn for_each_rchunk_mut<T, F>(&self, input: &mut [T], width: usize, f: F)
+    where
+        T: Send,
+        F: Drop + Fn<0>(usize, &mut [T]) + Sync,
+        requires positive { 0 < width }
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures visited {
+            (front : _) × (back : _)
+              × inplace_specs.EachChunk (λ index before after. F-Fn.post f (length input.old / width - 1 - index, record { old = before; new = after }) tt) width (drop (length input.old % width) input.old) back
+              × (length front ≡ length input.old % width)
+              × (0 < length input.old % width → F-Fn.post f (length input.old / width, record { old = take (length input.old % width) input.old; new = front }) tt)
+              × (input.new ≡ front ++ back)
+        }
+    {
+        assert!(width > 0);
+        let full = input.len() / width;
+        let split = (input.len() % width).min(input.len());
+        let (front, back) = input.split_at_mut(split);
+        self.for_each_reversed_mut(back, width, full, &f);
+        if front.len() > 0 {
+            f(full, front);
+        }
+    }
+
+    /// Visit a slice that holds only full chunks, numbering them from the right.
+    #[partial]
+    fn for_each_reversed_mut<T, F>(&self, input: &mut [T], width: usize, full: usize, f: &F)
+    where
+        T: Send,
+        F: Drop + Fn<0>(usize, &mut [T]) + Sync,
+        requires positive { 0 < width }
+        requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures { inplace_specs.EachChunk (λ index before after. F-Fn.post f.now (full - 1 - index, record { old = before; new = after }) tt) width input.old input.new }
+    {
+        let last = full.saturating_sub(1);
+        self.for_each_chunk_mut(
+            input,
+            width,
+            move |index: usize, chunk: &mut [T]|
+                requires accepts { (arguments : _) → F-Fn.pre f.now arguments }
+                ensures { F-Fn.post f.now (last - index, record { old = chunk.old; new = chunk.new }) tt }
+                panics_only_if { (it : _) × (arguments : _) × F-Fn.call-allows this-call it arguments panic }
+            { f(last.saturating_sub(index), chunk) },
+        );
     }
 
     #[partial]

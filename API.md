@@ -629,6 +629,12 @@ operations such as splitting input into blocks and summing counts.
 | `for_each_mut(xs, f)` | Visit each item once with exclusive access. |
 | `for_each_chunk_mut(xs, width, f)` | Visit disjoint mutable chunks with `f(chunk_number, chunk)`. |
 | `par_chunks(xs, width)` (main) | Return a lazy source of `(chunk_number, chunk)` pairs. Include a short final chunk. |
+| `par_chunks_exact(xs, width)` (main) | Return a lazy source of full chunks and the borrowed remainder at the end. |
+| `par_rchunks(xs, width)` (main) | Return a lazy source of chunks starting at the right. Include a short chunk at the left end. |
+| `par_rchunks_exact(xs, width)` (main) | Return a lazy source of full chunks starting at the right and the borrowed remainder at the start. |
+| `for_each_chunk_exact_mut(xs, width, f)` (main) | Visit full mutable chunks and return the remainder at the end. |
+| `for_each_rchunk_mut(xs, width, f)` (main) | Visit mutable chunks numbered from the right. Include a short chunk at the left end. |
+| `for_each_rchunk_exact_mut(xs, width, f)` (main) | Visit full mutable chunks numbered from the right and return the remainder at the start. |
 | `par_windows(xs, width)` (main) | Return a lazy source of `(start, window)` pairs. Advance by one item and include only complete windows. |
 | `map_chunks(xs, width, f)` | Return one result per disjoint chunk. The last chunk may be shorter. |
 | `map_windows(xs, width, f)` | Visit overlapping full windows with `f(start, window)`. A width larger than the slice gives no results. |
@@ -649,14 +655,36 @@ call `pool.for_each_mut(&mut runs, |run| ...)` on the returned vector.
 The contracts cover ordered reconstruction and mutable writeback.
 [The caller](tests/adjacent.rt) checks boundary decisions and visit counts.
 
-Both lazy constructors return `Err(ZeroWidth)` for width zero, even on
-empty input. Positive widths return `Ok(pipeline)`. An empty input
-produces no pairs. A width larger than a nonempty input gives one short
-chunk and no windows. The eager `map_chunks`, `map_windows` and
-`for_each_chunk_mut` still assert that width is positive.
+The lazy constructors return `Err(ZeroWidth)` for width zero, even on
+empty input. An empty input produces no pairs. A width larger than a
+nonempty input gives one short chunk from `par_chunks` or `par_rchunks`,
+no windows, and no exact chunks. The eager `map_chunks`, `map_windows`,
+`for_each_chunk_mut`, `for_each_chunk_exact_mut`, `for_each_rchunk_mut` and
+`for_each_rchunk_exact_mut` assert that width is positive.
 
-Both pipelines borrow immutable slices. With five items and width three,
-chunks 0 and 1 start at positions 0 and 3. Windows start at 0, 1 and 2.
+The exact constructors return `Ok((pipeline, remainder))`. The others
+return `Ok(pipeline)`. Reverse constructors number chunks from the right
+and keep the item order inside each chunk. With `[1, 2, 3, 4, 5]` and
+width two:
+
+| Method | Chunks in order | Remainder |
+| --- | --- | --- |
+| `par_chunks_exact` | `[1, 2]`, `[3, 4]` | `[5]` |
+| `par_rchunks` | `[4, 5]`, `[2, 3]`, `[1]` | None returned |
+| `par_rchunks_exact` | `[4, 5]`, `[2, 3]` | `[1]` |
+
+`for_each_chunk_exact_mut` borrows the input until the returned remainder
+is no longer used. The remainder is returned after all chunk visits finish.
+`for_each_rchunk_exact_mut` does the same with the remainder at the start.
+`for_each_rchunk_mut` passes that remainder to `f` as the last chunk number,
+after all full chunks finish. It makes no call for an empty remainder.
+Both number chunks as in the table above, but chunks may be visited in any
+order among the full ones.
+[The caller](tests/exact_chunks.rt) compares these methods with serial loops.
+
+All lazy pipelines borrow immutable slices. With five items and width three,
+`par_chunks` starts chunks 0 and 1 at positions 0 and 3. Windows start at
+0, 1 and 2.
 `filter` borrows the pair. `map` and `filter_map` take it by value.
 Both [collection methods](#collect-a-parrange) preserve order and use
 one temporary slot per chunk or window. See [rolling load](examples/rolling_load.rt).
