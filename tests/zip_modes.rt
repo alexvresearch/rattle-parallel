@@ -1,0 +1,128 @@
+use parallel::{LengthMismatch, Pool};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Drop)]
+struct Sample { code: usize }
+
+fn report(workers: usize, a: usize, b: usize, c: usize, mode: usize,
+          count: usize, visits: usize, items: &[usize]) {
+    assert_eq!(count, visits);
+    let mut values = String::new();
+    for value in items {
+        values.push_str(" ");
+        values.push_str(&value.to_string());
+    }
+    println!("zip {workers} {a} {b} {c} {mode} {count} {visits}{values}");
+}
+
+fn check(pool: &Pool, workers: usize, a: usize, b: usize, c: usize) {
+    let left: Vec<_> = (0..a).map(|i| Sample { code: i + 1 }).collect();
+    let right: Vec<_> = (0..b).map(|i| 1000 + i).collect();
+    let expected: Vec<_> = (0..a.min(b)).map(|i| i + 10 * (i + 1) + 100 * (1000 + i)).collect();
+    let visits = AtomicUsize::new(0);
+    let pairs = pool.par_zip_shortest(&left, &right);
+    let count = pairs.positions();
+    assert_eq!(count, a.min(b));
+    let pending = pairs.map(|row| {
+        visits.fetch_add(1, Ordering::Relaxed);
+        row.0 + 10 * row.1.code + 100 * *row.2
+    });
+    assert_eq!(visits.load(Ordering::Relaxed), 0);
+    let actual = pending.collect();
+    assert_eq!(actual, expected);
+    report(workers, a, b, c, 0, count, visits.load(Ordering::Relaxed), &actual);
+
+    let visits = AtomicUsize::new(0);
+    match pool.par_zip_eq(&left, &right) {
+        Err(error) => {
+            assert!(a != b);
+            assert_eq!(error, LengthMismatch { left: a, right: b });
+            report(workers, a, b, c, 1, 0, visits.load(Ordering::Relaxed), &[]);
+        }
+        Ok(rows) => {
+            assert_eq!(a, b);
+            let count = rows.positions();
+            assert_eq!(count, a);
+            let actual = rows.map(|row| {
+                visits.fetch_add(1, Ordering::Relaxed);
+                row.0 + 10 * row.1.code + 100 * *row.2
+            }).collect();
+            assert_eq!(actual, expected);
+            report(workers, a, b, c, 1, count, visits.load(Ordering::Relaxed), &actual);
+        }
+    }
+
+    let visits = AtomicUsize::new(0);
+    let mut output = vec![777usize; c];
+    let count = pool.zip_map_into_shortest(&left, &right, &mut output, |x, y| {
+        visits.fetch_add(1, Ordering::Relaxed);
+        10 * x.code + 100 * *y
+    });
+    assert_eq!(count, a.min(b).min(c));
+    for i in 0..c {
+        assert_eq!(output[i], if i < count { expected[i] - i } else { 777 });
+    }
+    report(workers, a, b, c, 2, count, visits.load(Ordering::Relaxed), &output);
+
+    let rows = pool.par_zip3_shortest(&left, &right, &output);
+    assert_eq!(rows.positions(), count);
+    let retained = rows.rev().collect();
+    assert_eq!(retained.len(), count);
+    for i in 0..count {
+        let row = retained[count - 1 - i];
+        assert_eq!(row.0, i);
+        assert!(core::ptr::eq(row.1, &left[i]));
+        assert!(core::ptr::eq(row.2, &right[i]));
+        assert!(core::ptr::eq(row.3, &output[i]));
+    }
+
+    if a != b || a != c {
+        let untouched = output.clone();
+        let visits = AtomicUsize::new(0);
+        let status = pool.zip_map_into(&left, &right, &mut output, |_, _| {
+            visits.fetch_add(1, Ordering::Relaxed);
+            0
+        });
+        assert_eq!(status, Err(LengthMismatch { left: a, right: if a != b { b } else { c } }));
+        assert_eq!(visits.load(Ordering::Relaxed), 0);
+        assert_eq!(output, untouched);
+    }
+}
+
+// Give another block a chance to enter while the first callback is live.
+// A pool is allowed to run serially, even when multiple workers were requested.
+fn overlap(pool: &Pool) {
+    let rows: Vec<_> = (0usize..513).collect();
+    let mut output = vec![0usize; 511];
+    let arrivals = AtomicUsize::new(0);
+    let observed = AtomicUsize::new(0);
+    let count = pool.zip_map_into_shortest(&rows, &rows[..512], &mut output, |x, y| {
+        if arrivals.fetch_add(1, Ordering::SeqCst) == 0 {
+            let start = std::time::Instant::now();
+            while start.elapsed().as_nanos() < 50_000_000 {
+                if arrivals.load(Ordering::SeqCst) > 1 {
+                    observed.fetch_add(1, Ordering::Relaxed);
+                    break;
+                }
+            }
+        }
+        *x + *y
+    });
+    assert_eq!(count, 511);
+    assert_eq!(arrivals.load(Ordering::Relaxed), count);
+    println!("output callback overlap {}", observed.load(Ordering::Relaxed) == 1);
+}
+
+fn main() {
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 1);
+        if pool.threads() > 1 { assert!(pool.block_size(511) < 511); }
+        if workers == 5 { overlap(&pool); }
+        for (a, b, c) in [
+            (0, 0, 0), (0, 3, 4), (3, 0, 4), (3, 4, 0), (1, 1, 2),
+            (4, 7, 6), (8, 5, 7), (9, 9, 3), (513, 511, 517), (513, 513, 513),
+        ] {
+            check(&pool, workers, a, b, c);
+        }
+    }
+}

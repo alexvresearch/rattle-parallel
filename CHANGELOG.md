@@ -4,6 +4,11 @@
 
 ## Unreleased
 
+- [Zip borrowed slices](API.md#indexed-slice-pipelines) up to the shortest
+  length with `par_zip_shortest` and `par_zip3_shortest`. Use `par_zip_eq`
+  for the same length check as `par_zip`. Write just the common prefix with
+  `zip_map_into_shortest`.
+
 - Iterate [Option and Result payloads](API.md#option-and-result-sources-main)
   by value or through shared and mutable references. `None` and `Err`
   produce empty pipelines.

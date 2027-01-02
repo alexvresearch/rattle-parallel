@@ -287,6 +287,7 @@ and their destructors must not panic.
 | `map(xs, f)` | One output per item, in input order. |
 | `map_into(xs, output, f)` | Overwrite an initialized slice in input order. Return `Ok(())` on success. A length mismatch reports the input and output lengths. |
 | `zip_map_into(left, right, output, f)` | Write one result per pair into an existing slice. Check left against right first, then left against output. |
+| `zip_map_into_shortest(left, right, output, f)` (main) | Write the common prefix of all three slices. Return its length and leave any remaining output slots unchanged. |
 | `par_owned(values)` (main) | Move a vector into a [lazy owned pipeline](#owned-pipelines). |
 | `map_owned(values, f)` | Consume a vector and move each item into its callback. Requires `Send` for inputs. No cloning or shared access to input items. |
 | `flat_map_pooled(xs, f)` (main) | Expand into a vector on the existing pool. See [callback requirements](#reuse-workers-main). |
@@ -295,7 +296,8 @@ and their destructors must not panic.
 | `map_indexed_into(xs, output, f)` (main) | Write `f(index, &item)` into each initialized slot at the same zero-based index. |
 | `par_map_indexed(xs, f)` (main) | Start a [one-to-one pipeline](#one-to-one-pipelines-main) for a slice destination. |
 | `map_indexed(xs, f)` | Pass `(index, &item)` to the callback. Indexes start at zero. |
-| `par_zip(left, right)` (main) | Check both lengths immediately. Return a [lazy indexed zip](#indexed-slice-pipelines) or `LengthMismatch`. |
+| `par_zip(left, right)`, `par_zip_eq(left, right)` (main) | Check both lengths immediately. Return a [lazy indexed zip](#indexed-slice-pipelines) or `LengthMismatch`. |
+| `par_zip_shortest(left, right)`, `par_zip3_shortest(left, right, third)` (main) | Yield indexed references up to the shortest input length. |
 | `zip_map(left, right, f)` | Transform matching positions. Returns `Err(LengthMismatch { left, right })` with both lengths before any callback if lengths differ. |
 | `filter(xs, keep)` | Clone matching elements into a new vector. |
 | `filter_into(xs, output, keep)` | Replace a vector with clones of the matching inputs, in order. |
@@ -425,9 +427,10 @@ The initial `filter` receives `&(usize, &T)`. The initial `map` and
 `filter_map` take the pair by value. The [reorder example](examples/reorder.rt)
 keeps bin numbers and borrows product codes without cloning records.
 
-For two slices, `pool.par_zip(left, right)` returns
+For two slices, `pool.par_zip(left, right)` and its explicit spelling
+`pool.par_zip_eq(left, right)` return
 `Err(LengthMismatch { left, right })` with the supplied lengths if they
-differ. It never truncates a longer input. The check precedes any work,
+differ. Neither truncates a longer input. The check precedes any work,
 so a caller can return the error before replacing a previous result.
 [Review misclassified samples](examples/misclassified.rt) shows how.
 
@@ -436,7 +439,19 @@ is `(index, &left[index], &right[index])`. A filter borrows the triple.
 Mapping and filtering preserve source order and the index stays attached
 until a transform discards it.
 
-Both sources use [`ParRange` collection](#collect-a-parrange). Callbacks
+To allow unequal lengths, use `par_zip_shortest(left, right)`. For three
+inputs, `par_zip3_shortest(left, right, third)` yields
+`(index, &left[index], &right[index], &third[index])`. Both return the
+pipeline directly. Its `positions()` is the shortest length, including
+zero if any slice is empty. Records stay borrowed and need no copies.
+
+For an initialized destination, `zip_map_into_shortest(left, right, output, f)`
+writes `f(&left[i], &right[i])` to `output[i]` in disjoint blocks. It returns
+the minimum of the three lengths. With lengths 4, 7 and 6, it replaces four
+slots and keeps the last two. Use `zip_map_into` to require all three lengths
+to match. See [zip modes](tests/zip_modes.rt).
+
+The lazy sources use [`ParRange` collection](#collect-a-parrange). Callbacks
 run at collection, including `unzip_into_vecs`. For one result per position, use `map_indexed` or
 `zip_map` directly.
 

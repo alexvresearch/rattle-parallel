@@ -294,6 +294,100 @@ impl Pool {
         }
     }
 
+    /// Borrow pairs up to the shorter length, retaining their original positions.
+    #[total]
+    pub fn par_zip_shortest<'p, 'a, 'b, A: Sync, B: Sync>(
+        &'p self, left: &'a [A], right: &'b [B],
+    ) -> ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a A, &'b B)> + Sync>
+        ensures start { result.range.start ≡ 0 }
+        ensures end { result.range.end ≡ min (length left.now) (length right.now) }
+        ensures accepts { (i : _) → result-Fn.pre result.step i }
+        ensures present {
+            (i : _) → result-Fn.post result.step i None →
+              i < min (length left.now) (length right.now) → ⊥
+        }
+        ensures indexed {
+            (i : _) (output : _) → result-Fn.post result.step i output →
+              i < min (length left.now) (length right.now) → (a : _) (b : _) →
+              get_elem? left.now i ≡ Some a → get_elem? right.now i ≡ Some b →
+              output ≡ Some (i, record { now = a }, record { now = b })
+        }
+        ensures outside {
+            (i : _) (output : _) → result-Fn.post result.step i output →
+              min (length left.now) (length right.now) ≤ i → output ≡ None
+        }
+        ensures safe { (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥ }
+    {
+        ParRange {
+            pool: self,
+            range: 0..left.len().min(right.len()),
+            step: move |i|
+                requires { ⊤ }
+                ensures present { result ≡ None → i < min (length left.now) (length right.now) → ⊥ }
+                ensures indexed {
+                    i < min (length left.now) (length right.now) → (a : _) (b : _) →
+                      get_elem? left.now i ≡ Some a → get_elem? right.now i ≡ Some b →
+                      result ≡ Some (i, record { now = a }, record { now = b })
+                }
+                ensures outside { min (length left.now) (length right.now) ≤ i → result ≡ None }
+                panics_only_if { ⊥ }
+            {
+                if i < left.len() && i < right.len() {
+                    Some((i, &left[i], &right[i]))
+                } else {
+                    None
+                }
+            },
+        }
+    }
+
+    /// Borrow triples up to the shortest length, retaining their original positions.
+    #[total]
+    pub fn par_zip3_shortest<'p, 'a, 'b, 'c, A: Sync, B: Sync, C: Sync>(
+        &'p self, left: &'a [A], right: &'b [B], third: &'c [C],
+    ) -> ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a A, &'b B, &'c C)> + Sync>
+        ensures start { result.range.start ≡ 0 }
+        ensures end { result.range.end ≡ min (min (length left.now) (length right.now)) (length third.now) }
+        ensures accepts { (i : _) → result-Fn.pre result.step i }
+        ensures present {
+            (i : _) → result-Fn.post result.step i None →
+              i < min (min (length left.now) (length right.now)) (length third.now) → ⊥
+        }
+        ensures indexed {
+            (i : _) (output : _) → result-Fn.post result.step i output →
+              i < min (min (length left.now) (length right.now)) (length third.now) → (a : _) (b : _) (c : _) →
+              get_elem? left.now i ≡ Some a → get_elem? right.now i ≡ Some b → get_elem? third.now i ≡ Some c →
+              output ≡ Some (i, record { now = a }, record { now = b }, record { now = c })
+        }
+        ensures outside {
+            (i : _) (output : _) → result-Fn.post result.step i output →
+              min (min (length left.now) (length right.now)) (length third.now) ≤ i → output ≡ None
+        }
+        ensures safe { (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥ }
+    {
+        ParRange {
+            pool: self,
+            range: 0..left.len().min(right.len()).min(third.len()),
+            step: move |i|
+                requires { ⊤ }
+                ensures present { result ≡ None → i < min (min (length left.now) (length right.now)) (length third.now) → ⊥ }
+                ensures indexed {
+                    i < min (min (length left.now) (length right.now)) (length third.now) → (a : _) (b : _) (c : _) →
+                      get_elem? left.now i ≡ Some a → get_elem? right.now i ≡ Some b → get_elem? third.now i ≡ Some c →
+                      result ≡ Some (i, record { now = a }, record { now = b }, record { now = c })
+                }
+                ensures outside { min (min (length left.now) (length right.now)) (length third.now) ≤ i → result ≡ None }
+                panics_only_if { ⊥ }
+            {
+                if i < left.len() && i < right.len() && i < third.len() {
+                    Some((i, &left[i], &right[i], &third[i]))
+                } else {
+                    None
+                }
+            },
+        }
+    }
+
     /// Check lengths now, then yield each matching pair with its original position.
     #[total]
     pub fn par_zip<'p, 'a, 'b, A: Sync, B: Sync>(
@@ -321,30 +415,50 @@ impl Pool {
               (index : _) (output : _) → result-Fn.post pairs.step index output →
               length left.now ≤ index → output ≡ None
         }
+        ensures safe {
+            (pairs : _) → result ≡ Ok pairs →
+              (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
     {
         if left.len() != right.len() {
             return Err(LengthMismatch { left: left.len(), right: right.len() });
         }
-        Ok(ParRange {
-            pool: self,
-            range: 0..left.len(),
-            step: move |i|
-                requires { ⊤ }
-                ensures indexed {
-                    i < length left.now → i < length right.now → (a : _) (b : _) →
-                      get_elem? left.now i ≡ Some a → get_elem? right.now i ≡ Some b →
-                      result ≡ Some (i, record { now = a }, record { now = b })
-                }
-                ensures outside { length left.now ≤ i → result ≡ None }
-                panics_only_if { ⊥ }
-            {
-                if i < left.len() && i < right.len() {
-                    Some((i, &left[i], &right[i]))
-                } else {
-                    None
-                }
-            },
-        })
+        Ok(self.par_zip_shortest(left, right))
+    }
+
+    /// Explicit equal-length spelling of par_zip.
+    #[total]
+    pub fn par_zip_eq<'p, 'a, 'b, A: Sync, B: Sync>(
+        &'p self, left: &'a [A], right: &'b [B],
+    ) -> Result<ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(usize, &'a A, &'b B)> + Sync>, LengthMismatch>
+        ensures decided { length left.now ≡ length right.now → (pairs : _) × result ≡ Ok pairs }
+        ensures refused {
+            (error : _) → result ≡ Err error →
+              (error.left ≡ length left.now) × (error.right ≡ length right.now)
+        }
+        ensures bounds {
+            (pairs : _) → result ≡ Ok pairs →
+              (length left.now ≡ length right.now) × (pairs.range.start ≡ 0) × (pairs.range.end ≡ length left.now)
+        }
+        ensures accepts { (pairs : _) → result ≡ Ok pairs → (index : _) → result-Fn.pre pairs.step index }
+        ensures indexed {
+            (pairs : _) → result ≡ Ok pairs →
+              (index : _) (output : _) → result-Fn.post pairs.step index output →
+              index < length left.now → (a : _) (b : _) →
+              get_elem? left.now index ≡ Some a → get_elem? right.now index ≡ Some b →
+              output ≡ Some (index, record { now = a }, record { now = b })
+        }
+        ensures outside {
+            (pairs : _) → result ≡ Ok pairs →
+              (index : _) (output : _) → result-Fn.post pairs.step index output →
+              length left.now ≤ index → output ≡ None
+        }
+        ensures safe {
+            (pairs : _) → result ≡ Ok pairs →
+              (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
+    {
+        self.par_zip(left, right)
     }
 
     /// Enumerate disjoint chunks by chunk number, including a short final chunk.

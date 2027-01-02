@@ -1,7 +1,7 @@
 ghost { from Rattle.pool.specs.Map use Maps };
 ghost { from RattleGenerated.Prelude use Err, Ok };
 ghost { use Rattle.inplace.specs as inplace_specs };
-ghost { from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use min, ℕ, ◌+◌, ◌-◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌ };
 ghost { from RattleLemmas.Quantifiers use All, AllZip };
 ghost { from native.List use drop, get_elem?, length, take };
 ghost { from std.List use ◌++◌ };
@@ -193,9 +193,43 @@ impl Pool {
         }
     }
 
+    /// Write the common prefix of two inputs and an initialized destination.
+    /// Return the number of slots replaced.
+    #[partial]
+    #[never_panics]
+    pub fn zip_map_into_shortest<'a, 'b, A, B, U, F>(
+        &self, left: &'a [A], right: &'b [B], output: &mut [U], f: F,
+    ) -> usize
+    where
+        A: Drop + Sync,
+        B: Drop + Sync,
+        U: Drop + Send,
+        F: Drop + Fn<0>(&'a A, &'b B) -> U + Sync,
+        requires accepts { (arguments : _) → F-Fn.pre f arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        requires drop_never_panics { (call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥ }
+        ensures count { result ≡ min (min (length left.now) (length right.now)) (length output.old) }
+        ensures ordered {
+            (head : _) × (length head ≡ result)
+              × inplace_specs.MapsPairs (F-Fn.post f) (take result left.now) (take result right.now) head
+              × (output.new ≡ head ++ drop result output.old)
+        }
+    {
+        let count = left.len().min(right.len()).min(output.len());
+        let a = left.split_at(count).0;
+        let b = right.split_at(count).0;
+        let (head, _) = output.split_at_mut(count);
+        match self.zip_map_into(a, b, head, f) {
+            Ok(()) => (),
+            Err(_) => assert!(false),
+        }
+        count
+    }
+
     /// Write paired results directly to output. Check left against right
     /// first, then left against output. Both checks precede any writes.
     #[partial]
+    #[never_panics]
     pub fn zip_map_into<'a, 'b, A, B, U, F>(
         &self, left: &'a [A], right: &'b [B], output: &mut [U], f: F,
     ) -> Result<(), LengthMismatch>
