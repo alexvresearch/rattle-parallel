@@ -5,15 +5,15 @@ ghost { from Rattle.alloc.specs.Vec use All };
 ghost { use Rattle.streams.specs as streams_specs };
 ghost { use Rattle.core.specs.Traits.Cmp as cmp_specs };
 ghost { use Rattle.searching.specs as searching_specs };
-ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some, usize_bits };
 ghost { use Rattle.mapping.specs as mapping_specs };
 ghost { from native.List use length };
-ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use ◌<◌, ◌≤◌, ◌^◌ };
 ghost { from std.Logic use ◌⊎◌ };
 ghost { from std.List use [] };
 ghost { from std.Path use ◌≡◌ };
 
-use crate::{IndexedError, Pool};
+use crate::{IndexedError, LengthOverflow, Pool};
 
 /// A lazy slice pipeline. Each input produces either one output or none.
 /// Adapters compose a single callback. Only terminal operations schedule work.
@@ -511,6 +511,22 @@ where
         ensures staged { (input : _) (output : _) → result-Fn.post result.outer.step input output → mapping_specs.Staged (F-Fn.post self.step) (mapping_specs.Mapped (G-Fn.post f)) input output }
     {
         FlatMap { outer: self.map(f) }
+    }
+
+    /// Collect once, separating adjacent retained values in input order.
+    #[partial]
+    pub fn collect_intersperse(self, separator: U) -> Result<Vec<U>, LengthOverflow>
+    where
+        U: Copy + Send,
+        requires accepts { (arguments : _) → F-Fn.pre self.step arguments }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures ordered {
+            (kept : _) × mapping_specs.Kept (F-Fn.post self.step) self.input.now [] kept
+              × mapping_specs.Separated (2 ^ usize_bits) separator kept result
+        }
+    {
+        let kept = self.collect();
+        crate::ranges::separate(&kept, separator)
     }
 
     /// Materialize outputs in input order.

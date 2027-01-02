@@ -5,7 +5,8 @@ ghost { from Prim.Native.Nat use min, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌/�
 ghost { from RattleLemmas.Quantifiers use AllZip };
 ghost { from native.List use drop, get_elem?, length, take };
 ghost { from std.Path use ◌≡◌ };
-ghost { from std.List use [] };
+ghost { from std.List use [], ◌∷◌ };
+ghost { from RattleLemmas.Lists use flat_map };
 
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some, usize_bits };
 ghost { from std.Logic use ◌⊎◌ };
@@ -80,6 +81,32 @@ fn combined_len(left: usize, right: usize) -> Option<usize>
     ensures rejected { result ≡ None → 2 ^ usize_bits ≤ left + right }
 {
     if right > usize::MAX - left { None } else { Some(left + right) }
+}
+
+#[total]
+fn separate_tail<U: Copy + Drop>(first: U, rest: &[U], separator: U, count: usize) -> Vec<U>
+    ensures { result ≡ first ∷ flat_map (λ item. separator ∷ item ∷ []) rest.now }
+{
+    let mut output = Vec::with_capacity(count);
+    output.push(first);
+    for item in rest {
+        output.push(separator);
+        output.push(*item);
+    }
+    output
+}
+
+#[total]
+pub(crate) fn separate<U: Copy + Drop>(items: &[U], separator: U) -> Result<Vec<U>, LengthOverflow>
+    ensures { mapping_specs.Separated (2 ^ usize_bits) separator items.now result }
+{
+    let Some((first, rest)) = items.split_first() else { return Ok(Vec::new()); };
+    let n = items.len();
+    let count = match combined_len(n, n - 1) {
+        Some(size) => size,
+        None => return Err(LengthOverflow),
+    };
+    Ok(separate_tail(*first, rest, separator, count))
 }
 
 /// A deferred pipeline over absolute indices in an ascending half-open range.
@@ -927,6 +954,12 @@ where
         ensures same_range { result.range ≡ self.range }
         ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre keep arguments) → (arguments : _) → result-Fn.pre result.step arguments }
         ensures staged { (input : _) (output : _) → result-Fn.post result.step input output → mapping_specs.Staged (λ it. F-Fn.post self.step it.now) (mapping_specs.Filtered (G-Fn.post keep)) (record { now = input }) output }
+        ensures safe {
+            ((call : _) (it : _) (x : _) → F-Fn.call-allows call it x panic → ⊥) →
+            ((call : _) (it : _) (x : _) → G-Fn.call-allows call it x panic → ⊥) →
+            ((call : _) (it : _) → U-Drop.drop-allows call it panic → ⊥) →
+            (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
     {
         let step = self.step;
         ParRange {
@@ -936,6 +969,11 @@ where
                 requires accepts { (arguments : _) → F-Fn.pre step arguments }
                 requires tests { (arguments : _) → G-Fn.pre keep arguments }
                 ensures { mapping_specs.Staged (λ it. F-Fn.post step it.now) (mapping_specs.Filtered (G-Fn.post keep)) (record { now = x }) result }
+                panics_only_if {
+                    ((it : _) × (x : _) × F-Fn.call-allows this-call it x panic)
+                      ⊎ ((it : _) × (x : _) × G-Fn.call-allows this-call it x panic)
+                      ⊎ ((it : _) × U-Drop.drop-allows this-call it panic)
+                }
             {
                 match step(x) {
                     Some(item) => if keep(&item) { Some(item) } else { None },
@@ -952,6 +990,11 @@ where
         ensures same_range { result.range ≡ self.range }
         ensures accepts { ((arguments : _) → F-Fn.pre self.step arguments) → ((arguments : _) → G-Fn.pre f arguments) → (arguments : _) → result-Fn.pre result.step arguments }
         ensures staged { (input : _) (output : _) → result-Fn.post result.step input output → mapping_specs.Staged (λ it. F-Fn.post self.step it.now) (G-Fn.post f) (record { now = input }) output }
+        ensures safe {
+            ((call : _) (it : _) (x : _) → F-Fn.call-allows call it x panic → ⊥) →
+            ((call : _) (it : _) (x : _) → G-Fn.call-allows call it x panic → ⊥) →
+            (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
     {
         let step = self.step;
         ParRange {
@@ -961,6 +1004,10 @@ where
                 requires accepts { (arguments : _) → F-Fn.pre step arguments }
                 requires tests { (arguments : _) → G-Fn.pre f arguments }
                 ensures { mapping_specs.Staged (λ it. F-Fn.post step it.now) (G-Fn.post f) (record { now = x }) result }
+                panics_only_if {
+                    ((it : _) × (x : _) × F-Fn.call-allows this-call it x panic)
+                      ⊎ ((it : _) × (x : _) × G-Fn.call-allows this-call it x panic)
+                }
             {
                 match step(x) {
                     Some(item) => f(item),
@@ -968,6 +1015,23 @@ where
                 }
             },
         }
+    }
+
+    /// Collect once, separating adjacent retained values in traversal order.
+    #[partial]
+    pub fn collect_intersperse(self, separator: U) -> Result<Vec<U>, LengthOverflow>
+    where
+        U: Copy + Send,
+        requires accepts { (index : _) → F-Fn.pre self.step index }
+        requires never_panics { (call : _) (it : _) (arguments : _) → F-Fn.call-allows call it arguments panic → ⊥ }
+        ensures ordered {
+            (slots : _) × (length slots ≡ self.range.end - self.range.start)
+              × mapping_specs.MapsCount (F-Fn.post self.step) self.range.start slots
+              × mapping_specs.Separated (2 ^ usize_bits) separator (mapping_specs.survivors (λ it. it) slots) result
+        }
+    {
+        let kept = self.collect();
+        separate(&kept, separator)
     }
 
     /// Run the fused callback in parallel, then move the retained items into source order.

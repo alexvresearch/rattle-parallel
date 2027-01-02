@@ -1,0 +1,70 @@
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn gaps(pool: &Pool) {
+    let retained = pool.par_range(1..7).filter(|x| *x == 2 || *x == 5);
+    assert_eq!(retained.positions(), 6);
+    assert_eq!(retained.collect_intersperse(7).unwrap(), vec![2, 7, 5]);
+    let rows = [0usize, 2, 0, 0, 2, 0];
+    let duplicates = pool.par_iter(&rows).filter(|x| **x != 0);
+    let separator = 7usize;
+    assert_eq!(duplicates.collect_intersperse(&separator).unwrap(),
+               vec![&rows[1], &separator, &rows[4]]);
+    let reversed = pool.par_range(1..7).rev().filter_map(|x| {
+        if x % 2 == 1 { Some(x * 10) } else { None }
+    });
+    assert_eq!(reversed.collect_intersperse(7).unwrap(), vec![50, 7, 30, 7, 10]);
+}
+
+fn check(pool: &Pool, workers: usize, n: usize, mask: usize) {
+    let rows: Vec<usize> = (1..n + 1).collect();
+    let range_calls: Vec<_> = (0..n).map(|_| AtomicUsize::new(0)).collect();
+    let slice_calls: Vec<_> = (0..n).map(|_| AtomicUsize::new(0)).collect();
+    let range = pool.par_range(1..n + 1).filter(|x| {
+        range_calls[*x - 1].fetch_add(1, Ordering::Relaxed);
+        mask & (1usize << (*x - 1)) != 0
+    });
+    let slice = pool.par_iter(&rows).filter_map(|x| {
+        slice_calls[*x - 1].fetch_add(1, Ordering::Relaxed);
+        if mask & (1usize << (*x - 1)) != 0 { Some(*x) } else { None }
+    });
+
+    let mut expected = Vec::new();
+    let mut remaining = mask;
+    for i in 0..n {
+        assert_eq!(range_calls[i].load(Ordering::Relaxed), 0);
+        assert_eq!(slice_calls[i].load(Ordering::Relaxed), 0);
+        if remaining % 2 == 1 {
+            if !expected.is_empty() { expected.push(0); }
+            expected.push(i + 1);
+        }
+        remaining /= 2;
+    }
+    let actual = range.collect_intersperse(0).unwrap();
+    assert_eq!(actual, expected);
+    assert_eq!(slice.collect_intersperse(0).unwrap(), expected);
+    for i in 0..n {
+        assert_eq!(range_calls[i].load(Ordering::Relaxed), 1);
+        assert_eq!(slice_calls[i].load(Ordering::Relaxed), 1);
+    }
+
+    let len = actual.len();
+    let mut values = String::new();
+    for value in actual {
+        values.push_str(" ");
+        values.push_str(&value.to_string());
+    }
+    println!("retained {workers} {n} {mask} {len}{values}");
+}
+
+fn main() {
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 1);
+        gaps(&pool);
+        for n in 0usize..8 {
+            for mask in 0usize..(1usize << n) {
+                check(&pool, workers, n, mask);
+            }
+        }
+    }
+}

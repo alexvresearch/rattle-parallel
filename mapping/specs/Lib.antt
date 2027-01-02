@@ -1,4 +1,4 @@
-from Prim.Native.Nat use ℕ, ◌+◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from std.Bool use Bool, false, true
 from RattleOwnership.References use RefValue
@@ -19,6 +19,17 @@ mod _ {T U : Type 0} (post : RefValue T → Option U → Type 0) where
         None ↦ Kept rest kept answer
       | Some value ↦ Kept rest (kept ++ [ value ]) answer
       ]
+
+-- The head stands alone. Each subsequent survivor contributes one pair.
+abbrev pub separated : {T : Type 0} → T → List T → List T
+separated _ [] = []
+separated separator (first ∷ rest) =
+    first ∷ flat_map (λ item. separator ∷ item ∷ []) rest
+
+abbrev pub Separated : {T E : Type 0} → ℕ → T → List T → Result (List T) E → Type 0
+Separated limit separator kept (Ok values) =
+    (length kept + (length kept - 1) < limit) × (values ≡ separated separator kept)
+Separated limit separator kept (Err _) = limit ≤ length kept + (length kept - 1)
 
 -- How many items a test holds of.
 abbrev pub count : {T : Type 0} → (T → Bool) → List T → ℕ

@@ -156,6 +156,17 @@ sort-impl-Pool-sort_by_key-returns-clause-sorts generics known = λ part compute
       , λ left right answer gives. subst (λ it. (it ≡ _) ↔ (generics.K-Ord.cmp (part left) (part right) ≡ _))
           (sym (gives.lower part computes)) (λ it. it, λ it. it) ))
 
+-- Every item in the tail contributes exactly one separator and one value.
+pub ranges-separate_tail-loop-item-preserved : goal.ranges-separate_tail-loop-item-preserved-goal
+ranges-separate_tail-loop-item-preserved generics known =
+    let steps : known.loop-item.item-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let before = rw steps at known.loop-item.invariant in
+    grind (default_tactic, common_steps, append_assoc)
+
+pub ranges-separate_tail-returns : goal.ranges-separate_tail-returns-goal
+ranges-separate_tail-returns generics known = grind (default_tactic, common_steps, append-nil)
+
 -- Each step moves a present value from the remaining slots to the output.
 pub ranges-compact-loop-slot-preserved : goal.ranges-compact-loop-slot-preserved-goal
 ranges-compact-loop-slot-preserved generics known =
@@ -469,6 +480,18 @@ iter-impl-ParIter-p-a-T-F-filter_map-closure-1-Fn-call-step-allowed generics kno
 
 pub iter-impl-ParIter-p-a-T-F-filter_map-closure-1-Fn-call-f-allowed : goal.iter-impl-ParIter-p-a-T-F-filter_map-closure-1-Fn-call-f-allowed-goal
 iter-impl-ParIter-p-a-T-F-filter_map-closure-1-Fn-call-f-allowed generics known = λ does. inr (_, _, does)
+
+pub ranges-impl-ParRange-p-F-filter-closure-1-Fn-call-step-allowed : goal.ranges-impl-ParRange-p-F-filter-closure-1-Fn-call-step-allowed-goal
+ranges-impl-ParRange-p-F-filter-closure-1-Fn-call-step-allowed generics known = λ does. inl (_, _, does)
+
+pub ranges-impl-ParRange-p-F-filter-closure-1-Fn-call-keep-allowed : goal.ranges-impl-ParRange-p-F-filter-closure-1-Fn-call-keep-allowed-goal
+ranges-impl-ParRange-p-F-filter-closure-1-Fn-call-keep-allowed generics known = λ does. inr (inl (_, _, does))
+
+pub ranges-impl-ParRange-p-F-filter_map-closure-1-Fn-call-step-allowed : goal.ranges-impl-ParRange-p-F-filter_map-closure-1-Fn-call-step-allowed-goal
+ranges-impl-ParRange-p-F-filter_map-closure-1-Fn-call-step-allowed generics known = λ does. inl (_, _, does)
+
+pub ranges-impl-ParRange-p-F-filter_map-closure-1-Fn-call-f-allowed : goal.ranges-impl-ParRange-p-F-filter_map-closure-1-Fn-call-f-allowed-goal
+ranges-impl-ParRange-p-F-filter_map-closure-1-Fn-call-f-allowed generics known = λ does. inr (_, _, does)
 
 pub slices-impl-Pool-split_slices-returns-clause-ordered : goal.slices-impl-Pool-split_slices-returns-clause-ordered-goal
 slices-impl-Pool-split_slices-returns-clause-ordered generics known =

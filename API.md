@@ -176,12 +176,34 @@ right allows the first left position, if any. Separators require a
 
 `positions()` counts selected positions without running callbacks. Filters
 leave holes until collection, so a rejected position still uses its turn
-and can leave two consecutive separators. To separate only retained values,
-collect them first and start a new indexed traversal.
+and can leave two consecutive separators. Use
+[`collect_intersperse`](#separate-retained-items-main) to skip holes.
 
 Each of the four adapters returns `Err(LengthOverflow)` if its own position
 count exceeds `usize::MAX`. The shortest form checks only the positions
 it keeps. See the [ordering and boundary cases](tests/combine.rt).
+
+## Separate retained items (main)
+
+Call `collect_intersperse(separator)` on a `ParRange` or `ParIter` to
+insert one separator between successive retained items. For example,
+filtering out the middle item leaves one gap.
+
+```rust
+let selected = pool.par_range(1..4).filter(|x| *x != 2);
+assert_eq!(selected.collect_intersperse(0).unwrap(), vec![1, 0, 3]);
+
+let rows = [1usize, 2, 3];
+let odd = pool.par_iter(&rows).filter_map(|x| if *x % 2 == 1 { Some(*x) } else { None });
+assert_eq!(odd.collect_intersperse(0).unwrap(), vec![1, 0, 3]);
+```
+
+This terminal runs the pipeline once using `collect()`, then copies the
+retained items and separators into a new vector on the caller. Items must
+be `Copy + Send`. With no survivors the output is empty. With one survivor
+the output contains only that item. For `n > 0` survivors the result has
+`n + (n - 1)` items, or returns `Err(LengthOverflow)` if that count exceeds
+`usize::MAX`. See the [filter and callback tests](tests/retained.rt).
 
 ## Collect pairs (main)
 

@@ -13,6 +13,13 @@ from std.List use Perm, map, [], ◌∷◌, ◌++◌
 from RattleLemmas.Lists use flat_map
 from std.Path use ◌≡◌
 
+abbrev pub ranges-separate_tail : (generics : _) → goal.ranges-separate_tail-given {0} generics
+ranges-separate_tail generics = record {
+  loop-item-measure = λ now. length now.item-iterator;
+  loop-item = λ now. now.output ++ flat_map (λ item. now.args.separator ∷ item ∷ []) now.item-iterator
+    ≡ now.args.first ∷ flat_map (λ item. now.args.separator ∷ item ∷ []) now.args.rest.now;
+}
+
 abbrev pub ranges-compact : (generics : _) → goal.ranges-compact-given {0} generics
 ranges-compact generics = record {
   loop-slot = λ now. now.output ++ survivors (λ it. it) now.slot-iterator

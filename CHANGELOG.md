@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- [Separate retained items](API.md#separate-retained-items-main) with
+  `collect_intersperse` on ranges and borrowed slice pipelines.
+
 - [Combine indexed pipelines](API.md#combine-indexed-pipelines-main) with
   `chain`, `interleave`, `interleave_shortest` and `intersperse`. Check the
   position count with `positions()` before collecting.
