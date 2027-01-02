@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- [Drive a custom consumer](API.md#custom-consumers-main) with
+  `Pool::consume`. Each borrowed partition gets its own folder, can stop
+  early and produces one result for a left-to-right merge.
+
 - [Separate retained items](API.md#separate-retained-items-main) with
   `collect_intersperse` on ranges and borrowed slice pipelines.
 

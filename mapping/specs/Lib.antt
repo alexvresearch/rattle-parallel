@@ -1,8 +1,8 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌
+from Prim.Native.Nat use ℕ, min, ◌+◌, ◌*◌, ◌/◌, ◌%◌, ◌-◌
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from std.Bool use Bool, false, true
 from RattleOwnership.References use RefValue
-from native.List use length
+from native.List use length, take, drop
 from Prim.Native.Nat use ◌<◌, ◌≤◌, suc, zero
 from RattleLemmas.Lists use flat_map
 from std.List use List, [], ◌∷◌, ◌++◌
@@ -378,3 +378,41 @@ mod _ {T U A E : Type 0} (post : ℕ × RefValue T → Result U E → Type 0)
           Err error ↦ answer ≡ Err (index, error)
         | Ok value ↦ CheckedRows (index + 1) value rest answer
         ]
+
+-- A full folder skips the current item and the entire remaining suffix.
+-- A folder that accepts an item must feed it before testing the next one.
+mod _ {T A : Type 0} (full : RefValue A → Bool → Type 0)
+    (feed : A × RefValue T → A → Type 0) where
+  abbrev pub Fed : A → List T → A → Type 0
+  Fed state [] final = final ≡ state
+  Fed state (item ∷ rest) final =
+      (stop : Bool) × full (record { now = state }) stop ×
+        elim stop [
+          true ↦ final ≡ state
+        | false ↦ (next : _) × feed (state, record { now = item }) next × Fed next rest final
+        ]
+
+-- Count from the left, distributing the extra items to lower ranks.
+abbrev pub boundary : ℕ → ℕ → ℕ → ℕ
+boundary len parts i = i * (len / parts) + min i (len % parts)
+
+abbrev pub ConsumerPart : {T A U : Type 0} → (ℕ × ℕ → A → Type 0)
+    → (RefValue A → Bool → Type 0) → (A × RefValue T → A → Type 0)
+    → (A → U → Type 0) → List T → ℕ → ℕ → U → Type 0
+ConsumerPart split full feed complete inputs parts i output =
+    let start = boundary (length inputs) parts i in
+    let stop = boundary (length inputs) parts (i + 1) in
+    let block = take (stop - start) (drop start inputs) in
+    (initial : _) × (final : _) × split (start, length block) initial ×
+      Fed full feed initial block final × complete final output
+
+-- Keep the first result unchanged. Every later result is the right operand.
+mod _ {U : Type 0} (merge : U × U → U → Type 0) where
+  abbrev pub MergePart : Option U → U → U → Type 0
+  MergePart None part next = next ≡ part
+  MergePart (Some left) part next = merge (left, part) next
+
+  abbrev pub Merged : Option U → List U → Option U → Type 0
+  Merged total [] answer = answer ≡ total
+  Merged total (part ∷ rest) answer =
+      (next : U) × MergePart total part next × Merged (Some next) rest answer

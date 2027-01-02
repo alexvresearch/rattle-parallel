@@ -1,0 +1,145 @@
+use parallel::{feed_slice, Consumer, Pool};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn check(pool: &Pool, threads: usize, grain: usize, input: &[&str], cap: usize) {
+    let n = input.len();
+    let count = pool.partitions(n);
+    let planned = if n == 0 { 0 } else if threads == 1 { 1 } else {
+        (n / grain).max(1).min(threads * 8)
+    };
+    assert_eq!(count, planned);
+    let feeds = AtomicUsize::new(0);
+    let checks = AtomicUsize::new(0);
+    let finished = AtomicUsize::new(0);
+    let consumer = Consumer {
+        split: |base: usize, width: usize| (base, width, String::new()),
+        full: |state: &(usize, usize, String)| {
+            checks.fetch_add(1, Ordering::Relaxed);
+            state.2.len() >= cap
+        },
+        feed: |(base, width, mut word): (usize, usize, String), ch: &&str| {
+            feeds.fetch_add(1, Ordering::Relaxed);
+            assert_eq!(input[base + word.len()], *ch);
+            word.push_str(*ch);
+            (base, width, word)
+        },
+        complete: |(base, width, word): (usize, usize, String)| {
+            finished.fetch_add(1, Ordering::Relaxed);
+            (vec![(base, width)], word)
+        },
+        merge: |(mut spans, mut word): (Vec<(usize, usize)>, String),
+                (mut next, suffix): (Vec<(usize, usize)>, String)| {
+            spans.append(&mut next);
+            word.push_str(&suffix);
+            (spans, word)
+        },
+    };
+
+    let output = pool.consume(input, &consumer);
+    assert_eq!(output.is_none(), n == 0);
+    let (spans, word) = output.unwrap_or((Vec::new(), String::new()));
+    let mut expected = String::new();
+    let mut base = 0;
+    let mut probes = 0;
+    assert_eq!(spans.len(), count);
+    for i in 0..count {
+        let width = n / count + if i < n % count { 1 } else { 0 };
+        assert_eq!(spans[i], (base, width));
+        probes += width.min(cap + 1);
+        for ch in &input[base..base + width.min(cap)] {
+            expected.push_str(*ch);
+        }
+        base += width;
+    }
+    assert_eq!(base, n);
+    assert_eq!(word, expected);
+    assert_eq!(checks.load(Ordering::Relaxed), probes);
+    assert_eq!(finished.load(Ordering::Relaxed), count);
+    let visits = feeds.load(Ordering::Relaxed);
+    assert_eq!(visits, word.len());
+    let visible = if word.is_empty() { "-" } else { &word[..] };
+    println!("consumer {} {} {} {} {} {} {}", threads, grain, n, cap, count, visits, visible);
+}
+
+// A non-associative merge distinguishes a left fold from a tree reduction.
+// Use the same callbacks again on a second input and when no folder exists.
+fn check_order() {
+    let pool = Pool::with_min_len(2, 1);
+    assert_eq!(pool.threads(), 2);
+    let consumer = Consumer {
+        split: |_: usize, _: usize| 0usize,
+        full: |_: &usize| false,
+        feed: |state: usize, x: &usize| state + *x,
+        complete: |state: usize| state,
+        merge: |left: usize, right: usize| left * 10 + right,
+    };
+    assert_eq!(pool.consume(&[1usize, 2, 3], &consumer), Some(123));
+    assert_eq!(pool.consume(&[3usize, 2, 1], &consumer), Some(321));
+    assert_eq!(pool.consume(&[], &consumer), None);
+}
+
+// Drive the same callbacks at a caller-chosen split. Finish the right
+// folder first, then feed the left one in two batches.
+fn check_batches() {
+    let pool = Pool::new(1);
+    let input = ["a", "b", "c"];
+    let consumer = Consumer {
+        split: |_: usize, _: usize| String::new(),
+        full: |word: &String| word.len() == 3,
+        feed: |mut word: String, ch: &&str| {
+            word.push_str(*ch);
+            word
+        },
+        complete: |word: String| word,
+        merge: |left: String, right: String| left + &right,
+    };
+    assert_eq!(pool.consume(&input, &consumer).unwrap(), "abc");
+    let split = &consumer.split;
+    let complete = &consumer.complete;
+    let merge = &consumer.merge;
+    let right = complete(feed_slice(&input[2..], split(2, 1), &consumer.full, &consumer.feed));
+    let first = feed_slice(&input[..1], split(0, 2), &consumer.full, &consumer.feed);
+    let left = complete(feed_slice(&input[1..2], first, &consumer.full, &consumer.feed));
+    assert_eq!(merge(right.clone(), left.clone()), "cab");
+    assert_eq!(merge(left, right), "abc");
+    let prefix = String::from("xy");
+    assert_eq!(feed_slice(&input, prefix, &consumer.full, &consumer.feed), "xya");
+    assert_eq!(input, ["a", "b", "c"]);
+}
+
+// Exercise both plans from the API example.
+fn check_first(threads: usize) {
+    let pool = Pool::with_min_len(threads, 2);
+    let first = Consumer {
+        split: |_: usize, _: usize| None::<usize>,
+        full: |state: &Option<usize>| state.is_some(),
+        feed: |_: Option<usize>, item: &usize| Some(*item),
+        complete: |state: Option<usize>| state.unwrap_or(0),
+        merge: |left: usize, right: usize| left.saturating_add(right),
+    };
+    let readings = [1usize, 2, 3, 4, 5];
+    // If the extra worker starts, [1, 2, 3] and [4, 5] contribute 1 and 4.
+    // A one-thread pool handles all five readings in a single folder.
+    let expected = if pool.partitions(readings.len()) == 1 { 1 } else { 5 };
+    assert_eq!(pool.consume(&readings, &first), Some(expected));
+    assert_eq!(pool.consume(&[], &first), None);
+}
+
+fn main() {
+    check_first(1);
+    check_first(2);
+    check_batches();
+    check_order();
+    let data = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"];
+    for threads in [1usize, 2, 4] {
+        for grain in [1usize, 2, 3] {
+            let pool = Pool::with_min_len(threads, grain);
+            assert_eq!(pool.threads(), threads);
+            for n in [0usize, 1, 3, 5, 11] {
+                for cap in [0usize, 1, 2, 11] {
+                    check(&pool, threads, grain, &data[..n], cap);
+                }
+            }
+        }
+    }
+}

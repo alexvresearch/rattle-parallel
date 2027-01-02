@@ -9,7 +9,7 @@ from std.Logic use Lift, inl, inr
 from RattleLemmas.Proofs.Rules use common_steps
 from RattleLemmas.Lists use flat_map
 from std.Path use ap, refl, subst, sym, ◌≡◌, ◌∙◌
-from Rattle.mapping.specs use folded, count, CheckedRows, MapsFrom, CheckedFold, Tries, TriesKept, retain, merge, Associative, survivors, LiftsChecked
+from Rattle.mapping.specs use ConsumerPart, MapsCount, folded, count, CheckedRows, MapsFrom, CheckedFold, Tries, TriesKept, retain, merge, Associative, survivors, LiftsChecked
 from RattleGenerated.Prelude use Err, None, Ok, Option, Result, Some
 from RattleOwnership.References use RefValue
 from Prim.Native.Nat use zero, suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
@@ -789,3 +789,97 @@ pub ranges-impl-ParRange-p-F-intersperse-returns-clause-accepted : goal.ranges-i
 ranges-impl-ParRange-p-F-intersperse-returns-clause-accepted generics known = λ _. (_, refl)
 pub ranges-impl-ParRange-p-F-intersperse-closure-1-Fn-call-step-allowed : goal.ranges-impl-ParRange-p-F-intersperse-closure-1-Fn-call-step-allowed-goal
 ranges-impl-ParRange-p-F-intersperse-closure-1-Fn-call-step-allowed generics known = λ does. (_, _, does)
+
+-- The caller rules out each potential callback panic before scheduling.
+pub consumer-feed_slice-full-allowed : goal.consumer-feed_slice-full-allowed-goal
+consumer-feed_slice-full-allowed generics known = λ does. inl (_, _, does)
+
+pub consumer-feed_slice-feed-state-allowed : goal.consumer-feed_slice-feed-state-allowed-goal
+consumer-feed_slice-feed-state-allowed generics known = λ does. inr (_, _, does)
+
+pub consumer-run_folders-closure-1-Fn-call-split-initial-allowed : goal.consumer-run_folders-closure-1-Fn-call-split-initial-allowed-goal
+consumer-run_folders-closure-1-Fn-call-split-initial-allowed generics known = λ does. inr (inl (_, _, does))
+
+pub consumer-run_folders-closure-1-Fn-call-feed_slice-state-allowed : goal.consumer-run_folders-closure-1-Fn-call-feed_slice-state-allowed-goal
+consumer-run_folders-closure-1-Fn-call-feed_slice-state-allowed generics known = λ does. inl does
+
+pub consumer-run_folders-closure-1-Fn-call-complete-allowed : goal.consumer-run_folders-closure-1-Fn-call-complete-allowed-goal
+consumer-run_folders-closure-1-Fn-call-complete-allowed generics known = λ does. inr (inr (_, _, does))
+
+-- The prefix is represented by a continuation. A full folder immediately
+-- supplies its final state. Otherwise one feed extends the prefix.
+pub consumer-feed_slice-returns-then-full : goal.consumer-feed_slice-returns-then-full-goal
+consumer-feed_slice-returns-then-full generics known =
+    let steps : known.loop-item.item-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    known.loop-item.invariant.done _ (rw steps (true, grind_qf, refl))
+
+pub consumer-feed_slice-loop-item-preserved : goal.consumer-feed_slice-loop-item-preserved-goal
+consumer-feed_slice-loop-item-preserved generics known =
+    let steps : known.loop-item.item-iterator ≡ known.in-Some.field-0.now ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let bound = rw steps at known.loop-item.invariant.left in
+    record {
+      left = omega only bound;
+      done = λ final later. known.loop-item.invariant.done final
+        (rw steps (false, grind_qf, (known.feed-state.result, known.feed-state.ensures.value, later)));
+    }
+
+pub consumer-feed_slice-returns : goal.consumer-feed_slice-returns-goal
+consumer-feed_slice-returns generics known =
+    let ended : known.loop-item.item-iterator ≡ [] = grind default_tactic in
+    known.loop-item.invariant.done _ (rw ended refl)
+
+pub consumer-ordered-loop-part-preserved : goal.consumer-ordered-loop-part-preserved-goal
+consumer-ordered-loop-part-preserved generics known =
+    let steps : known.loop-part.part-iterator ≡ known.in-Some.field-0 ∷ known.borrow-next.new =
+      rw known.in-Some.is at known.next.ensures.value.lower in
+    let left = rw steps at known.loop-part.invariant.left in
+    let bound = known.loop-part.invariant.bound in
+    record {
+      left = grind default_tactic;
+      bound = grind default_tactic;
+      done = λ answer later. known.loop-part.invariant.done answer
+        (rw steps (known.merge_part-next.result, known.merge_part-next.ensures.value, later));
+    }
+
+pub consumer-ordered-returns : goal.consumer-ordered-returns-goal
+consumer-ordered-returns generics known =
+    let ended : known.loop-part.part-iterator ≡ [] = grind default_tactic in
+    known.loop-part.invariant.done _ (rw ended refl)
+
+pub consumer-run_folders-closure-1-Fn-call-returns : goal.consumer-run_folders-closure-1-Fn-call-returns-goal
+consumer-run_folders-closure-1-Fn-call-returns generics known = record {
+  lower = (known.split-initial.result, known.feed_slice-state.result, grind_qf, grind_qf, grind_qf);
+}
+
+mod _ {U : Type 0} (post : ℕ → U → Type 0) where
+  lower-consumer : (i : ℕ) (outputs : List U)
+      → MapsCount (λ rank output. Lift (post rank output)) i outputs → MapsCount post i outputs
+  lower-consumer i [] _ = tt
+  lower-consumer i (_ ∷ outputs) (here, rest) =
+      (here.lower, lower-consumer (i + 1) outputs rest)
+
+pub consumer-run_folders-returns-clause-indexed : goal.consumer-run_folders-returns-clause-indexed-goal
+consumer-run_folders-returns-clause-indexed generics known =
+    let consumer = known.args.consumer.now in
+    let post = ConsumerPart (generics.Split-Fn.post consumer.split) (generics.Full-Fn.post consumer.full)
+      (generics.Feed-Fn.post consumer.feed) (generics.Complete-Fn.post consumer.complete)
+      known.args.input.now known.args.parts in
+    lower-consumer post 0 known.map_range-outputs.result known.map_range-outputs.ensures.ordered
+
+pub consumer-impl-Pool-consume-returns-clause-consumed : goal.consumer-impl-Pool-consume-returns-clause-consumed-goal
+consumer-impl-Pool-consume-returns-clause-consumed generics known = λ nonempty.
+    let outputs = known.run_folders-outputs.result in
+    let consumer = known.args.consumer.now in
+    let post = ConsumerPart (generics.Split-Fn.post consumer.split) (generics.Full-Fn.post consumer.full)
+      (generics.Feed-Fn.post consumer.feed) (generics.Complete-Fn.post consumer.complete)
+      known.args.input.now in
+    let parts = known.partitions-parts.result in
+    let count : parts ≡ length outputs = sym known.run_folders-outputs.ensures.count in
+    (outputs,
+      λ serial. sym count ∙ known.partitions-parts.ensures.serial (grind default_tactic) (grind default_tactic),
+      λ many enough. sym count ∙ (grind default_tactic),
+      subst (λ n. MapsCount (post n) 0 outputs) count
+        known.run_folders-outputs.ensures.indexed,
+      known.ordered.ensures.value)

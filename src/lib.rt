@@ -20,6 +20,7 @@ pub struct Pool {
 
 mod adjacent;
 mod chunks;
+mod consumer;
 mod exact;
 mod fallible;
 mod indexed;
@@ -37,6 +38,7 @@ mod sort;
 mod transform;
 mod unzip;
 
+pub use consumer::{feed_slice, Consumer};
 pub use exact::ParExact;
 pub use fallible::IndexedError;
 pub use indexed::LengthMismatch;

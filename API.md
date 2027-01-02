@@ -555,6 +555,70 @@ those sets in input order. When keys compare equal, the existing key wins,
 followed by the earliest key in the input. Only the partition sets are staged.
 See [the set tests](tests/sets.rt) for duplicate and multi-worker cases.
 
+## Custom consumers (main)
+
+Use `pool.consume(input, &consumer)` to build one folder per partition of
+a borrowed slice. For example, record just the first reading from each
+partition and sum those readings. You can reuse the same consumer across
+batches.
+
+```rust
+use parallel::{Consumer, Pool};
+
+let pool = Pool::with_min_len(2, 2);
+let first = Consumer {
+    split: |_: usize, _: usize| None::<usize>,
+    full: |state: &Option<usize>| state.is_some(),
+    feed: |_: Option<usize>, item: &usize| Some(*item),
+    complete: |state: Option<usize>| state.unwrap_or(0),
+    merge: |left: usize, right: usize| left.saturating_add(right),
+};
+let readings = [1usize, 2, 3, 4, 5];
+// If the extra worker starts, [1, 2, 3] and [4, 5] contribute 1 and 4.
+// A one-thread pool handles all five readings in a single folder.
+let expected = if pool.partitions(readings.len()) == 1 { 1 } else { 5 };
+assert_eq!(pool.consume(&readings, &first), Some(expected));
+assert_eq!(pool.consume(&[], &first), None);
+```
+
+For `n` items the pool plans `p = pool.partitions(n)` jobs. Empty input
+returns `None` without calling any callback. Otherwise each job gets
+`n / p` items, plus one for each of the first `n % p` jobs. The start of job
+`i` is `i * (n / p) + min(i, n % p)`.
+
+| Consumer field | When it runs |
+| --- | --- |
+| `split(start, len) -> A` | Create a fresh folder using its absolute start and exact length. |
+| `full(&A) -> bool` | Check before each feed. True skips the rest of this partition, including the current item. |
+| `feed(A, &T) -> A` | Consume the next item in source order. |
+| `complete(A) -> U` | Finish once per partition, even if it started full. |
+| `merge(U, U) -> U` | On the caller, combine the accumulated result on the left with the next partition on the right. |
+
+For a caller-chosen split or a batch of unknown final length, start a
+folder yourself and pass it through
+`parallel::feed_slice(batch, state, &consumer.full, &consumer.feed)`.
+Each call returns the updated state on the calling thread. Use
+`consumer.complete` after the last batch. Skipped items remain in the
+borrowed slice. See [the two-folder example](tests/consumer.rt) for
+a right folder that finishes first.
+
+The pool stages one `U` per partition. Three outputs give
+`Some(merge(merge(a, b), c))`. This grouping is fixed for a given plan.
+Changing the grain or worker budget can change the answer. Fullness is
+local and cannot cancel another job. The driver takes an indexed slice.
+It does not split unknown-length streams or arbitrary lazy pipelines.
+
+All callbacks must be shareable, accept their arguments and never panic.
+The folder stays local. Only the output must be sendable. The result
+contract follows each callback's postcondition, including the first
+positive fullness check. Section planning and the empty path terminate.
+Nonempty work depends on the callbacks and scheduler returning. The
+[consumer tests](tests/consumer.rt) check callback counts and order
+against serial slices, including zero capacity and uneven splits.
+The tests require the system to start the requested one-, two- and
+four-thread pools, counting the caller. They check the actual thread
+budget so a fallback cannot pass as a parallel run.
+
 ## Reductions, scans and search
 
 Use associative operators whenever grouping can change. Integer overflow

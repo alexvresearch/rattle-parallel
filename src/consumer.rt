@@ -1,0 +1,204 @@
+ghost { from Prim.Native.Nat use min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌<◌, ◌≤◌ };
+ghost { from Rattle.mapping.specs use boundary, ConsumerPart, Fed, MapsCount, MergePart, Merged };
+ghost { from RattleGenerated.Prelude use None };
+ghost { from native.List use length, take, drop };
+ghost { from std.Logic use ◌⊎◌ };
+ghost { from std.Path use ◌≡◌ };
+
+use crate::Pool;
+
+/// Reusable callbacks for a borrowed slice. Each split gets its absolute
+/// start and length. Only the completed value leaves the worker.
+#[derive(Drop)]
+pub struct Consumer<Split, Full, Feed, Complete, Merge> {
+    pub split: Split,
+    pub full: Full,
+    pub feed: Feed,
+    pub complete: Complete,
+    pub merge: Merge,
+}
+
+#[total]
+#[never_panics]
+fn section<'a, T>(input: &'a [T], parts: usize, i: usize) -> (usize, &'a [T])
+    requires inside { i < parts }
+    ensures start { result.0 ≡ boundary (length input.now) parts i }
+    ensures items {
+        result.1.now ≡ take (boundary (length input.now) parts (i + 1) - result.0)
+          (drop result.0 input.now)
+    }
+{
+    let (start, stop) = layout::bounds(input.len(), parts, i);
+    let rest = input.split_at(start).1;
+    (start, rest.split_at(stop - start).0)
+}
+
+/// Feed an existing folder from a borrowed slice on the calling thread.
+/// Stop before the first item for which the folder is full. The caller
+/// can feed another slice or complete the returned state.
+pub fn feed_slice<'a, T, A, Full, Feed>(block: &'a [T], initial: A, full: &Full, feed: &Feed) -> A
+where
+    A: Drop,
+    Full: Drop + Fn<0>(&A) -> bool,
+    Feed: Drop + Fn<0>(A, &'a T) -> A,
+    requires checks { (args : _) → Full-Fn.pre full.now args }
+    requires feeds { (args : _) → Feed-Fn.pre feed.now args }
+    ensures { Fed (Full-Fn.post full.now) (Feed-Fn.post feed.now) initial block.now result }
+    panics_only_if {
+        ((it : _) × (args : _) × Full-Fn.call-allows this-call it args panic)
+          ⊎ ((it : _) × (args : _) × Feed-Fn.call-allows this-call it args panic)
+    }
+    total_if { length block.now ≡ 0 }
+{
+    let mut state = initial;
+    for item in block {
+        if full(&state) {
+            return state;
+        }
+        state = feed(state, item);
+    }
+    state
+}
+
+#[never_panics]
+fn merge_part<U: Drop, Merge: Drop + Fn<0>(U, U) -> U>(
+    total: Option<U>, part: U, merge: &Merge,
+) -> U
+    requires merges { (args : _) → Merge-Fn.pre merge.now args }
+    requires merge_safe { (call : _) (it : _) (args : _) → Merge-Fn.call-allows call it args panic → ⊥ }
+    ensures { MergePart (Merge-Fn.post merge.now) total part result }
+    total_if { total ≡ None }
+{
+    match total {
+        None => part,
+        Some(left) => merge(left, part),
+    }
+}
+
+#[never_panics]
+fn ordered<U: Drop, Merge: Drop + Fn<0>(U, U) -> U>(outputs: Vec<U>, merge: &Merge) -> Option<U>
+    requires merges { (args : _) → Merge-Fn.pre merge.now args }
+    requires merge_safe { (call : _) (it : _) (args : _) → Merge-Fn.call-allows call it args panic → ⊥ }
+    ensures { Merged (Merge-Fn.post merge.now) None outputs result }
+    total_if { length outputs ≡ 0 }
+{
+    let mut total = None;
+    let mut remaining = outputs.len();
+    for part in outputs {
+        remaining -= 1;
+        let next = merge_part(total, part, merge);
+        total = Some(next);
+    }
+    total
+}
+
+// Only the nonempty path schedules work. Each job needs its callbacks to
+// return, and collecting all the results also depends on scheduler progress.
+#[partial]
+#[never_panics]
+fn run_folders<'a, T, A, U, Split, Full, Feed, Complete, Merge>(
+    workers: &pool::Pool, input: &'a [T], parts: usize,
+    consumer: &Consumer<Split, Full, Feed, Complete, Merge>,
+) -> Vec<U>
+where
+    T: Sync,
+    A: Drop,
+    U: Drop + Send,
+    Split: Drop + Fn<0>(usize, usize) -> A + Sync,
+    Full: Drop + Fn<0>(&A) -> bool + Sync,
+    Feed: Drop + Fn<0>(A, &'a T) -> A + Sync,
+    Complete: Drop + Fn<0>(A) -> U + Sync,
+    Merge: Drop + Fn<0>(U, U) -> U + Sync,
+    requires splits { (args : _) → Split-Fn.pre consumer.now.split args }
+    requires checks { (args : _) → Full-Fn.pre consumer.now.full args }
+    requires feeds { (args : _) → Feed-Fn.pre consumer.now.feed args }
+    requires completes { (args : _) → Complete-Fn.pre consumer.now.complete args }
+    requires split_safe { (call : _) (it : _) (args : _) → Split-Fn.call-allows call it args panic → ⊥ }
+    requires check_safe { (call : _) (it : _) (args : _) → Full-Fn.call-allows call it args panic → ⊥ }
+    requires feed_safe { (call : _) (it : _) (args : _) → Feed-Fn.call-allows call it args panic → ⊥ }
+    requires complete_safe { (call : _) (it : _) (args : _) → Complete-Fn.call-allows call it args panic → ⊥ }
+    ensures count { length result ≡ parts }
+    ensures indexed {
+        MapsCount (ConsumerPart (Split-Fn.post consumer.now.split) (Full-Fn.post consumer.now.full)
+          (Feed-Fn.post consumer.now.feed) (Complete-Fn.post consumer.now.complete)
+          input.now parts) 0 result
+    }
+{
+    // The pool grain already determined the partition count. Apply no
+    // second grain threshold to these ranks.
+    let outputs = mapping::map_range(workers, 1, 0, parts, move |i|
+        requires inside { i < parts }
+        requires splits { (args : _) → Split-Fn.pre consumer.now.split args }
+        requires checks { (args : _) → Full-Fn.pre consumer.now.full args }
+        requires feeds { (args : _) → Feed-Fn.pre consumer.now.feed args }
+        requires completes { (args : _) → Complete-Fn.pre consumer.now.complete args }
+        ensures {
+            ConsumerPart (Split-Fn.post consumer.now.split) (Full-Fn.post consumer.now.full)
+              (Feed-Fn.post consumer.now.feed) (Complete-Fn.post consumer.now.complete)
+              input.now parts i result
+        }
+        panics_only_if {
+            (((it : _) × (args : _) × Full-Fn.call-allows this-call it args panic)
+              ⊎ ((it : _) × (args : _) × Feed-Fn.call-allows this-call it args panic))
+              ⊎ (((it : _) × (args : _) × Split-Fn.call-allows this-call it args panic)
+              ⊎ ((it : _) × (args : _) × Complete-Fn.call-allows this-call it args panic))
+        }
+    {
+        let (base, block) = section(input, parts, i);
+        let split = &consumer.split;
+        let complete = &consumer.complete;
+        let initial = split(base, block.len());
+        let state = feed_slice(block, initial, &consumer.full, &consumer.feed);
+        complete(state)
+    });
+    outputs
+}
+
+impl Pool {
+    /// Run one folder per balanced partition. Check fullness before every
+    /// feed. Complete even an initially full folder, then merge left to right.
+    /// An empty slice has no folders and returns None.
+    #[never_panics]
+    pub fn consume<'a, T, A, U, Split, Full, Feed, Complete, Merge>(
+        &self, input: &'a [T], consumer: &Consumer<Split, Full, Feed, Complete, Merge>,
+    ) -> Option<U>
+    where
+        T: Sync,
+        A: Drop,
+        U: Drop + Send,
+        Split: Drop + Fn<0>(usize, usize) -> A + Sync,
+        Full: Drop + Fn<0>(&A) -> bool + Sync,
+        Feed: Drop + Fn<0>(A, &'a T) -> A + Sync,
+        Complete: Drop + Fn<0>(A) -> U + Sync,
+        Merge: Drop + Fn<0>(U, U) -> U + Sync,
+        requires splits { (args : _) → Split-Fn.pre consumer.now.split args }
+        requires checks { (args : _) → Full-Fn.pre consumer.now.full args }
+        requires feeds { (args : _) → Feed-Fn.pre consumer.now.feed args }
+        requires completes { (args : _) → Complete-Fn.pre consumer.now.complete args }
+        requires merges { (args : _) → Merge-Fn.pre consumer.now.merge args }
+        requires split_safe { (call : _) (it : _) (args : _) → Split-Fn.call-allows call it args panic → ⊥ }
+        requires check_safe { (call : _) (it : _) (args : _) → Full-Fn.call-allows call it args panic → ⊥ }
+        requires feed_safe { (call : _) (it : _) (args : _) → Feed-Fn.call-allows call it args panic → ⊥ }
+        requires complete_safe { (call : _) (it : _) (args : _) → Complete-Fn.call-allows call it args panic → ⊥ }
+        requires merge_safe { (call : _) (it : _) (args : _) → Merge-Fn.call-allows call it args panic → ⊥ }
+        ensures empty { length input.now ≡ 0 → result ≡ None }
+        ensures consumed {
+            0 < length input.now → (outputs : _) ×
+              (((self.now.threads ≡ 1) ⊎ (length input.now / self.now.min_len < 2)) → length outputs ≡ 1) ×
+              (1 < self.now.threads → 2 ≤ length input.now / self.now.min_len →
+                length outputs ≡ min (self.now.threads * 8) (length input.now / self.now.min_len)) ×
+              MapsCount (ConsumerPart (Split-Fn.post consumer.now.split) (Full-Fn.post consumer.now.full)
+                (Feed-Fn.post consumer.now.feed) (Complete-Fn.post consumer.now.complete)
+                input.now (length outputs)) 0 outputs ×
+              Merged (Merge-Fn.post consumer.now.merge) None outputs result
+        }
+        total_if { length input.now ≡ 0 }
+    {
+        if input.is_empty() {
+            return None;
+        }
+        let parts = self.partitions(input.len());
+        let outputs = run_folders(&self.inner, input, parts, consumer);
+        ordered(outputs, &consumer.merge)
+    }
+}
