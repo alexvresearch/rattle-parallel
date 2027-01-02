@@ -22,6 +22,8 @@ across batches and chain `filter` and `map` without allocating a vector
 between steps. Collected results keep their input order even when workers
 finish out of order.
 
+[Version 0.4.0](CHANGELOG.md) includes the features marked as available on main.
+
 ## Installation
 
 [Add the library to a Rattle project](docs/install.md#import-the-bazel-library)
@@ -32,12 +34,12 @@ You can also [use a compiler that you built](docs/install.md#use-a-compiler-that
 from Anthropic's source, without Docker.
 
 ```sh
-git clone --branch v0.3.1 https://github.com/alexvresearch/rattle-parallel.git
+git clone --branch v0.4.0 https://github.com/alexvresearch/rattle-parallel.git
 cd rattle-parallel
 ./run
 ```
 
-Omit `--branch v0.3.1` to try `main`. The example runs with `--unproved`.
+Omit `--branch v0.4.0` to try `main`. The example runs with `--unproved`.
 The library is written in plain Rattle. You can import it from plain
 Rattle and from files that use the Rust dialect. Run `./run prove` to check its
 [AnTT contracts](CONTRIBUTING.md#proof-coverage), which cover the result of

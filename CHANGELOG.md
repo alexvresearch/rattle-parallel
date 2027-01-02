@@ -2,7 +2,7 @@
 
 [Installation](docs/install.md) · [User guide](docs/README.md) · [Roadmap](ROADMAP.md) · [Project history](docs/history.md)
 
-## Unreleased
+## 0.4.0
 
 - [Zip borrowed slices](API.md#indexed-slice-pipelines) up to the shortest
   length with `par_zip_shortest` and `par_zip3_shortest`. Use `par_zip_eq`
