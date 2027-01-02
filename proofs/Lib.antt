@@ -737,3 +737,32 @@ sets-build_set-insert-allowed generics known = λ cause.
 
 pub chunks-impl-Pool-for_each_reversed_mut-closure-1-Fn-call-f-allowed : goal.chunks-impl-Pool-for_each_reversed_mut-closure-1-Fn-call-f-allowed-goal
 chunks-impl-Pool-for_each_reversed_mut-closure-1-Fn-call-f-allowed generics known = λ does. (_, _, does)
+
+
+-- Constructing a representable combined range keeps the source callbacks
+-- deferred. Each output callback can propagate only the selected source's panic.
+pub ranges-impl-ParRange-p-F-chain-returns-clause-accepted : goal.ranges-impl-ParRange-p-F-chain-returns-clause-accepted-goal
+ranges-impl-ParRange-p-F-chain-returns-clause-accepted generics known = λ _. (_, refl)
+pub ranges-impl-ParRange-p-F-chain-closure-1-Fn-call-left-allowed : goal.ranges-impl-ParRange-p-F-chain-closure-1-Fn-call-left-allowed-goal
+ranges-impl-ParRange-p-F-chain-closure-1-Fn-call-left-allowed generics known = λ does. inl (_, _, does)
+pub ranges-impl-ParRange-p-F-chain-closure-1-Fn-call-right-allowed : goal.ranges-impl-ParRange-p-F-chain-closure-1-Fn-call-right-allowed-goal
+ranges-impl-ParRange-p-F-chain-closure-1-Fn-call-right-allowed generics known = λ does. inr (_, _, does)
+
+pub ranges-impl-ParRange-p-F-interleave-returns-clause-accepted : goal.ranges-impl-ParRange-p-F-interleave-returns-clause-accepted-goal
+ranges-impl-ParRange-p-F-interleave-returns-clause-accepted generics known = λ _. (_, refl)
+pub ranges-impl-ParRange-p-F-interleave-closure-1-Fn-call-left-allowed : goal.ranges-impl-ParRange-p-F-interleave-closure-1-Fn-call-left-allowed-goal
+ranges-impl-ParRange-p-F-interleave-closure-1-Fn-call-left-allowed generics known = λ does. inl (_, _, does)
+pub ranges-impl-ParRange-p-F-interleave-closure-1-Fn-call-right-allowed : goal.ranges-impl-ParRange-p-F-interleave-closure-1-Fn-call-right-allowed-goal
+ranges-impl-ParRange-p-F-interleave-closure-1-Fn-call-right-allowed generics known = λ does. inr (_, _, does)
+
+pub ranges-impl-ParRange-p-F-interleave_shortest-returns-clause-accepted : goal.ranges-impl-ParRange-p-F-interleave_shortest-returns-clause-accepted-goal
+ranges-impl-ParRange-p-F-interleave_shortest-returns-clause-accepted generics known = λ _. (_, refl)
+pub ranges-impl-ParRange-p-F-interleave_shortest-closure-1-Fn-call-left-allowed : goal.ranges-impl-ParRange-p-F-interleave_shortest-closure-1-Fn-call-left-allowed-goal
+ranges-impl-ParRange-p-F-interleave_shortest-closure-1-Fn-call-left-allowed generics known = λ does. inl (_, _, does)
+pub ranges-impl-ParRange-p-F-interleave_shortest-closure-1-Fn-call-right-allowed : goal.ranges-impl-ParRange-p-F-interleave_shortest-closure-1-Fn-call-right-allowed-goal
+ranges-impl-ParRange-p-F-interleave_shortest-closure-1-Fn-call-right-allowed generics known = λ does. inr (_, _, does)
+
+pub ranges-impl-ParRange-p-F-intersperse-returns-clause-accepted : goal.ranges-impl-ParRange-p-F-intersperse-returns-clause-accepted-goal
+ranges-impl-ParRange-p-F-intersperse-returns-clause-accepted generics known = λ _. (_, refl)
+pub ranges-impl-ParRange-p-F-intersperse-closure-1-Fn-call-step-allowed : goal.ranges-impl-ParRange-p-F-intersperse-closure-1-Fn-call-step-allowed-goal
+ranges-impl-ParRange-p-F-intersperse-closure-1-Fn-call-step-allowed generics known = λ does. (_, _, does)

@@ -1,13 +1,14 @@
 ghost { from std.List use map };
 ghost { use Rattle.mapping.specs as mapping_specs };
 ghost { from Rattle.alloc.specs.Vec use All };
-ghost { from Prim.Native.Nat use min, ◌+◌, ◌-◌, ◌*◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌ };
+ghost { from Prim.Native.Nat use min, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌ };
 ghost { from RattleLemmas.Quantifiers use AllZip };
 ghost { from native.List use drop, get_elem?, length, take };
 ghost { from std.Path use ◌≡◌ };
 ghost { from std.List use [] };
 
-ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
+ghost { from RattleGenerated.Prelude use Err, None, Ok, Some, usize_bits };
+ghost { from std.Logic use ◌⊎◌ };
 
 use crate::{LengthMismatch, Pool};
 use std::ops::Range;
@@ -66,6 +67,20 @@ impl Pool {
 /// A stride, chunk or window must contain at least one item.
 #[derive(Debug, PartialEq, Eq, Drop)]
 pub struct ZeroWidth;
+
+/// The number of positions in a combined traversal cannot fit in a usize.
+#[derive(Debug, PartialEq, Eq, Drop)]
+pub struct LengthOverflow;
+
+#[total]
+fn combined_len(left: usize, right: usize) -> Option<usize>
+    ensures fits { left + right < 2 ^ usize_bits → result ≡ Some (left + right) }
+    ensures overflow { 2 ^ usize_bits ≤ left + right → result ≡ None }
+    ensures exact { (n : _) → result ≡ Some n → n ≡ left + right }
+    ensures rejected { result ≡ None → 2 ^ usize_bits ≤ left + right }
+{
+    if right > usize::MAX - left { None } else { Some(left + right) }
+}
 
 /// A deferred pipeline over absolute indices in an ascending half-open range.
 #[derive(Drop)]
@@ -437,6 +452,348 @@ impl<'p, U: Drop, F> ParRange<'p, F>
 where
     F: Drop + Fn<0>(usize) -> Option<U> + Sync,
 {
+    /// Count indexed positions without evaluating callbacks, including filtered positions.
+    #[total]
+    pub fn positions(&self) -> usize
+        ensures { result ≡ self.now.range.end - self.now.range.start }
+    {
+        self.range.end.saturating_sub(self.range.start)
+    }
+
+    /// Append all positions of other after the last position of self.
+    pub fn chain<G>(self, other: ParRange<'p, G>)
+        -> Result<ParRange<'p, impl Drop + Fn<0>(usize) -> Option<U> + Sync>, LengthOverflow>
+    where
+        G: Drop + Fn<0>(usize) -> Option<U> + Sync,
+        ensures accepted {
+            (self.range.end - self.range.start) + (other.range.end - other.range.start) < 2 ^ usize_bits →
+              (parts : _) × result ≡ Ok parts
+        }
+        ensures rejected {
+            (error : _) → result ≡ Err error →
+              2 ^ usize_bits ≤ (self.range.end - self.range.start) + (other.range.end - other.range.start)
+        }
+        ensures bounds {
+            (parts : _) → result ≡ Ok parts → (parts.range.start ≡ 0) ×
+              (parts.range.end ≡ (self.range.end - self.range.start) + (other.range.end - other.range.start))
+        }
+        ensures accepts {
+            (parts : _) → result ≡ Ok parts →
+              ((i : _) → F-Fn.pre self.step i) → ((i : _) → G-Fn.pre other.step i) →
+              (i : _) → result-Fn.pre parts.step i
+        }
+        ensures first {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              i < self.range.end - self.range.start → F-Fn.post self.step (self.range.start + i) output
+        }
+        ensures second {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              self.range.end - self.range.start ≤ i → i < parts.range.end →
+              G-Fn.post other.step (other.range.start + (i - (self.range.end - self.range.start))) output
+        }
+        ensures safe {
+            (parts : _) → result ≡ Ok parts →
+              ((call : _) (it : _) (x : _) → F-Fn.call-allows call it x panic → ⊥) →
+              ((call : _) (it : _) (x : _) → G-Fn.call-allows call it x panic → ⊥) →
+              (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
+    {
+        let a = self.positions();
+        let b = other.positions();
+        let count = match combined_len(a, b) {
+            Some(n) => n,
+            None => return Err(LengthOverflow),
+        };
+        let x = self.range.start;
+        let y = other.range.start;
+        let x_end = self.range.end;
+        let y_end = other.range.end;
+        let left = self.step;
+        let right = other.step;
+        Ok(ParRange {
+            pool: self.pool,
+            range: 0..count,
+            step: move |i: usize|
+                requires accepts_left { (k : _) → F-Fn.pre left k }
+                requires accepts_right { (k : _) → G-Fn.pre right k }
+                ensures first { i < x_end - x → F-Fn.post left (x + i) result }
+                ensures second {
+                    x_end - x ≤ i → i < (x_end - x) + (y_end - y) →
+                      G-Fn.post right (y + (i - (x_end - x))) result
+                }
+                panics_only_if {
+                    ((it : _) × (k : _) × F-Fn.call-allows this-call it k panic)
+                      ⊎ ((it : _) × (k : _) × G-Fn.call-allows this-call it k panic)
+                }
+            {
+                let split = x_end.saturating_sub(x);
+                if i < split {
+                    left(x + i)
+                } else if i - split < y_end.saturating_sub(y) {
+                    right(y + (i - split))
+                } else {
+                    None
+                }
+            },
+        })
+    }
+
+    /// Alternate from the left, then finish the longer input.
+    pub fn interleave<G>(self, other: ParRange<'p, G>)
+        -> Result<ParRange<'p, impl Drop + Fn<0>(usize) -> Option<U> + Sync>, LengthOverflow>
+    where
+        G: Drop + Fn<0>(usize) -> Option<U> + Sync,
+        ensures accepted {
+            (self.range.end - self.range.start) + (other.range.end - other.range.start) < 2 ^ usize_bits →
+              (parts : _) × result ≡ Ok parts
+        }
+        ensures rejected {
+            (error : _) → result ≡ Err error →
+              2 ^ usize_bits ≤ (self.range.end - self.range.start) + (other.range.end - other.range.start)
+        }
+        ensures bounds {
+            (parts : _) → result ≡ Ok parts → (parts.range.start ≡ 0) ×
+              (parts.range.end ≡ (self.range.end - self.range.start) + (other.range.end - other.range.start))
+        }
+        ensures accepts {
+            (parts : _) → result ≡ Ok parts →
+              ((i : _) → F-Fn.pre self.step i) → ((i : _) → G-Fn.pre other.step i) →
+              (i : _) → result-Fn.pre parts.step i
+        }
+        ensures even {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              i / 2 < min (self.range.end - self.range.start) (other.range.end - other.range.start) → i % 2 ≡ 0 →
+              F-Fn.post self.step (self.range.start + i / 2) output
+        }
+        ensures odd {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              i / 2 < min (self.range.end - self.range.start) (other.range.end - other.range.start) → i % 2 ≡ 1 →
+              G-Fn.post other.step (other.range.start + i / 2) output
+        }
+        ensures left_tail {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              (other.range.end - other.range.start) ≤ i / 2 → i < parts.range.end →
+              F-Fn.post self.step (self.range.start + (i - (other.range.end - other.range.start))) output
+        }
+        ensures right_tail {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              (self.range.end - self.range.start) ≤ i / 2 → i < parts.range.end →
+              G-Fn.post other.step (other.range.start + (i - (self.range.end - self.range.start))) output
+        }
+        ensures safe {
+            (parts : _) → result ≡ Ok parts →
+              ((call : _) (it : _) (x : _) → F-Fn.call-allows call it x panic → ⊥) →
+              ((call : _) (it : _) (x : _) → G-Fn.call-allows call it x panic → ⊥) →
+              (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
+    {
+        let a = self.positions();
+        let b = other.positions();
+        let count = match combined_len(a, b) {
+            Some(n) => n,
+            None => return Err(LengthOverflow),
+        };
+        let x = self.range.start;
+        let y = other.range.start;
+        let x_end = self.range.end;
+        let y_end = other.range.end;
+        let left = self.step;
+        let right = other.step;
+        Ok(ParRange {
+            pool: self.pool,
+            range: 0..count,
+            step: move |i: usize|
+                requires accepts_left { (k : _) → F-Fn.pre left k }
+                requires accepts_right { (k : _) → G-Fn.pre right k }
+                ensures even {
+                    i / 2 < min (x_end - x) (y_end - y) → i % 2 ≡ 0 → F-Fn.post left (x + i / 2) result
+                }
+                ensures odd {
+                    i / 2 < min (x_end - x) (y_end - y) → i % 2 ≡ 1 → G-Fn.post right (y + i / 2) result
+                }
+                ensures left_tail {
+                    y_end - y ≤ i / 2 → i < (x_end - x) + (y_end - y) →
+                      F-Fn.post left (x + (i - (y_end - y))) result
+                }
+                ensures right_tail {
+                    x_end - x ≤ i / 2 → i < (x_end - x) + (y_end - y) →
+                      G-Fn.post right (y + (i - (x_end - x))) result
+                }
+                panics_only_if {
+                    ((it : _) × (k : _) × F-Fn.call-allows this-call it k panic)
+                      ⊎ ((it : _) × (k : _) × G-Fn.call-allows this-call it k panic)
+                }
+            {
+                let left_len = x_end.saturating_sub(x);
+                let right_len = y_end.saturating_sub(y);
+                let pairs = left_len.min(right_len);
+                let paired = i / 2 < pairs;
+                let offset = if paired { i / 2 } else { i.saturating_sub(pairs) };
+                let use_left = if paired { i % 2 == 0 } else { left_len > right_len };
+                if use_left && offset < left_len {
+                    left(x + offset)
+                } else if !use_left && offset < right_len {
+                    right(y + offset)
+                } else {
+                    None
+                }
+            },
+        })
+    }
+
+    /// Stop when the input whose turn comes next has no position left.
+    pub fn interleave_shortest<G>(self, other: ParRange<'p, G>)
+        -> Result<ParRange<'p, impl Drop + Fn<0>(usize) -> Option<U> + Sync>, LengthOverflow>
+    where
+        G: Drop + Fn<0>(usize) -> Option<U> + Sync,
+        ensures accepted {
+            min (self.range.end - self.range.start) ((other.range.end - other.range.start) + 1) +
+              min (self.range.end - self.range.start) (other.range.end - other.range.start) < 2 ^ usize_bits →
+              (parts : _) × result ≡ Ok parts
+        }
+        ensures rejected {
+            (error : _) → result ≡ Err error →
+              2 ^ usize_bits ≤ min (self.range.end - self.range.start) ((other.range.end - other.range.start) + 1) +
+              min (self.range.end - self.range.start) (other.range.end - other.range.start)
+        }
+        ensures bounds {
+            (parts : _) → result ≡ Ok parts → (parts.range.start ≡ 0) ×
+              (parts.range.end ≡ min (self.range.end - self.range.start) ((other.range.end - other.range.start) + 1) +
+              min (self.range.end - self.range.start) (other.range.end - other.range.start))
+        }
+        ensures accepts {
+            (parts : _) → result ≡ Ok parts →
+              ((i : _) → F-Fn.pre self.step i) → ((i : _) → G-Fn.pre other.step i) →
+              (i : _) → result-Fn.pre parts.step i
+        }
+        ensures even {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              i < parts.range.end → i % 2 ≡ 0 →
+              F-Fn.post self.step (self.range.start + i / 2) output
+        }
+        ensures odd {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              i < parts.range.end → i % 2 ≡ 1 →
+              G-Fn.post other.step (other.range.start + i / 2) output
+        }
+        ensures safe {
+            (parts : _) → result ≡ Ok parts →
+              ((call : _) (it : _) (x : _) → F-Fn.call-allows call it x panic → ⊥) →
+              ((call : _) (it : _) (x : _) → G-Fn.call-allows call it x panic → ⊥) →
+              (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
+    {
+        let a = self.positions();
+        let b = other.positions();
+        // The left can contribute one extra item when the right runs out.
+        let count = match combined_len(a.min(b.saturating_add(1)), a.min(b)) {
+            Some(n) => n,
+            None => return Err(LengthOverflow),
+        };
+        let x = self.range.start;
+        let y = other.range.start;
+        let x_end = self.range.end;
+        let y_end = other.range.end;
+        let left = self.step;
+        let right = other.step;
+        Ok(ParRange {
+            pool: self.pool,
+            range: 0..count,
+            step: move |i: usize|
+                requires accepts_left { (k : _) → F-Fn.pre left k }
+                requires accepts_right { (k : _) → G-Fn.pre right k }
+                ensures even { i / 2 < x_end - x → i % 2 ≡ 0 → F-Fn.post left (x + i / 2) result }
+                ensures odd { i / 2 < y_end - y → i % 2 ≡ 1 → G-Fn.post right (y + i / 2) result }
+                panics_only_if {
+                    ((it : _) × (k : _) × F-Fn.call-allows this-call it k panic)
+                      ⊎ ((it : _) × (k : _) × G-Fn.call-allows this-call it k panic)
+                }
+            {
+                let offset = i / 2;
+                if i % 2 == 0 {
+                    if offset < x_end.saturating_sub(x) { left(x + offset) } else { None }
+                } else if offset < y_end.saturating_sub(y) {
+                    right(y + offset)
+                } else {
+                    None
+                }
+            },
+        })
+    }
+
+    /// Put a copy of separator between each pair of adjacent positions.
+    pub fn intersperse(self, separator: U)
+        -> Result<ParRange<'p, impl Drop + Fn<0>(usize) -> Option<U> + Sync>, LengthOverflow>
+    where
+        U: Copy + Sync,
+        ensures accepted {
+            (self.range.end - self.range.start) + (self.range.end - self.range.start - 1) < 2 ^ usize_bits →
+              (parts : _) × result ≡ Ok parts
+        }
+        ensures rejected {
+            (error : _) → result ≡ Err error →
+              2 ^ usize_bits ≤ (self.range.end - self.range.start) + (self.range.end - self.range.start - 1)
+        }
+        ensures bounds {
+            (parts : _) → result ≡ Ok parts → (parts.range.start ≡ 0) ×
+              (parts.range.end ≡ (self.range.end - self.range.start) + (self.range.end - self.range.start - 1))
+        }
+        ensures accepts {
+            (parts : _) → result ≡ Ok parts → ((i : _) → F-Fn.pre self.step i) →
+              (i : _) → result-Fn.pre parts.step i
+        }
+        ensures original {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              i < parts.range.end → i % 2 ≡ 0 → F-Fn.post self.step (self.range.start + i / 2) output
+        }
+        ensures gaps {
+            (parts : _) → result ≡ Ok parts →
+              (i : _) (output : _) → result-Fn.post parts.step i output →
+              i < parts.range.end → i % 2 ≡ 1 → output ≡ Some separator
+        }
+        ensures safe {
+            (parts : _) → result ≡ Ok parts →
+              ((call : _) (it : _) (x : _) → F-Fn.call-allows call it x panic → ⊥) →
+              (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
+    {
+        let n = self.positions();
+        let count = match combined_len(n, n.saturating_sub(1)) {
+            Some(size) => size,
+            None => return Err(LengthOverflow),
+        };
+        let start = self.range.start;
+        let end = self.range.end;
+        let step = self.step;
+        Ok(ParRange {
+            pool: self.pool,
+            range: 0..count,
+            step: move |i: usize|
+                requires accepts { (k : _) → F-Fn.pre step k }
+                ensures original { i / 2 < end - start → i % 2 ≡ 0 → F-Fn.post step (start + i / 2) result }
+                ensures gaps { i % 2 ≡ 1 → result ≡ Some separator }
+                panics_only_if { (it : _) × (k : _) × F-Fn.call-allows this-call it k panic }
+            {
+                if i % 2 != 0 {
+                    Some(separator)
+                } else if i / 2 < end.saturating_sub(start) {
+                    step(start + i / 2)
+                } else {
+                    None
+                }
+            },
+        })
+    }
+
     /// Drop up to count positions from the front of the current traversal.
     #[total]
     pub fn skip(self, count: usize) -> Self

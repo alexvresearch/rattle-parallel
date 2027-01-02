@@ -1,0 +1,150 @@
+use parallel::{LengthOverflow, Pool};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn report(workers: usize, a: usize, b: usize, op: usize, count: usize,
+          actual: Vec<usize>, expected: &[usize]) {
+    assert_eq!(count, expected.len());
+    assert_eq!(&actual[..], expected);
+    let mut values = String::new();
+    for value in actual {
+        values.push_str(" ");
+        values.push_str(&value.to_string());
+    }
+    println!("weave {workers} {a} {b} {op} {count}{values}");
+}
+
+fn check(pool: &Pool, workers: usize, a: usize, b: usize) {
+    let mut joined = Vec::new();
+    for i in 1..a + 1 { joined.push(i); }
+    for i in 101..b + 101 { joined.push(i); }
+    let chain = pool.par_range(1..a + 1).chain(pool.par_range(101..b + 101)).unwrap();
+    report(workers, a, b, 0, chain.positions(), chain.collect(), &joined);
+
+    let mut full = Vec::new();
+    let mut short = Vec::new();
+    for i in 0..a.max(b) {
+        if i < a { full.push(i + 1); }
+        if i < b { full.push(i + 101); }
+    }
+    for i in 0..a {
+        short.push(i + 1);
+        if i >= b { break; }
+        short.push(i + 101);
+    }
+    let alternating = pool.par_range(1..a + 1).interleave(pool.par_range(101..b + 101)).unwrap();
+    report(workers, a, b, 1, alternating.positions(), alternating.collect(), &full);
+    let shortest = pool.par_range(1..a + 1).interleave_shortest(pool.par_range(101..b + 101)).unwrap();
+    report(workers, a, b, 2, shortest.positions(), shortest.collect(), &short);
+
+    let mut spaced = Vec::new();
+    for value in joined {
+        if !spaced.is_empty() { spaced.push(0); }
+        spaced.push(value);
+    }
+    let separated = pool.par_range(1..a + 1).chain(pool.par_range(101..b + 101)).unwrap()
+        .intersperse(0).unwrap();
+    report(workers, a, b, 3, separated.positions(), separated.collect(), &spaced);
+}
+
+fn compose(pool: &Pool) {
+    let visits = AtomicUsize::new(0);
+    let rows = [61usize, 52, 43, 34, 25, 16];
+    let left = pool.par_iter_indexed(&rows).map(|pair| {
+        visits.fetch_add(1, Ordering::Relaxed);
+        *pair.1
+    }).rev().skip(1).step_by(2).unwrap();
+    let right = pool.par_range(7..11).map(|i| {
+        visits.fetch_add(1, Ordering::Relaxed);
+        i
+    });
+    // 25, 7, 43, 8, 61, 9, 10
+    let pending = left.interleave(right).unwrap().rev().skip(1).take(4);
+    assert_eq!(pending.positions(), 4);
+    assert_eq!(visits.load(Ordering::Relaxed), 0);
+    let mut output = vec![99usize];
+    pending.collect_into_vec(&mut output);
+    assert_eq!(output, vec![9, 61, 8, 43]);
+    assert_eq!(visits.load(Ordering::Relaxed), 4);
+
+    let gaps = pool.par_range(3..7).map(|i| {
+        visits.fetch_add(1, Ordering::Relaxed);
+        i
+    }).intersperse(42).unwrap().skip(1).step_by(2).unwrap();
+    assert_eq!(gaps.collect(), vec![42, 42, 42]);
+    assert_eq!(visits.load(Ordering::Relaxed), 4);
+
+    let left = pool.par_range(1..6).map(|i| {
+        visits.fetch_add(1, Ordering::Relaxed);
+        i
+    });
+    let pairs = left.interleave_shortest(pool.par_range(8..9)).unwrap()
+        .chain(pool.par_range(5..2)).unwrap().map(|n| (n, n * n));
+    let mut ids = Vec::new();
+    let mut squares = Vec::new();
+    pairs.unzip_into_vecs(&mut ids, &mut squares);
+    assert_eq!(ids, vec![1, 8, 2]);
+    assert_eq!(squares, vec![1, 64, 4]);
+    assert_eq!(visits.load(Ordering::Relaxed), 6);
+
+    // Filters leave holes. Separators and turns still count indexed positions.
+    let holes = pool.par_range(1..4).filter(|x| *x != 2);
+    assert_eq!(holes.intersperse(0).unwrap().collect(), vec![1, 0, 0, 3]);
+    let holes = pool.par_range(1..4).filter(|x| *x != 2);
+    assert_eq!(holes.interleave(pool.par_range(8..11)).unwrap().collect(),
+               vec![1, 8, 9, 3, 10]);
+}
+
+fn limits(pool: &Pool) {
+    let max = usize::MAX;
+    let half = max / 2;
+    let long = pool.par_range(0..max - 1).chain(pool.par_range(max - 1..max)).unwrap();
+    assert_eq!(long.positions(), max);
+    assert_eq!(long.skip(max - 2).collect(), vec![max - 2, max - 1]);
+    let long = pool.par_range(max - 1..max).interleave(pool.par_range(0..max - 1)).unwrap();
+    assert_eq!(long.positions(), max);
+    assert_eq!(long.rev().take(2).collect(), vec![max - 2, max - 3]);
+    let long = pool.par_range(0..max).interleave_shortest(pool.par_range(0..half)).unwrap();
+    assert_eq!(long.positions(), max);
+    assert_eq!(long.rev().take(2).collect(), vec![half, half - 1]);
+    let long = pool.par_range(0..half + 1).intersperse(max).unwrap();
+    assert_eq!(long.positions(), max);
+    assert_eq!(long.rev().take(3).collect(), vec![half, max, half - 1]);
+    let short = pool.par_range(9..10).interleave_shortest(pool.par_range(0..max)).unwrap();
+    assert_eq!(short.collect(), vec![9, 0]);
+
+    match pool.par_range(0..max).chain(pool.par_range(0..1)) {
+        Err(LengthOverflow) => {}
+        Ok(_) => panic!("accepted oversized chain"),
+    }
+    match pool.par_range(0..1).interleave(pool.par_range(0..max)) {
+        Err(LengthOverflow) => {}
+        Ok(_) => panic!("accepted oversized interleave"),
+    }
+    match pool.par_range(0..half + 1).interleave_shortest(pool.par_range(0..max)) {
+        Err(LengthOverflow) => {}
+        Ok(_) => panic!("accepted oversized shortest interleave"),
+    }
+    match pool.par_range(0..half + 2).intersperse(0) {
+        Err(LengthOverflow) => {}
+        Ok(_) => panic!("accepted oversized intersperse"),
+    }
+}
+
+fn main() {
+    for workers in [1usize, 2, 5] {
+        let pool = Pool::with_min_len(workers, 1);
+        assert_eq!(pool.par_range(1..4).chain(pool.par_range(8..9)).unwrap().collect(),
+                   vec![1, 2, 3, 8]);
+        assert_eq!(pool.par_range(1..4).interleave(pool.par_range(8..9)).unwrap().collect(),
+                   vec![1, 8, 2, 3]);
+        assert_eq!(pool.par_range(1..4).interleave_shortest(pool.par_range(8..9)).unwrap().collect(),
+                   vec![1, 8, 2]);
+        compose(&pool);
+        limits(&pool);
+        for a in 0usize..11 {
+            for b in 0usize..11 {
+                check(&pool, workers, a, b);
+            }
+        }
+    }
+}

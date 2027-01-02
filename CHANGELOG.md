@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- [Combine indexed pipelines](API.md#combine-indexed-pipelines-main) with
+  `chain`, `interleave`, `interleave_shortest` and `intersperse`. Check the
+  position count with `positions()` before collecting.
+
 - Split slices with [`par_chunks_exact`, `par_rchunks` and
   `par_rchunks_exact`](API.md#mutable-slices-windows-and-sorting). Use
   `for_each_chunk_exact_mut` to change full chunks and keep the remainder.

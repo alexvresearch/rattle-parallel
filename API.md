@@ -148,6 +148,41 @@ The [inventory example](examples/low_stock.rt) replaces a list of orders
 after each count. The vector may grow if a batch needs more capacity.
 Dropping a previous item must not panic.
 
+### Combine indexed pipelines (main)
+
+Combine two `ParRange` pipelines with the same output type. The result
+uses the left pool. Neither input runs until collection. The combined
+positions start at zero, so you can select, transform or combine them again.
+
+```rust
+let left = pool.par_range(1..4);
+let right = pool.par_range(8..9);
+let selected = left.interleave_shortest(right).unwrap();
+assert_eq!(selected.positions(), 3);
+assert_eq!(selected.collect(), vec![1, 8, 2]);
+```
+
+| Operation on `[1, 2, 3]` with `right = [8]` | Traversal |
+| --- | --- |
+| `chain(right)` | `[1, 2, 3, 8]` |
+| `interleave(right)` | `[1, 8, 2, 3]` |
+| `interleave_shortest(right)` | `[1, 8, 2]` |
+| `intersperse(0)` | `[1, 0, 2, 0, 3]` |
+
+Both alternating traversals start on the left. The shortest form stops
+on the first missing turn. An empty left gives no output and an empty
+right allows the first left position, if any. Separators require a
+`Copy + Sync` item and appear only between adjacent positions.
+
+`positions()` counts selected positions without running callbacks. Filters
+leave holes until collection, so a rejected position still uses its turn
+and can leave two consecutive separators. To separate only retained values,
+collect them first and start a new indexed traversal.
+
+Each of the four adapters returns `Err(LengthOverflow)` if its own position
+count exceeds `usize::MAX`. The shortest form checks only the positions
+it keeps. See the [ordering and boundary cases](tests/combine.rt).
+
 ## Collect pairs (main)
 
 When a `ParIter`, `ParRange` or `ParOwned` pipeline produces `(A, B)`,
