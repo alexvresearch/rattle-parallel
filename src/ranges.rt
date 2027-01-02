@@ -1,4 +1,5 @@
 ghost { from std.List use map };
+ghost { from Rattle.core.specs.Traits.Clone use IsEquality };
 ghost { use Rattle.mapping.specs as mapping_specs };
 ghost { from Rattle.alloc.specs.Vec use All };
 ghost { from Prim.Native.Nat use min, ◌+◌, ◌-◌, ◌*◌, ◌^◌, ◌/◌, ◌%◌, ◌<◌, ◌≤◌ };
@@ -115,6 +116,147 @@ pub struct ParRange<'p, F> {
     pool: &'p Pool,
     range: Range<usize>,
     step: F,
+}
+
+/// A seed with no terminal operation until take or zip supplies a finite bound.
+#[derive(Drop)]
+pub struct Repeat<'p, T> {
+    pool: &'p Pool,
+    value: T,
+}
+
+impl Pool {
+    /// Store the seed without making any clones.
+    #[total]
+    pub fn repeat<'p, T: Clone + Drop + Sync>(&'p self, value: T) -> Repeat<'p, T>
+        ensures seed { result.value ≡ value }
+        ensures pool { result.pool ≡ self }
+    {
+        Repeat { pool: self, value }
+    }
+
+    /// Clone the seed at each selected position in 0..count.
+    #[total]
+    pub fn repeat_n<'p, T: Clone + Drop + Sync>(&'p self, value: T, count: usize)
+        -> ParRange<'p, impl Drop + Fn<0>(usize) -> Option<T> + Sync>
+        ensures start { result.range.start ≡ 0 }
+        ensures end { result.range.end ≡ count }
+        ensures accepts { (i : _) → result-Fn.pre result.step i }
+        ensures present { (i : _) → result-Fn.post result.step i None → ⊥ }
+        ensures repeated {
+            (i : _) (output : _) → result-Fn.post result.step i output →
+              IsEquality T-Clone.is_clone → output ≡ Some value
+        }
+        ensures safe {
+            ((call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥) →
+              (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
+    {
+        self.repeat(value).take(count)
+    }
+
+    /// Compatibility spelling of repeat_n.
+    #[total]
+    pub fn repeatn<'p, T: Clone + Drop + Sync>(&'p self, value: T, count: usize)
+        -> ParRange<'p, impl Drop + Fn<0>(usize) -> Option<T> + Sync>
+        ensures start { result.range.start ≡ 0 }
+        ensures end { result.range.end ≡ count }
+        ensures accepts { (i : _) → result-Fn.pre result.step i }
+        ensures present { (i : _) → result-Fn.post result.step i None → ⊥ }
+        ensures repeated {
+            (i : _) (output : _) → result-Fn.post result.step i output →
+              IsEquality T-Clone.is_clone → output ≡ Some value
+        }
+        ensures safe {
+            ((call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥) →
+              (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
+    {
+        self.repeat_n(value, count)
+    }
+}
+
+impl<'p, T: Clone + Drop + Sync> Repeat<'p, T> {
+    /// Limit this source to exactly count positions.
+    #[total]
+    pub fn take(self, count: usize)
+        -> ParRange<'p, impl Drop + Fn<0>(usize) -> Option<T> + Sync>
+        ensures start { result.range.start ≡ 0 }
+        ensures end { result.range.end ≡ count }
+        ensures accepts { (i : _) → result-Fn.pre result.step i }
+        ensures present { (i : _) → result-Fn.post result.step i None → ⊥ }
+        ensures repeated {
+            (i : _) (output : _) → result-Fn.post result.step i output →
+              IsEquality T-Clone.is_clone → output ≡ Some self.value
+        }
+        ensures safe {
+            ((call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥) →
+              (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
+    {
+        let value = self.value;
+        ParRange {
+            pool: self.pool,
+            range: 0..count,
+            step: move |i: usize|
+                requires { ⊤ }
+                ensures present { result ≡ None → ⊥ }
+                ensures repeated { IsEquality T-Clone.is_clone → result ≡ Some value }
+                panics_only_if { (it : _) × T-Clone.clone-allows this-call it panic }
+            { Some(value.clone()) },
+        }
+    }
+
+    /// Pair each seed clone with a borrowed item in slice order.
+    #[total]
+    pub fn zip<'a, U: Sync>(self, input: &'a [U])
+        -> ParRange<'p, impl Drop + Fn<0>(usize) -> Option<(T, &'a U)> + Sync>
+        ensures start { result.range.start ≡ 0 }
+        ensures end { result.range.end ≡ length input.now }
+        ensures accepts { (i : _) → result-Fn.pre result.step i }
+        ensures present { (i : _) → result-Fn.post result.step i None → i < length input.now → ⊥ }
+        ensures borrowed {
+            (i : _) (left : _) (right : _) → result-Fn.post result.step i (Some (left, right)) →
+              i < length input.now → (item : _) → get_elem? input.now i ≡ Some item →
+              right ≡ record { now = item }
+        }
+        ensures paired {
+            (i : _) (output : _) → result-Fn.post result.step i output →
+              i < length input.now → (item : _) → get_elem? input.now i ≡ Some item →
+              IsEquality T-Clone.is_clone → output ≡ Some (self.value, record { now = item })
+        }
+        ensures outside {
+            (i : _) (output : _) → result-Fn.post result.step i output →
+              length input.now ≤ i → output ≡ None
+        }
+        ensures safe {
+            ((call : _) (it : _) → T-Clone.clone-allows call it panic → ⊥) →
+              (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥
+        }
+    {
+        let value = self.value;
+        ParRange {
+            pool: self.pool,
+            range: 0..input.len(),
+            step: move |i: usize|
+                requires { ⊤ }
+                ensures present { result ≡ None → i < length input.now → ⊥ }
+                ensures borrowed {
+                    (left : _) (right : _) → result ≡ Some (left, right) →
+                      i < length input.now → (item : _) → get_elem? input.now i ≡ Some item →
+                      right ≡ record { now = item }
+                }
+                ensures paired {
+                    i < length input.now → (item : _) → get_elem? input.now i ≡ Some item →
+                      IsEquality T-Clone.is_clone → result ≡ Some (value, record { now = item })
+                }
+                ensures outside { length input.now ≤ i → result ≡ None }
+                panics_only_if { (it : _) × T-Clone.clone-allows this-call it panic }
+            {
+                if i < input.len() { Some((value.clone(), &input[i])) } else { None }
+            },
+        }
+    }
 }
 
 impl Pool {

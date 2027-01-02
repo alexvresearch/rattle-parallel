@@ -883,3 +883,9 @@ consumer-impl-Pool-consume-returns-clause-consumed generics known = λ nonempty.
       subst (λ n. MapsCount (post n) 0 outputs) count
         known.run_folders-outputs.ensures.indexed,
       known.ordered.ensures.value)
+
+pub ranges-impl-Repeat-p-T-take-closure-1-Fn-call-clone-allowed : goal.ranges-impl-Repeat-p-T-take-closure-1-Fn-call-clone-allowed-goal
+ranges-impl-Repeat-p-T-take-closure-1-Fn-call-clone-allowed generics known = λ does. (_, does)
+
+pub ranges-impl-Repeat-p-T-zip-closure-1-Fn-call-clone-allowed : goal.ranges-impl-Repeat-p-T-zip-closure-1-Fn-call-clone-allowed-goal
+ranges-impl-Repeat-p-T-zip-closure-1-Fn-call-clone-allowed generics known = λ does. (_, does)

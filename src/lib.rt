@@ -45,7 +45,7 @@ pub use indexed::LengthMismatch;
 pub use iter::{Expanded, FlatMap, ParIter, TryParIter};
 pub use layout::{block_bounds, bounds};
 pub use owned::{try_collect_owned, ParOwned};
-pub use ranges::{LengthOverflow, ParRange, ZeroWidth};
+pub use ranges::{LengthOverflow, ParRange, Repeat, ZeroWidth};
 
 impl Pool {
     /// The thread budget includes the caller. Zero selects one thread.

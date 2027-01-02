@@ -1,0 +1,117 @@
+use parallel::Pool;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+#[derive(Drop)]
+struct Ticket(usize);
+
+fn owned(pool: &Pool) {
+    let visits = AtomicUsize::new(0);
+    let empty = pool.empty::<Ticket>().map(|ticket| {
+        visits.fetch_add(1, Ordering::Relaxed);
+        ticket.0
+    });
+    assert!(empty.collect().is_empty());
+    let pending = pool.once(Ticket(71)).map(|ticket| {
+        visits.fetch_add(1, Ordering::Relaxed);
+        ticket.0
+    });
+    drop(pool.once(Ticket(99)).filter(|_| panic!("unconsumed")));
+    assert_eq!(visits.load(Ordering::Relaxed), 0);
+    assert_eq!(pending.collect(), vec![71]);
+    assert_eq!(visits.load(Ordering::Relaxed), 1);
+}
+
+#[derive(Drop)]
+struct Seed<'a> {
+    id: usize,
+    copies: &'a AtomicUsize,
+}
+
+impl<'a> Clone for Seed<'a> {
+    fn clone(&self) -> Self {
+        self.copies.fetch_add(1, Ordering::Relaxed);
+        Seed { id: self.id, copies: self.copies }
+    }
+}
+
+fn lazy(pool: &Pool) {
+    let copies = AtomicUsize::new(0);
+    let seed = || Seed { id: 41, copies: &copies };
+    drop(pool.repeat(seed()));
+    drop(pool.repeat_n(seed(), usize::MAX));
+    assert!(pool.repeatn(seed(), 0).collect().is_empty());
+    assert!(pool.repeat(seed()).take(0).collect().is_empty());
+    let rows = [6usize, 5, 5, 3];
+    assert!(pool.repeat(seed()).zip(&rows[..0]).collect().is_empty());
+    let pending = pool.repeat(seed()).take(usize::MAX).skip(usize::MAX - 3);
+    assert_eq!(pending.positions(), 3);
+    assert_eq!(copies.load(Ordering::Relaxed), 0);
+    assert_eq!(pending.map(|s| s.id).collect(), vec![41, 41, 41]);
+    assert_eq!(copies.load(Ordering::Relaxed), 3);
+    let pairs = pool.repeat(seed()).zip(&rows).rev().take(3);
+    assert_eq!(copies.load(Ordering::Relaxed), 3);
+    let output = pairs.collect();
+    assert_eq!(output.len(), 3);
+    for i in 0..3 {
+        assert_eq!(output[i].0.id, 41);
+        assert!(core::ptr::eq(output[i].1, &rows[3 - i]));
+    }
+    assert_eq!(copies.load(Ordering::Relaxed), 6);
+}
+
+fn report(workers: usize, n: usize, op: &str, items: Vec<&str>, value: &str, expected: usize) {
+    let length = items.len();
+    assert_eq!(length, expected);
+    let mut word = String::new();
+    for item in items {
+        assert_eq!(item, value);
+        word.push_str(item);
+    }
+    if length == 0 { word.push_str("-"); }
+    println!("generate {workers} {n} {op} {length} {word}");
+}
+
+fn compare(pool: &Pool, workers: usize, n: usize) {
+    report(workers, n, "empty", pool.empty::<&str>().collect(), "E", 0);
+    report(workers, n, "once", pool.once("O").collect(), "O", 1);
+
+    let finite = pool.repeat_n("N", n);
+    assert_eq!(finite.positions(), n);
+    report(workers, n, "repeat_n", finite.collect(), "N", n);
+    let alias = pool.repeatn("R", n);
+    assert_eq!(alias.positions(), n);
+    report(workers, n, "repeatn", alias.collect(), "R", n);
+    let prefix = pool.repeat("T").take(n);
+    assert_eq!(prefix.positions(), n);
+    report(workers, n, "take", prefix.collect(), "T", n);
+
+    let rows = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"];
+    let pending = pool.repeat("Z").zip(&rows[..n]);
+    assert_eq!(pending.positions(), n);
+    let pairs = pending.collect();
+    let length = pairs.len();
+    assert_eq!(length, n);
+    let mut word = String::new();
+    for (i, pair) in pairs.iter().enumerate() {
+        assert_eq!(pair.0, "Z");
+        assert_eq!(*pair.1, rows[i]);
+        word.push_str(pair.0);
+        word.push_str(*pair.1);
+    }
+    if length == 0 { word.push_str("-"); }
+    println!("generate {workers} {n} zip {length} {word}");
+}
+
+fn main() {
+    for workers in [1usize, 2, 4] {
+        let pool = Pool::with_min_len(workers, 1);
+        owned(&pool);
+        lazy(&pool);
+        for n in [0usize, 1, 3, 5, 11] {
+            compare(&pool, workers, n);
+        }
+        let rows: Vec<_> = (0usize..513).collect();
+        let serial: Vec<_> = rows.iter().map(|x| (17usize, x)).collect();
+        assert_eq!(pool.repeat(17usize).zip(&rows).collect(), serial);
+    }
+}

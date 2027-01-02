@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- Start [lazy pipelines](API.md#generated-sources-main) with `empty`, `once`,
+  `repeat_n` or its alias `repeatn`. Bound `repeat` with `take` or zip it with
+  a borrowed slice before collecting.
+
 - [Drive a custom consumer](API.md#custom-consumers-main) with
   `Pool::consume`. Each borrowed partition gets its own folder, can stop
   early and produces one result for a left-to-right merge.

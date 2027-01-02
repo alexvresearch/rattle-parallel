@@ -92,6 +92,39 @@ For subtraction, folding `[10, 4, 3, 1]` from the left gives 2. Reducing
 Use an ordered serial fold for such operations. Floating-point addition
 can also change when the grouping changes.
 
+## Generated sources (main)
+
+| Pool method | Lazy result |
+| --- | --- |
+| `empty::<T>()` | A typed, empty [owned pipeline](src/owned.rt). |
+| `once(value)` | An owned pipeline containing just `value`. |
+| `repeat_n(value, n)` or `repeatn(value, n)` | A [range pipeline](#collect-a-parrange) with exactly `n` positions. Prefer `repeat_n` for new code. |
+| `repeat(value)` | An unbounded [`Repeat`](src/ranges.rt). Set a finite bound with `take(n)` or `zip(slice)` before using a range pipeline. |
+
+```rust
+let rows = [1usize, 2];
+let pairs = pool.repeat("x").zip(&rows).collect();
+assert_eq!(pairs, vec![("x", &rows[0]), ("x", &rows[1])]);
+assert!(pool.repeat("x").take(0).collect().is_empty());
+```
+
+`empty` and `once` accept `Drop + Send` items. The latter stores the item
+in a one-element vector and moves it through the pipeline without cloning.
+All sources defer user callbacks until collection.
+
+A repeat stores one `Clone + Drop + Sync` seed. Constructing it, setting its
+bound and reading `positions()` never clone it. Collection calls `clone` once
+per visited source position, including positions rejected by a later filter.
+For a reference this copies the reference. For an owned string it can allocate
+a new string each time. Equality with the seed assumes a value-preserving
+clone. [The tests](tests/generate.rt) count calls for skipped and empty ranges.
+
+`take(n)` gives exactly `n` positions. `zip(&[U])` gives one pair `(T, &U)`
+per slice item in order, with `U: Sync`. Both operations return a `ParRange`.
+There is no unbounded collection. Zero positions request no values. As with
+other range pipelines, collected items must be `Send`, callbacks and clones
+must finish without panicking, and the output must fit in memory.
+
 ## Integer ranges
 
 Use a half-open `Range<usize>` such as `100..200`. Workers receive the actual

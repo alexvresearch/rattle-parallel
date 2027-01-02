@@ -3,7 +3,7 @@ ghost { use Rattle.mapping.specs as mapping_specs };
 ghost { from Rattle.alloc.specs.Vec use All };
 ghost { from RattleLemmas.Quantifiers use AllZip };
 ghost { from RattleGenerated.Prelude use Err, None, Ok, Some };
-ghost { from std.List use [] };
+ghost { from std.List use [], ◌∷◌ };
 ghost { from std.Path use ◌≡◌ };
 
 use crate::Pool;
@@ -19,13 +19,41 @@ pub struct ParOwned<'p, T, F> {
 
 impl Pool {
     /// Take ownership now and move each record into the pipeline at collection.
+    #[total]
     pub fn par_owned<'p, T: Drop + Send>(&'p self, input: Vec<T>)
         -> ParOwned<'p, T, impl Drop + Fn<0>(T) -> Option<T> + Sync>
         ensures same_input { result.input ≡ input }
         ensures accepts { (item : _) → result-Fn.pre result.step item }
         ensures identity { (item : _) (output : _) → result-Fn.post result.step item output → output ≡ Some item }
+        ensures safe { (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥ }
     {
-        ParOwned { pool: self, input, step: |item| ensures { result ≡ Some item } { Some(item) } }
+        ParOwned { pool: self, input, step: |item| ensures { result ≡ Some item } panics_only_if { ⊥ } { Some(item) } }
+    }
+
+    /// Create an empty pipeline with a known item type.
+    #[total]
+    pub fn empty<'p, T: Drop + Send>(&'p self)
+        -> ParOwned<'p, T, impl Drop + Fn<0>(T) -> Option<T> + Sync>
+        ensures empty_input { result.input ≡ [] }
+        ensures accepts { (item : _) → result-Fn.pre result.step item }
+        ensures identity { (item : _) (output : _) → result-Fn.post result.step item output → output ≡ Some item }
+        ensures safe { (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥ }
+    {
+        self.par_owned(Vec::new())
+    }
+
+    /// Move a single value into the pipeline without requiring Clone.
+    #[total]
+    pub fn once<'p, T: Drop + Send>(&'p self, value: T)
+        -> ParOwned<'p, T, impl Drop + Fn<0>(T) -> Option<T> + Sync>
+        ensures singleton { result.input ≡ value ∷ [] }
+        ensures accepts { (item : _) → result-Fn.pre result.step item }
+        ensures identity { (item : _) (output : _) → result-Fn.post result.step item output → output ≡ Some item }
+        ensures safe { (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥ }
+    {
+        let mut input = Vec::new();
+        input.push(value);
+        self.par_owned(input)
     }
 }
 
