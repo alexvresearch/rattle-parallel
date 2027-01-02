@@ -55,6 +55,133 @@ impl Pool {
         input.push(value);
         self.par_owned(input)
     }
+
+    /// Move the Some payload. None yields an empty pipeline.
+    #[total]
+    pub fn par_option<'p, T: Drop + Send>(&'p self, input: Option<T>)
+        -> ParOwned<'p, T, impl Drop + Fn<0>(T) -> Option<T> + Sync>
+        ensures absent { input ≡ None → result.input ≡ [] }
+        ensures present {
+            (value : _) → input ≡ Some value →
+              result.input ≡ value ∷ []
+        }
+        ensures accepts { (item : _) → result-Fn.pre result.step item }
+        ensures identity { (item : _) (output : _) → result-Fn.post result.step item output → output ≡ Some item }
+        ensures safe { (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥ }
+    {
+        let mut items = Vec::new();
+        match input {
+            Some(value) => items.push(value),
+            None => {},
+        }
+        self.par_owned(items)
+    }
+
+    /// Borrow the Some payload. None yields an empty pipeline.
+    #[total]
+    pub fn par_option_ref<'p, 'a, T: Sync>(&'p self, input: &'a Option<T>)
+        -> ParOwned<'p, &'a T, impl Drop + Fn<0>(&'a T) -> Option<&'a T> + Sync>
+        ensures absent { input.now ≡ None → result.input ≡ [] }
+        ensures present {
+            (value : _) → input.now ≡ Some value →
+              result.input ≡ record { now = value } ∷ []
+        }
+        ensures accepts { (item : _) → result-Fn.pre result.step item }
+        ensures identity { (item : _) (output : _) → result-Fn.post result.step item output → output ≡ Some item }
+        ensures safe { (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥ }
+    {
+        let mut items = Vec::new();
+        match input {
+            Some(value) => items.push(value),
+            None => {},
+        }
+        self.par_owned(items)
+    }
+
+    /// Mutably borrow the Some payload. None yields an empty pipeline.
+    #[total]
+    pub fn par_option_mut<'p, 'a, T: Send>(&'p self, input: &'a mut Option<T>)
+        -> ParOwned<'p, &'a mut T, impl Drop + Fn<0>(&'a mut T) -> Option<&'a mut T> + Sync>
+        ensures absent { input.old ≡ None → (result.input ≡ []) × (input.new ≡ input.old) }
+        ensures present {
+            (value : _) → input.old ≡ Some value →
+              (item : _) × (result.input ≡ item ∷ []) × (item.old ≡ value) × (input.new ≡ Some item.new)
+        }
+        ensures accepts { (item : _) → result-Fn.pre result.step item }
+        ensures identity { (item : _) (output : _) → result-Fn.post result.step item output → output ≡ Some item }
+        ensures safe { (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥ }
+    {
+        let mut items = Vec::new();
+        match input {
+            Some(value) => items.push(value),
+            None => {},
+        }
+        self.par_owned(items)
+    }
+
+    /// Move the Ok payload. Err yields an empty pipeline.
+    #[total]
+    pub fn par_result<'p, T: Drop + Send, E: Drop>(&'p self, input: Result<T, E>)
+        -> ParOwned<'p, T, impl Drop + Fn<0>(T) -> Option<T> + Sync>
+        requires error_drops { (call : _) (it : _) → E-Drop.drop-allows call it panic → ⊥ }
+        ensures absent { (error : _) → input ≡ Err error → result.input ≡ [] }
+        ensures present {
+            (value : _) → input ≡ Ok value →
+              result.input ≡ value ∷ []
+        }
+        ensures accepts { (item : _) → result-Fn.pre result.step item }
+        ensures identity { (item : _) (output : _) → result-Fn.post result.step item output → output ≡ Some item }
+        ensures safe { (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥ }
+    {
+        let mut items = Vec::new();
+        match input {
+            Ok(value) => items.push(value),
+            Err(_) => {},
+        }
+        self.par_owned(items)
+    }
+
+    /// Borrow the Ok payload. Err yields an empty pipeline.
+    #[total]
+    pub fn par_result_ref<'p, 'a, T: Sync, E>(&'p self, input: &'a Result<T, E>)
+        -> ParOwned<'p, &'a T, impl Drop + Fn<0>(&'a T) -> Option<&'a T> + Sync>
+        ensures absent { (error : _) → input.now ≡ Err error → result.input ≡ [] }
+        ensures present {
+            (value : _) → input.now ≡ Ok value →
+              result.input ≡ record { now = value } ∷ []
+        }
+        ensures accepts { (item : _) → result-Fn.pre result.step item }
+        ensures identity { (item : _) (output : _) → result-Fn.post result.step item output → output ≡ Some item }
+        ensures safe { (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥ }
+    {
+        let mut items = Vec::new();
+        match input {
+            Ok(value) => items.push(value),
+            Err(_) => {},
+        }
+        self.par_owned(items)
+    }
+
+    /// Mutably borrow the Ok payload. Err yields an empty pipeline.
+    #[total]
+    pub fn par_result_mut<'p, 'a, T: Send, E>(&'p self, input: &'a mut Result<T, E>)
+        -> ParOwned<'p, &'a mut T, impl Drop + Fn<0>(&'a mut T) -> Option<&'a mut T> + Sync>
+        ensures absent { (error : _) → input.old ≡ Err error → (result.input ≡ []) × (input.new ≡ input.old) }
+        ensures present {
+            (value : _) → input.old ≡ Ok value →
+              (item : _) × (result.input ≡ item ∷ []) × (item.old ≡ value) × (input.new ≡ Ok item.new)
+        }
+        ensures accepts { (item : _) → result-Fn.pre result.step item }
+        ensures identity { (item : _) (output : _) → result-Fn.post result.step item output → output ≡ Some item }
+        ensures safe { (call : _) (it : _) (x : _) → result-Fn.call-allows call it x panic → ⊥ }
+    {
+        let mut items = Vec::new();
+        match input {
+            Ok(value) => items.push(value),
+            Err(_) => {},
+        }
+        self.par_owned(items)
+    }
 }
 
 impl<'p, T: Drop + Send, U: Drop, F> ParOwned<'p, T, F>

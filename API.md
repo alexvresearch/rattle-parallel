@@ -92,6 +92,34 @@ For subtraction, folding `[10, 4, 3, 1]` from the left gives 2. Reducing
 Use an ordered serial fold for such operations. Floating-point addition
 can also change when the grouping changes.
 
+## Option and Result sources (main)
+
+A successful input contributes its single payload at position zero. `None`
+and `Err` yield no items, so callbacks never see an error. All six methods
+return a [`ParOwned` pipeline](src/owned.rt) that stores the item or reference
+until collection or drop. They never clone the payload.
+
+| Input | Move `T` | Borrow `&T` | Borrow `&mut T` |
+| --- | --- | --- | --- |
+| `Option<T>` | `par_option(input)` | `par_option_ref(&input)` | `par_option_mut(&mut input)` |
+| `Result<T, E>` | `par_result(input)` | `par_result_ref(&input)` | `par_result_mut(&mut input)` |
+
+```rust
+let mut reading = Ok::<usize, usize>(41);
+let changed = pool.par_result_mut(&mut reading).map(|item| {
+    *item += 1;
+    *item
+}).collect();
+assert_eq!(changed, vec![42]);
+assert_eq!(reading, Ok(42));
+```
+
+Owned payloads require `Drop + Send`, shared payloads require `Sync` and
+mutable payloads require `Send`. The owned result source drops an error
+during construction, so its destructor must be non-panicking. Both borrowed
+forms leave errors untouched. [Source tests](tests/optional.rt) check shared
+reference identity and changes visible to the caller.
+
 ## Generated sources (main)
 
 | Pool method | Lazy result |

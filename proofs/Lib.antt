@@ -889,3 +889,29 @@ ranges-impl-Repeat-p-T-take-closure-1-Fn-call-clone-allowed generics known = λ 
 
 pub ranges-impl-Repeat-p-T-zip-closure-1-Fn-call-clone-allowed : goal.ranges-impl-Repeat-p-T-zip-closure-1-Fn-call-clone-allowed-goal
 ranges-impl-Repeat-p-T-zip-closure-1-Fn-call-clone-allowed generics known = λ does. (_, does)
+
+-- The same mutable borrow goes into the singleton and supplies the
+-- payload written back to the caller when the borrow ends.
+pub owned-impl-Pool-par_option_mut-returns-clause-present : goal.owned-impl-Pool-par_option_mut-returns-clause-present-goal
+owned-impl-Pool-par_option_mut-returns-clause-present generics known = λ value present.
+    elim known.match-input.branch [
+      inl way ↦
+        let same = sym way.in-Some.is ∙ present in
+        (record { old = way.in-Some.field-0; new = way.borrow-value.new },
+         known.par_owned.ensures.same_input ∙ way.items-is ∙
+           (rw known.new-items.ensures.value at way.push.ensures.value),
+         cc, known.end-input ∙ way.input-is)
+    | inr way ↦ let impossible = sym way.in-None.is ∙ present in cc
+    ]
+
+pub owned-impl-Pool-par_result_mut-returns-clause-present : goal.owned-impl-Pool-par_result_mut-returns-clause-present-goal
+owned-impl-Pool-par_result_mut-returns-clause-present generics known = λ value present.
+    elim known.match-input.branch [
+      inl way ↦
+        let same = sym way.in-Ok.is ∙ present in
+        (record { old = way.in-Ok.field-0; new = way.borrow-value.new },
+         known.par_owned.ensures.same_input ∙ way.items-is ∙
+           (rw known.new-items.ensures.value at way.push.ensures.value),
+         cc, known.end-input ∙ way.input-is)
+    | inr way ↦ let impossible = sym way.in-Err.is ∙ present in cc
+    ]

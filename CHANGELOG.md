@@ -4,6 +4,10 @@
 
 ## Unreleased
 
+- Iterate [Option and Result payloads](API.md#option-and-result-sources-main)
+  by value or through shared and mutable references. `None` and `Err`
+  produce empty pipelines.
+
 - Start [lazy pipelines](API.md#generated-sources-main) with `empty`, `once`,
   `repeat_n` or its alias `repeatn`. Bound `repeat` with `take` or zip it with
   a borrowed slice before collecting.

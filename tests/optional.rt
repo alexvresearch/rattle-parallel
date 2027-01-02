@@ -1,0 +1,64 @@
+use parallel::Pool;
+
+#[derive(Drop)]
+struct Ticket(usize);
+
+fn report(workers: usize, case: &str, mode: &str, items: Vec<usize>, after: Option<usize>) {
+    let expected = match case {
+        "some" => Some(41usize),
+        "ok" => Some(71),
+        _ => None,
+    }.map(|x| if mode == "mut" { x + 1 } else { x });
+    assert_eq!(items, expected.into_iter().collect::<Vec<_>>());
+    let caller = if mode == "owned" { None } else if case == "err" { Some(99) } else { expected };
+    assert_eq!(after, caller);
+    let length = items.len();
+    let value = items.first().map_or("-".to_string(), |x| x.to_string());
+    let after = after.map_or("-".to_string(), |x| x.to_string());
+    println!("optional {workers} {case} {mode} {length} {value} {after}");
+}
+
+fn option(pool: &Pool, workers: usize, case: &str, mut input: Option<usize>) {
+    let owned = pool.par_option(input.map(Ticket)).map(|t| t.0).collect();
+    report(workers, case, "owned", owned, None);
+
+    let refs = pool.par_option_ref(&input).collect();
+    for item in &refs {
+        assert!(core::ptr::eq(*item, input.as_ref().unwrap()));
+    }
+    report(workers, case, "shared", refs.into_iter().copied().collect(), input);
+
+    let changed = pool.par_option_mut(&mut input).map(|item| {
+        *item += 1;
+        *item
+    }).collect();
+    report(workers, case, "mut", changed, input);
+}
+
+fn result(pool: &Pool, workers: usize, case: &str, mut input: Result<usize, usize>) {
+    let owned = pool.par_result(input.map(Ticket)).map(|t| t.0).collect();
+    report(workers, case, "owned", owned, None);
+
+    let refs = pool.par_result_ref(&input).collect();
+    for item in &refs {
+        assert!(core::ptr::eq(*item, input.as_ref().unwrap()));
+    }
+    report(workers, case, "shared", refs.into_iter().copied().collect(), Some(input.unwrap_or_else(|e| e)));
+
+    let changed = pool.par_result_mut(&mut input).map(|item| {
+        *item += 1;
+        *item
+    }).collect();
+    if case == "err" { assert_eq!(input, Err(99)); } else { assert_eq!(input, Ok(72)); }
+    report(workers, case, "mut", changed, Some(input.unwrap_or_else(|e| e)));
+}
+
+fn main() {
+    for workers in [1usize, 2, 4] {
+        let pool = Pool::with_min_len(workers, 1);
+        option(&pool, workers, "some", Some(41));
+        option(&pool, workers, "none", None);
+        result(&pool, workers, "ok", Ok(71));
+        result(&pool, workers, "err", Err(99));
+    }
+}
